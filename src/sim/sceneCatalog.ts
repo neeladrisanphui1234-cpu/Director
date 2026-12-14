@@ -1,0 +1,239 @@
+import type { ArchetypeKind, LightPreset } from './sceneArchetypes';
+
+export type SceneGroup =
+  | 'AIR_ORBITAL'
+  | 'NAVAL'
+  | 'ARMOR_MOUNTAIN'
+  | 'INFANTRY_SPECOPS'
+  | 'CYBER_ECONOMY'
+  | 'MARCHES'
+  | 'BORDER_MOBILIZATION'
+  | 'WAR_ROOMS'
+  | 'INDUSTRY_SCRAMBLE'
+  | 'MEDIA_CYBER'
+  | 'MEDICAL_CIVILIAN'
+  | 'AFTERMATH_CEASEFIRE'
+  | 'STRATEGIC_CIVIC';
+
+export const SCENE_IDS = [
+  // 01–08 Air & Orbital
+  'AWACS_SWEEP', 'STEALTH_BAY_OPEN', 'CARRIER_CATAPULT', 'DOGFIGHT_FLARES',
+  'HYPERSONIC_DROP', 'DRONE_HIVE_RELEASE', 'SEAD_RADAR_LOCK', 'ASAT_ORBIT_ALIGN',
+  // 09–16 Naval
+  'SUB_PERISCOPE_RISE', 'SONAR_PING_CONTACT', 'TORPEDO_FLOOD_FIRE', 'COASTAL_BATTERY_HATCH',
+  'CIWS_SPIN_UP', 'MINEFIELD_DRIFT', 'TANKER_BLOCKADE_HALT', 'AMPHIBIOUS_APPROACH',
+  // 17–24 Armor & Mountain
+  'AUTOLOADER_CHAMBER', 'LASER_PAINT_TANK', 'MLRS_POD_ELEVATE', 'FROZEN_RIDGE_AMBUSH',
+  'SAM_DISH_LOCK', 'BRIDGE_CHARGE_ARM', 'BUNKER_BUSTER_DROP', 'CONVOY_BLACKOUT_HALT',
+  // 25–32 Infantry & Spec-Ops
+  'HALO_NIGHT_DROP', 'SNIPER_WINDAGE_DIAL', 'BREACH_COUNTDOWN', 'TUNNEL_THERMAL_SWEEP',
+  'EW_SIGNAL_BLACKOUT', 'MANPADS_SHOULDER_LOCK', 'BLACKHAWK_FAST_ROPE', 'COMMAND_BUNKER_SEAL',
+  // 33–40 Cyber & Economy
+  'SUBSEA_CABLE_SEVER', 'CLEANROOM_POWER_TRIP', 'LNG_VALVE_SHUTOFF', 'GRID_ARC_FLASH',
+  'TICKER_FLASH_CRASH', 'GPS_SPOOF_DRIFT', 'AIR_RAID_SIREN_SPIN', 'SILO_HATCH_UNSEAL',
+  // 41–52 Marches with Flags
+  'INFANTRY_BATTALION_MARCH', 'TANK_COLUMN_ROLLOUT',
+  'MECH_IFV_CONVOY', 'ARTILLERY_BATTERY_MARCH', 'MOUNTAIN_TROOP_COLUMN', 'PARATROOPER_PARADE_LOAD',
+  'FLEET_SORTIE_LINE', 'SUB_SURFACE_TRANSIT', 'FIGHTER_WING_FLYPAST', 'HELO_ASSAULT_WAVE',
+  'RAIL_ARMOR_DEPLOYMENT', 'LOGISTICS_FUEL_CONVOY',
+  // 53–64 Border & Mobilization
+  'BORDER_GATE_STANDOFF', 'FLAG_RAISE_OUTPOST', 'BORDER_PATROL_CLASH', 'RESERVIST_MOBILIZATION',
+  'AIRSPACE_INTERCEPT_ESCORT', 'MARITIME_WATER_CANNON', 'MISSILE_PARADE_ERECT', 'BRIDGE_PONTOON_CROSSING',
+  'RADAR_BORDER_WALL', 'DIPLOMATIC_EMBASSY_EVAC', 'NIGHT_CURFEW_BLACKOUT', 'DUAL_FLAG_SHOWDOWN',
+  // 65–68 War Rooms & Palaces
+  'WAR_ROOM_TABLE_SLAM', 'EMERGENCY_CABINET_HUDDLE', 'RED_PHONE_HOTLINE', 'GENERAL_MAP_PIN_STRIKE',
+  // 69–71 Industry & Scramble
+  'SHELL_FACTORY_LINE', 'JET_HANGAR_SCRAMBLE', 'PORT_BLOCKADE_YARD',
+  // 72–74 Media & Cyber Panic
+  'BREAKING_NEWS_BROADCAST', 'SPY_RECON_LOCK', 'CYBER_OPS_WALL',
+  // 75–77 Medical & Civilian Cost
+  'FIELD_HOSPITAL_TENT', 'REFUGEE_HIGHWAY_EXODUS', 'AIRPORT_EVAC_CROWD',
+  // 78–80 Aftermath & Ceasefire
+  'BURNING_WRECKAGE_DAWN', 'CEASEFIRE_TABLE_SIGNING', 'VICTORY_OR_STALEMATE_MAP',
+  // 81–83 Strategic & Civic
+  'SANCTIONS_EMBARGO_STAMP', 'NUCLEAR_FACILITY_CORE', 'CAPITAL_FLAG_RALLY',
+] as const;
+
+export type SceneId = (typeof SCENE_IDS)[number];
+
+export interface SceneDef {
+  id: SceneId;
+  /** 1-based scene number (01–83). */
+  index: number;
+  group: SceneGroup;
+  label: string;
+  archetype: ArchetypeKind;
+  light: LightPreset;
+  durationSec: number;
+  subtitle: string;
+  /** Short description fed to the Director AI so it can pick scenes by intent. */
+  aiHint: string;
+}
+
+type Row = [SceneId, SceneGroup, ArchetypeKind, LightPreset, number, string, string, string];
+
+const ROWS: Row[] = [
+  ['AWACS_SWEEP', 'AIR_ORBITAL', 'air_orbital', 'night', 6, 'AWACS Sweep', 'RADAR DOME · AIRSPACE PICTURE', 'airborne early warning radar sweeps and paints hostile fighters'],
+  ['STEALTH_BAY_OPEN', 'AIR_ORBITAL', 'air_orbital', 'dusk', 5, 'Stealth Bay Open', 'WEAPONS BAY · STANDOFF STRIKE', 'stealth bomber opens its internal bay and releases a missile'],
+  ['CARRIER_CATAPULT', 'AIR_ORBITAL', 'air_orbital', 'dawn', 6, 'Carrier Catapult', 'FLIGHT DECK · LAUNCH', 'fighter launches off an aircraft carrier catapult'],
+  ['DOGFIGHT_FLARES', 'AIR_ORBITAL', 'air_orbital', 'day', 6, 'Dogfight Flares', 'WVR ENGAGEMENT · COUNTERMEASURES', 'two fighters dogfight, flares and a missile in pursuit'],
+  ['HYPERSONIC_DROP', 'AIR_ORBITAL', 'air_orbital', 'storm', 6, 'Hypersonic Drop', 'BOOST-GLIDE · TERMINAL DIVE', 'hypersonic glide vehicle released and diving on a target'],
+  ['DRONE_HIVE_RELEASE', 'AIR_ORBITAL', 'air_orbital', 'dawn', 6, 'Drone Hive Release', 'SWARM · LOITERING MUNITIONS', 'transport releases a swarm of attack drones'],
+  ['SEAD_RADAR_LOCK', 'AIR_ORBITAL', 'air_orbital', 'dusk', 6, 'SEAD Radar Lock', 'SUPPRESSION OF ENEMY AIR DEFENSE', 'jet fires anti-radiation missile at an enemy radar site'],
+  ['ASAT_ORBIT_ALIGN', 'AIR_ORBITAL', 'air_orbital', 'night', 7, 'ASAT Orbit Align', 'LOW EARTH ORBIT · INTERCEPT', 'anti-satellite interceptor aligns with an enemy satellite in orbit'],
+
+  ['SUB_PERISCOPE_RISE', 'NAVAL', 'naval_chokepoint', 'dusk', 6, 'Periscope Rise', 'SUBMARINE · TARGET ACQUISITION', 'submarine raises periscope and spots an enemy warship'],
+  ['SONAR_PING_CONTACT', 'NAVAL', 'naval_chokepoint', 'deep', 6, 'Sonar Ping Contact', 'ACTIVE SONAR · UNDERSEA', 'submarine sonar pings and gains contact on an enemy sub'],
+  ['TORPEDO_FLOOD_FIRE', 'NAVAL', 'naval_chokepoint', 'deep', 6, 'Torpedo Flood & Fire', 'TUBE ONE · FIRE', 'torpedo tube floods and fires a torpedo'],
+  ['COASTAL_BATTERY_HATCH', 'NAVAL', 'naval_chokepoint', 'day', 6, 'Coastal Battery', 'ANTI-SHIP · HATCH OPEN', 'hidden coastal battery opens a hatch and raises its gun'],
+  ['CIWS_SPIN_UP', 'NAVAL', 'naval_chokepoint', 'dawn', 6, 'CIWS Spin-Up', 'CLOSE-IN DEFENSE · INBOUND', 'close-in weapon system spins up against an incoming missile'],
+  ['MINEFIELD_DRIFT', 'NAVAL', 'naval_chokepoint', 'storm', 6, 'Minefield Drift', 'STRAIT · MINE THREAT', 'naval mines drift across a strait as a ship approaches'],
+  ['TANKER_BLOCKADE_HALT', 'NAVAL', 'naval_chokepoint', 'day', 6, 'Tanker Blockade', 'CHOKEPOINT · INTERDICTION', 'warship halts an oil tanker at a chokepoint'],
+  ['AMPHIBIOUS_APPROACH', 'NAVAL', 'naval_chokepoint', 'dawn', 7, 'Amphibious Approach', 'LANDING CRAFT · BEACHHEAD', 'landing craft approaches a defended beach'],
+
+  ['AUTOLOADER_CHAMBER', 'ARMOR_MOUNTAIN', 'armor_mountain', 'thermal', 6, 'Autoloader Chamber', 'TURRET CUTAWAY · RELOAD', 'inside the tank turret an autoloader rams a shell'],
+  ['LASER_PAINT_TANK', 'ARMOR_MOUNTAIN', 'armor_mountain', 'thermal', 6, 'Laser Paint', 'DESIGNATION · TERMINAL GUIDANCE', 'drone laser-designates an enemy tank'],
+  ['MLRS_POD_ELEVATE', 'ARMOR_MOUNTAIN', 'armor_mountain', 'day', 6, 'MLRS Pod Elevate', 'ROCKET ARTILLERY · FIRE MISSION', 'rocket launcher raises its pod for a fire mission'],
+  ['FROZEN_RIDGE_AMBUSH', 'ARMOR_MOUNTAIN', 'armor_mountain', 'day', 7, 'Frozen Ridge Ambush', 'HIGH ALTITUDE · SNOW', 'infantry ambush an armored column from a snowy ridge'],
+  ['SAM_DISH_LOCK', 'ARMOR_MOUNTAIN', 'armor_mountain', 'storm', 6, 'SAM Dish Lock', 'AIR DEFENSE · ENGAGE', 'surface-to-air launcher locks on to a fighter'],
+  ['BRIDGE_CHARGE_ARM', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dusk', 6, 'Bridge Charge Arm', 'DEMOLITION · DENY CROSSING', 'engineers arm demolition charges on a bridge'],
+  ['BUNKER_BUSTER_DROP', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dawn', 7, 'Bunker Buster Drop', 'DEEP STRIKE · PENETRATOR', 'penetrator bomb drops through rock onto a buried bunker'],
+  ['CONVOY_BLACKOUT_HALT', 'ARMOR_MOUNTAIN', 'armor_mountain', 'night', 6, 'Convoy Blackout', 'NIGHT ROAD · LIGHTS OUT', 'convoy goes dark and halts on a night road'],
+
+  ['HALO_NIGHT_DROP', 'INFANTRY_SPECOPS', 'spec_ops_urban', 'night', 7, 'HALO Night Drop', 'HIGH ALTITUDE · LOW OPENING', 'special forces freefall over a city at night'],
+  ['SNIPER_WINDAGE_DIAL', 'INFANTRY_SPECOPS', 'spec_ops_urban', 'day', 6, 'Sniper Windage', 'LONG RANGE · WIND CALL', 'sniper dials windage reading a flag in the wind'],
+  ['BREACH_COUNTDOWN', 'INFANTRY_SPECOPS', 'spec_ops_urban', 'storm', 6, 'Breach Countdown', 'STACK UP · CHARGE SET', 'assault team stacks on a door with a breaching charge'],
+  ['TUNNEL_THERMAL_SWEEP', 'INFANTRY_SPECOPS', 'spec_ops_urban', 'thermal', 6, 'Tunnel Thermal Sweep', 'THERMAL · SUBTERRANEAN', 'thermal sweep of a tunnel reveals hostile heat signatures'],
+  ['EW_SIGNAL_BLACKOUT', 'INFANTRY_SPECOPS', 'spec_ops_urban', 'dusk', 6, 'EW Signal Blackout', 'JAMMING · COMMS DENIED', 'electronic warfare jams a communication tower'],
+  ['MANPADS_SHOULDER_LOCK', 'INFANTRY_SPECOPS', 'spec_ops_urban', 'dawn', 6, 'MANPADS Lock', 'SHOULDER-FIRED · SEEKER TONE', 'soldier locks a shoulder-fired missile on a jet'],
+  ['BLACKHAWK_FAST_ROPE', 'INFANTRY_SPECOPS', 'spec_ops_urban', 'dusk', 6, 'Fast Rope', 'HELIBORNE · ROOFTOP INSERTION', 'helicopter fast-ropes troops onto a rooftop'],
+  ['COMMAND_BUNKER_SEAL', 'INFANTRY_SPECOPS', 'war_room_palace', 'night', 6, 'Command Bunker Seal', 'WAR ROOM · BLAST DOOR', 'command bunker blast doors seal around the war room'],
+
+  ['SUBSEA_CABLE_SEVER', 'CYBER_ECONOMY', 'cyber_economy', 'deep', 6, 'Subsea Cable Sever', 'DATA BACKBONE · CUT', 'undersea internet cable is cut by a hostile vessel'],
+  ['CLEANROOM_POWER_TRIP', 'CYBER_ECONOMY', 'industry_civilian', 'day', 6, 'Cleanroom Power Trip', 'SEMICONDUCTOR FAB · OUTAGE', 'chip fab cleanroom loses power'],
+  ['LNG_VALVE_SHUTOFF', 'CYBER_ECONOMY', 'industry_civilian', 'dawn', 6, 'LNG Valve Shutoff', 'ENERGY SUPPLY · PRESSURE DROP', 'liquefied natural gas valve is turned shut'],
+  ['GRID_ARC_FLASH', 'CYBER_ECONOMY', 'industry_civilian', 'storm', 6, 'Grid Arc Flash', 'POWER GRID · CASCADE', 'power line arc flash triggers a blackout'],
+  ['TICKER_FLASH_CRASH', 'CYBER_ECONOMY', 'cyber_economy', 'night', 6, 'Ticker Flash Crash', 'MARKETS · LIMIT DOWN', 'stock market ticker flash crash'],
+  ['GPS_SPOOF_DRIFT', 'CYBER_ECONOMY', 'cyber_economy', 'deep', 6, 'GPS Spoof Drift', 'NAVIGATION · FALSE FIX', 'GPS spoofing drifts a ship off its true course'],
+  ['AIR_RAID_SIREN_SPIN', 'CYBER_ECONOMY', 'cyber_economy', 'dusk', 6, 'Air Raid Siren', 'CIVIL DEFENSE · ALERT', 'air raid siren spins over a city'],
+  ['SILO_HATCH_UNSEAL', 'CYBER_ECONOMY', 'border_flag', 'dawn', 7, 'Silo Hatch Unseal', 'STRATEGIC FORCES · BORDER', 'missile silo hatch slides open at the border'],
+
+  // 41–52 Marches with Flags
+  ['INFANTRY_BATTALION_MARCH', 'MARCHES', 'marching_columns', 'dawn', 8, 'Battalion March', 'COLUMNS · COLORS UP', 'infantry battalion marches with flag bearers'],
+  ['TANK_COLUMN_ROLLOUT', 'MARCHES', 'marching_columns', 'dusk', 8, 'Tank Column Rollout', 'ARMOR · DUST · COLORS', 'tank column rolls out with turret flags'],
+  ['MECH_IFV_CONVOY', 'MARCHES', 'marching_columns', 'day', 7, 'Mech IFV Convoy', 'ARMORED INFANTRY · ROAD ADVANCE', 'mechanized IFV column rolls forward raising dust'],
+  ['ARTILLERY_BATTERY_MARCH', 'MARCHES', 'marching_columns', 'dawn', 7, 'Artillery Battery', 'HOWITZER TRUCKS · ROAD MARCH', 'towed and truck-mounted artillery battery advances along the highway'],
+  ['MOUNTAIN_TROOP_COLUMN', 'MARCHES', 'armor_mountain', 'day', 7, 'Mountain Column', 'HIGH PASS · SNOW MARCH', 'mountain infantry climb a snow ridge carrying unit colors'],
+  ['PARATROOPER_PARADE_LOAD', 'MARCHES', 'air_orbital', 'dawn', 7, 'Paratrooper Load', 'AIRLIFT · RAMP BOARDING', 'paratroopers file into a heavy military transport aircraft'],
+  ['FLEET_SORTIE_LINE', 'MARCHES', 'naval_chokepoint', 'dawn', 7, 'Fleet Sortie Line', 'SURFACE ACTION GROUP · UNDERWAY', 'warship task force steams out in line-ahead formation'],
+  ['SUB_SURFACE_TRANSIT', 'MARCHES', 'naval_chokepoint', 'day', 7, 'Sub Surface Transit', 'ATTACK SUB · ESCORT CORRIDOR', 'submarine runs surfaced through a contested strait'],
+  ['FIGHTER_WING_FLYPAST', 'MARCHES', 'air_orbital', 'day', 6, 'Fighter Wing Flypast', 'FIVE-SHIP WEDGE · CONTRAILS', 'fighter squadron flies overhead in tight five-ship formation'],
+  ['HELO_ASSAULT_WAVE', 'MARCHES', 'air_orbital', 'dusk', 7, 'Helo Assault Wave', 'AIR ASSAULT · LOW LEVEL', 'attack and transport helicopters sweep low over mountain ridges'],
+  ['RAIL_ARMOR_DEPLOYMENT', 'MARCHES', 'marching_columns', 'storm', 7, 'Rail Armor Deploy', 'HEAVY FLATCAR · MAIN BATTLE TANKS', 'main battle tanks roll toward the front by heavy rail'],
+  ['LOGISTICS_FUEL_CONVOY', 'MARCHES', 'marching_columns', 'dusk', 7, 'Logistics Fuel Convoy', 'SUPPLY LINE · TANKERS & TROOPS', 'armored fuel tankers and supply trucks push forward'],
+
+  // 53–64 Border & Mobilization
+  ['BORDER_GATE_STANDOFF', 'BORDER_MOBILIZATION', 'border_flag', 'day', 7, 'Border Gate Standoff', 'CHECKPOINT BARRIER · EYEBALL TO EYEBALL', 'rival patrols and tanks face off across a border checkpoint'],
+  ['FLAG_RAISE_OUTPOST', 'BORDER_MOBILIZATION', 'border_flag', 'dawn', 7, 'Flag Raise Outpost', 'FRONTIER POST · COLORS HOISTED', 'troops hoist their national flag over a remote ridge outpost'],
+  ['BORDER_PATROL_CLASH', 'BORDER_MOBILIZATION', 'border_flag', 'dusk', 6, 'Border Patrol Clash', 'SKIRMISH LINE · LIVE FIRE', 'rival border squads exchange fire across the demarcation line'],
+  ['RESERVIST_MOBILIZATION', 'BORDER_MOBILIZATION', 'border_flag', 'day', 7, 'Reservist Mobilize', 'CALL-UP · STAGING CONVOY', 'civilian reservists report to troop trucks under national colors'],
+  ['AIRSPACE_INTERCEPT_ESCORT', 'BORDER_MOBILIZATION', 'air_orbital', 'day', 6, 'Airspace Intercept', 'ADIZ SCRAMBLE · WINGTIP LOCK', 'interceptors shadow a straying aircraft inside contested airspace'],
+  ['MARITIME_WATER_CANNON', 'BORDER_MOBILIZATION', 'naval_chokepoint', 'storm', 7, 'Maritime Water Cannon', 'GRAY ZONE · CHOKEPOINT SPRAY', 'patrol ship blasts high-pressure water cannons at an intruding vessel'],
+  ['MISSILE_PARADE_ERECT', 'BORDER_MOBILIZATION', 'border_flag', 'dawn', 7, 'Missile Erector', 'TEL LAUNCHER · VERTICAL RAISE', 'mobile ballistic missile launchers elevate vertical across the avenue'],
+  ['BRIDGE_PONTOON_CROSSING', 'BORDER_MOBILIZATION', 'armor_mountain', 'day', 7, 'Pontoon Crossing', 'ASSAULT RIVER · FLOATING SPAN', 'engineers span a river with pontoons as armor crosses'],
+  ['RADAR_BORDER_WALL', 'BORDER_MOBILIZATION', 'border_flag', 'storm', 6, 'Radar Border Wall', 'EARLY WARNING · SENSOR BELT', 'opposing radar arrays scan continuously across the frontier'],
+  ['DIPLOMATIC_EMBASSY_EVAC', 'BORDER_MOBILIZATION', 'spec_ops_urban', 'dusk', 7, 'Embassy Evac', 'DIPLOMATIC AIRLIFT · LAST CHOPPER', 'diplomats evacuate by helicopter from an embassy courtyard'],
+  ['NIGHT_CURFEW_BLACKOUT', 'BORDER_MOBILIZATION', 'spec_ops_urban', 'night', 6, 'Night Curfew Blackout', 'SEARCHLIGHTS · STREET PATROL', 'armored patrols sweep darkened city streets during curfew'],
+  ['DUAL_FLAG_SHOWDOWN', 'BORDER_MOBILIZATION', 'border_flag', 'dusk', 6, 'Dual Flag Showdown', 'NATIONAL WILL · STANDOFF', 'two giant national flags whip in the wind face to face'],
+
+  // 65–68 War Rooms & Palaces
+  ['WAR_ROOM_TABLE_SLAM', 'WAR_ROOMS', 'war_room_palace', 'night', 6, 'War Room Table Slam', 'HIGH COMMAND · CRISIS DEBATE', 'commanders pound a glowing situation table in heated debate'],
+  ['EMERGENCY_CABINET_HUDDLE', 'WAR_ROOMS', 'war_room_palace', 'night', 6, 'Emergency Cabinet', '03:00 BRIEFING · ROUND TABLE', 'ministers and generals huddle around an emergency dossier'],
+  ['RED_PHONE_HOTLINE', 'WAR_ROOMS', 'war_room_palace', 'night', 6, 'Red Phone Hotline', 'DIRECT LINE · ESCALATION CHECK', 'secure red hotline rings inside high command'],
+  ['GENERAL_MAP_PIN_STRIKE', 'WAR_ROOMS', 'war_room_palace', 'night', 6, 'Map Pin Strike Order', 'TARGET MARKED · OPERATION GREENLIT', 'commander drives a target pin into an enemy grid sector'],
+
+  // 69–71 Industry & Scramble
+  ['SHELL_FACTORY_LINE', 'INDUSTRY_SCRAMBLE', 'industry_civilian', 'dusk', 7, 'Shell Factory Line', 'WAR ECONOMY · 24/7 PRODUCTION', 'artillery shells roll continuously along an automated assembly belt'],
+  ['JET_HANGAR_SCRAMBLE', 'INDUSTRY_SCRAMBLE', 'industry_civilian', 'dawn', 6, 'Jet Hangar Scramble', 'QRA ALERT · TAXI OUT', 'fighter rolls out of a hardened hangar under flashing alert lights'],
+  ['PORT_BLOCKADE_YARD', 'INDUSTRY_SCRAMBLE', 'industry_civilian', 'day', 7, 'Port Blockade Yard', 'CONTAINER CRANES · MARITIME HALT', 'naval cordon seals off cargo cranes and shipping at a major port'],
+
+  // 72–74 Media & Cyber Panic
+  ['BREAKING_NEWS_BROADCAST', 'MEDIA_CYBER', 'cyber_economy', 'night', 6, 'Breaking News', 'LIVE STUDIO · FLASH ALERT', '24-hour news anchor breaks escalating border crisis bulletin'],
+  ['SPY_RECON_LOCK', 'MEDIA_CYBER', 'cyber_economy', 'day', 6, 'Spy Recon Lock', 'ORBITAL IMINT · COMPOUND ZOOM', 'reconnaissance satellite tightens crosshairs on a forward depot'],
+  ['CYBER_OPS_WALL', 'MEDIA_CYBER', 'cyber_economy', 'night', 6, 'Cyber Ops Wall', 'NETWORK INTRUSION · ALERT RED', 'cyber command monitors wave-after-wave telemetry breaches'],
+
+  // 75–77 Medical & Civilian Cost
+  ['FIELD_HOSPITAL_TENT', 'MEDICAL_CIVILIAN', 'industry_civilian', 'dawn', 7, 'Field Hospital Tent', 'TRIAGE · MEDEVAC', 'medics rush wounded soldiers into a forward triage tent'],
+  ['REFUGEE_HIGHWAY_EXODUS', 'MEDICAL_CIVILIAN', 'industry_civilian', 'dusk', 8, 'Highway Exodus', 'CIVILIAN DISPLACEMENT · FRONTIER', 'civilians flee along a smoke-shadowed highway away from fighting'],
+  ['AIRPORT_EVAC_CROWD', 'MEDICAL_CIVILIAN', 'industry_civilian', 'day', 7, 'Airport Evac Crowd', 'FLIGHTS CANCELLED · TERMINAL', 'crowds fill an airport terminal beneath cancelled departure boards'],
+
+  // 78–80 Aftermath & Ceasefire
+  ['BURNING_WRECKAGE_DAWN', 'AFTERMATH_CEASEFIRE', 'aftermath_map', 'dawn', 7, 'Burning Wreckage Dawn', 'HULKS · SMOKE · FIRST LIGHT', 'smoldering armored hulks mark the contested battlefield at dawn'],
+  ['CEASEFIRE_TABLE_SIGNING', 'AFTERMATH_CEASEFIRE', 'aftermath_map', 'dawn', 7, 'Ceasefire Signing', 'ARMISTICE DRAFT · PEACE TABLE', 'opposing envoys sign a ceasefire agreement beneath both flags'],
+  ['VICTORY_OR_STALEMATE_MAP', 'AFTERMATH_CEASEFIRE', 'aftermath_map', 'night', 7, 'Stalemate Map', 'FRONT LINE FROZEN · TERRITORY SPLIT', 'contested territorial map locks along a jagged stalemate line'],
+
+  // 81–83 Strategic & Civic
+  ['SANCTIONS_EMBARGO_STAMP', 'STRATEGIC_CIVIC', 'cyber_economy', 'day', 6, 'Sanctions Embargo', 'TRADE FREEZE · DECREE STAMPED', 'heavy embargo stamp slams across an international trade directive'],
+  ['NUCLEAR_FACILITY_CORE', 'STRATEGIC_CIVIC', 'industry_civilian', 'night', 7, 'Nuclear Facility Core', 'COOLING TOWERS · REACTOR ACTIVE', 'control rods retract inside a heavily guarded nuclear plant'],
+  ['CAPITAL_FLAG_RALLY', 'STRATEGIC_CIVIC', 'border_flag', 'dawn', 7, 'Capital Flag Rally', 'CIVIC SQUARE · COLORS HIGH', 'crowds gather before the capital portico beneath raised banners'],
+];
+
+export const SCENE_CATALOG: SceneDef[] = ROWS.map(
+  ([id, group, archetype, light, durationSec, label, subtitle, aiHint], i) => ({
+    id,
+    index: i + 1,
+    group,
+    label,
+    archetype,
+    light,
+    durationSec,
+    subtitle,
+    aiHint,
+  }),
+);
+
+export const SCENE_GROUP_LABELS: Record<SceneGroup, string> = {
+  AIR_ORBITAL: 'Air & Orbital (01–08)',
+  NAVAL: 'Naval (09–16)',
+  ARMOR_MOUNTAIN: 'Armor & Mountain (17–24)',
+  INFANTRY_SPECOPS: 'Infantry & Spec-Ops (25–32)',
+  CYBER_ECONOMY: 'Cyber & Economy (33–40)',
+  MARCHES: 'Marches with Flags (41–52)',
+  BORDER_MOBILIZATION: 'Border & Mobilization (53–64)',
+  WAR_ROOMS: 'War Rooms & Palaces (65–68)',
+  INDUSTRY_SCRAMBLE: 'Industry & Scramble (69–71)',
+  MEDIA_CYBER: 'Media & Cyber Panic (72–74)',
+  MEDICAL_CIVILIAN: 'Medical & Civilian Cost (75–77)',
+  AFTERMATH_CEASEFIRE: 'Aftermath & Ceasefire (78–80)',
+  STRATEGIC_CIVIC: 'Strategic & Civic (81–83)',
+};
+
+export const SCENE_GROUP_ORDER: SceneGroup[] = [
+  'AIR_ORBITAL',
+  'NAVAL',
+  'ARMOR_MOUNTAIN',
+  'INFANTRY_SPECOPS',
+  'CYBER_ECONOMY',
+  'MARCHES',
+  'BORDER_MOBILIZATION',
+  'WAR_ROOMS',
+  'INDUSTRY_SCRAMBLE',
+  'MEDIA_CYBER',
+  'MEDICAL_CIVILIAN',
+  'AFTERMATH_CEASEFIRE',
+  'STRATEGIC_CIVIC',
+];
+
+const BY_ID = new Map<SceneId, SceneDef>(SCENE_CATALOG.map((d) => [d.id, d]));
+
+export function getSceneById(id: SceneId): SceneDef {
+  return BY_ID.get(id) as SceneDef;
+}
+
+export function isSceneId(v: string): v is SceneId {
+  return BY_ID.has(v as SceneId);
+}
+
+export function scenesInGroup(g: SceneGroup): SceneDef[] {
+  return SCENE_CATALOG.filter((d) => d.group === g);
+}

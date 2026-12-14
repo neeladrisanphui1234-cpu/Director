@@ -35,6 +35,7 @@ import {
   triggerTelemetryDownload,
 } from './capture/ClipRecorder';
 import { ClipVaultDrawer } from './components/ClipVaultDrawer';
+import { ProductionTab } from './components/ProductionTab';
 import { FactionColorPicker } from './components/FactionColorPicker';
 import { BattleEngine, CANVAS_H, CANVAS_W } from './sim/BattleEngine';
 import { DEFAULT_FACTION_THEMES } from './sim/factionThemes';
@@ -77,6 +78,7 @@ const HERO_MODES: Array<{ id: HeroCutsceneMode; label: string }> = [
 
 const CAMERA_MODES: Array<{ id: CameraMode; label: string }> = [
   { id: 'PAN_CLASH', label: 'PAN_CLASH' },
+  { id: 'TACTICAL_MAP', label: 'TACTICAL_MAP' },
   { id: 'BIRDS_EYE_OVERWATCH', label: 'BIRDS_EYE_OVERWATCH' },
   { id: 'TANK_TURRET_GIMBAL', label: 'TANK_TURRET_GIMBAL' },
   { id: 'SHELL_FOLLOW_CAM', label: 'SHELL_FOLLOW_CAM' },
@@ -172,6 +174,7 @@ export default function App() {
   const [recordTotalFrames, setRecordTotalFrames] = useState(300);
   const [clips, setClips] = useState<CapturedClip[]>([]);
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [productionOpen, setProductionOpen] = useState(false);
   const [captureNotice, setCaptureNotice] = useState<string | null>(null);
 
   const initialId = SCENARIO_ORDER[0];
@@ -594,6 +597,38 @@ export default function App() {
     const engine = engineRef.current;
 
     if (
+      engine &&
+      engine.cameraMode === 'TACTICAL_MAP' &&
+      !engine.mapZoomTransition.active &&
+      recordingMode === 'idle' &&
+      canvas
+    ) {
+      const rect = canvas.getBoundingClientRect();
+      const canvasAspect = CANVAS_W / CANVAS_H;
+      const rectAspect = rect.width / rect.height;
+      let renderW = rect.width;
+      let renderH = rect.height;
+      let offsetX = 0;
+      let offsetY = 0;
+      if (rectAspect > canvasAspect) {
+        renderW = rect.height * canvasAspect;
+        offsetX = (rect.width - renderW) * 0.5;
+      } else {
+        renderH = rect.width / canvasAspect;
+        offsetY = (rect.height - renderH) * 0.5;
+      }
+      const canvasX = ((e.clientX - rect.left - offsetX) / renderW) * CANVAS_W;
+      const canvasY = ((e.clientY - rect.top - offsetY) / renderH) * CANVAS_H;
+      const pin = engine.findMapPinAtCanvasPoint(canvasX, canvasY);
+      if (pin) {
+        engine.triggerMapPinZoom(pin);
+        setHud(engine.getHudSnapshot());
+        showNotice(`Zooming to ${pin.label}`);
+        return;
+      }
+    }
+
+    if (
       hudVisible &&
       sandboxOpen &&
       activeDropTool &&
@@ -678,6 +713,19 @@ export default function App() {
   const recordPct = Math.round(recordProgress * 100);
   const showPalette = hudVisible && sandboxOpen && recordingMode === 'idle';
   const showColorPicker = hudVisible && colorPickerOpen && recordingMode === 'idle';
+  const isZoomedCloseUp =
+    !showPalette &&
+    !showColorPicker &&
+    (hud.cameraMode === 'TANK_TURRET_GIMBAL' ||
+      hud.cameraMode === 'JET_CLOSEUP' ||
+      hud.cameraMode === 'TRENCH_POV' ||
+      hud.cameraMode === 'SHELL_FOLLOW_CAM' ||
+      hud.cameraMode === 'SOLDIER_RUN_RELOAD' ||
+      hud.heroCutsceneActive ||
+      hud.sequenceActive);
+  const peripheralHudFadeClass = isZoomedCloseUp
+    ? 'opacity-20 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-300'
+    : 'opacity-100 transition-opacity duration-300';
 
   return (
     <main className="relative w-full h-[100dvh] bg-[#06080e] flex items-center justify-center overflow-hidden">
@@ -695,7 +743,9 @@ export default function App() {
 
         {/* Top Theater Header + 5 Biomes + 4 Camera Rig Modes (hidden in HUD-Free Mode) */}
         {hudVisible && (
-          <header className="pointer-events-none absolute top-0 inset-x-0 px-3 sm:px-4 pt-3 pb-5 bg-gradient-to-b from-black/80 via-black/45 to-transparent flex flex-col gap-2">
+          <header
+            className={`pointer-events-none absolute top-0 inset-x-0 px-3 sm:px-4 pt-3 pb-5 bg-gradient-to-b from-black/80 via-black/45 to-transparent flex flex-col gap-2 ${peripheralHudFadeClass}`}
+          >
             <div className="flex items-baseline justify-between gap-3">
               <div className="min-w-0">
                 <h1 className="font-display text-lg sm:text-xl font-bold tracking-wide text-white truncate drop-shadow">
@@ -834,7 +884,9 @@ export default function App() {
 
         {/* Bottom Sandbox Drop Palette + Main Floating Control Bar (auto-hidden during recording or HUD-Free Mode) */}
         {hudVisible && (
-          <div className="absolute bottom-3 inset-x-2 sm:inset-x-3 flex flex-col items-center gap-2 pointer-events-none">
+          <div
+            className={`absolute bottom-3 inset-x-2 sm:inset-x-3 flex flex-col items-center gap-2 pointer-events-none ${peripheralHudFadeClass}`}
+          >
             {/* Collapsible Faction Color Customization Picker */}
             {showColorPicker && (
               <FactionColorPicker
@@ -1229,10 +1281,25 @@ export default function App() {
                 <Film className="w-3.5 h-3.5" />
                 <span className="font-mono-tabular">Vault ({clips.length})</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setProductionOpen(true)}
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-100 text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Film className="w-3.5 h-3.5" />
+                <span>Production</span>
+              </button>
             </nav>
           </div>
         )}
       </div>
+
+      <ProductionTab
+        open={productionOpen}
+        onClose={() => setProductionOpen(false)}
+        factionThemes={factionThemes}
+        scenarioId={hud.scenarioId}
+      />
 
       {/* Clip Vault Drawer */}
       <ClipVaultDrawer

@@ -75,7 +75,30 @@ export class BattleRenderer {
           cam.rgbSplitFrames > 0 ? cam.rgbSplitPx : undefined
         );
       }
+      if (engine.mapZoomTransition.active) {
+        const p = engine.mapZoomTransition.progress;
+        const mapAlpha = p < 0.45 ? 1 : Math.max(0, 1 - (p - 0.45) / 0.55);
+        if (mapAlpha > 0.01) {
+          this.renderTacticalCaptureMap(ctx, engine, mapAlpha);
+        }
+      }
       this.drawLowerSafeZoneWash(ctx, 1520);
+      ctx.restore();
+      return;
+    }
+
+    // Vector & Satellite Territorial Capture Map Overview
+    if (engine.cameraMode === 'TACTICAL_MAP' && !engine.mapZoomTransition.active) {
+      this.renderTacticalCaptureMap(ctx, engine, 1.0);
+      this.applyOpticsPostPass(ctx, engine, true);
+      if (cam.rgbSplitFrames > 0 || cam.aberration > 0.02) {
+        this.applyChromaticAberration(
+          ctx,
+          cam.aberration,
+          cam.rgbSplitFrames > 0 ? cam.rgbSplitPx : undefined
+        );
+      }
+      this.drawLowerSafeZoneWash(ctx, 1480, 0.55);
       ctx.restore();
       return;
     }
@@ -252,10 +275,15 @@ export class BattleRenderer {
     // Optics / Vision Mode (TAC_COLOR | FLIR_WHOT | NVG_GREEN)
     this.applyOpticsPostPass(ctx, engine, false);
 
-    // Lower safe-zone dark vignette (pushed lower in TRENCH_POV so low-angle units stay crisp)
-    this.drawLowerSafeZoneWash(ctx, engine.cameraMode === 'TRENCH_POV' ? 1660 : 1160);
+    // Lower safe-zone dark vignette (pushed lower & faded in close-ups/TRENCH_POV for 15%+ breathing room)
+    const isZoomedClose = this.isZoomedCloseUp(engine);
+    this.drawLowerSafeZoneWash(
+      ctx,
+      isZoomedClose || engine.cameraMode === 'TRENCH_POV' ? 1640 : 1160,
+      isZoomedClose ? 0.42 : 1.0
+    );
 
-    // Subtle Arma 3 gimbal brackets for close-up cameras
+    // Subtle Arma 3 gimbal brackets for close-up cameras (faded & pushed outward for clean breathing room)
     this.drawArma3CameraBrackets(ctx, engine);
 
     // 0.8s 2D X-Ray Armor Penetration Cutaway on SHELL_FOLLOW_CAM direct shell hit
@@ -282,6 +310,15 @@ export class BattleRenderer {
 
     // Sustained Warhead Sequence screen-space HUD effects
     this.drawSustainedSequenceOverlays(ctx, engine, glitchEnabled);
+
+    // Map-to-Battlefield zoom-in transition overlay
+    if (engine.mapZoomTransition.active) {
+      const p = engine.mapZoomTransition.progress;
+      const mapAlpha = p < 0.45 ? 1 : Math.max(0, 1 - (p - 0.45) / 0.55);
+      if (mapAlpha > 0.01) {
+        this.renderTacticalCaptureMap(ctx, engine, mapAlpha);
+      }
+    }
 
     // Brief scenario transition flash
     if (engine.transitionFlash > 0.01) {
@@ -1995,91 +2032,187 @@ export class BattleRenderer {
     ctx.rotate(climbTilt);
     ctx.scale(u.facing, 1);
 
-    const bankSquash = Math.max(0.58, Math.cos(u.bankAngle ?? 0));
-    const flicker = 0.8 + 0.3 * Math.sin(u.afterburnerPulse ?? 0);
+    const bankSquash = Math.max(0.56, Math.cos(u.bankAngle ?? 0));
+    const pulse = u.afterburnerPulse ?? 0;
+    const flicker = 0.85 + 0.25 * Math.sin(pulse);
 
-    // Supersonic Twin Afterburner Plume
-    ctx.fillStyle = '#fb923c';
-    ctx.beginPath();
-    ctx.moveTo(-42, -5);
-    ctx.lineTo(-42 - 36 * flicker, 0);
-    ctx.lineTo(-42, 5);
-    ctx.closePath();
-    ctx.fill();
+    // 1. Wingtip Vapor Trails (aerodynamic condensation vortices)
+    ctx.save();
+    ctx.scale(1, bankSquash);
+    for (const tipY of [-32, 32]) {
+      const trailLen = 84 + Math.sin(pulse * 0.6 + tipY) * 14;
+      const vGrad = ctx.createLinearGradient(-44, tipY, -44 - trailLen, tipY);
+      vGrad.addColorStop(0, 'rgba(226, 232, 240, 0.45)');
+      vGrad.addColorStop(0.55, 'rgba(226, 232, 240, 0.16)');
+      vGrad.addColorStop(1, 'rgba(226, 232, 240, 0)');
+      ctx.strokeStyle = vGrad;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-42, tipY);
+      ctx.lineTo(-42 - trailLen, tipY + Math.sin(pulse * 0.4) * 2.5);
+      ctx.stroke();
+    }
+    ctx.restore();
 
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.moveTo(-42, -3);
-    ctx.lineTo(-42 - 21 * flicker, 0);
-    ctx.lineTo(-42, 3);
-    ctx.closePath();
-    ctx.fill();
+    // 2. Dual Afterburner Plumes with Mach Shock Diamonds
+    for (const nozzleY of [-4.2, 4.2]) {
+      const plumeLen = 44 * flicker;
+      // Outer orange-amber exhaust
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.88)';
+      ctx.beginPath();
+      ctx.moveTo(-44, nozzleY - 3.6);
+      ctx.lineTo(-44 - plumeLen, nozzleY);
+      ctx.lineTo(-44, nozzleY + 3.6);
+      ctx.closePath();
+      ctx.fill();
 
-    // Swept Upper/Lower Banking Wings
+      // Inner blue-cyan supersonic core
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.92)';
+      ctx.beginPath();
+      ctx.moveTo(-44, nozzleY - 2.1);
+      ctx.lineTo(-44 - plumeLen * 0.68, nozzleY);
+      ctx.lineTo(-44, nozzleY + 2.1);
+      ctx.closePath();
+      ctx.fill();
+
+      // 3 crisp Mach shock diamonds
+      for (let d = 0; d < 3; d++) {
+        const dx = -50 - d * (10.5 * flicker);
+        const dw = 4.5 - d * 0.9;
+        const dh = 2.2 - d * 0.4;
+        ctx.fillStyle = d === 0 ? '#ffffff' : '#fef08a';
+        ctx.beginPath();
+        ctx.moveTo(dx + dw, nozzleY);
+        ctx.lineTo(dx, nozzleY - dh);
+        ctx.lineTo(dx - dw, nozzleY);
+        ctx.lineTo(dx, nozzleY + dh);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // 3. Far Swept Delta Wing + Under-Wing Missile Hardpoints
     ctx.save();
     ctx.scale(1, bankSquash);
     ctx.fillStyle = pal.armorShadow;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(-26, -3);
-    ctx.lineTo(-40, -28);
-    ctx.lineTo(-20, -28);
-    ctx.lineTo(10, -4);
+    ctx.moveTo(-22, -4);
+    ctx.lineTo(-44, -33);
+    ctx.lineTo(-28, -33);
+    ctx.lineTo(14, -5);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Under-wing AA Missile on rail (before/between shots)
+    // Near Swept Delta Wing (lower/outer)
+    ctx.fillStyle = pal.armor;
+    ctx.beginPath();
+    ctx.moveTo(-20, 4);
+    ctx.lineTo(-42, 32);
+    ctx.lineTo(-26, 32);
+    ctx.lineTo(14, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Wingtip missile rail + Under-wing AIM-9/AMRAAM hardpoints
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-10, 10, 4, 5);
+    ctx.fillRect(2, 8, 4, 4);
+
     ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(-10, 9, 24, 4);
-    ctx.strokeRect(-10, 9, 24, 4);
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(-16, 13.5, 28, 3.6);
+    ctx.strokeRect(-16, 13.5, 28, 3.6);
+    // Missile fins & seeker head
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-15, 11.5, 5, 7.5);
     ctx.fillStyle = pal.tracer;
-    ctx.fillRect(10, 9, 6, 4);
+    ctx.fillRect(7, 13.5, 5, 3.6);
+
+    // Secondary wingtip rail missile
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(-35, 30.5, 16, 2.8);
+    ctx.strokeRect(-35, 30.5, 16, 2.8);
     ctx.restore();
 
-    // Main Fighter Fuselage (F-22 / Su-57 Angular Ink Silhouette)
+    // 4. Sharper 5th-Gen Stealth Chine Fuselage
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.8;
     ctx.fillStyle = u.hitFlash > 0.2 ? '#ffffff' : pal.armor;
     ctx.beginPath();
-    ctx.moveTo(-44, -6);
-    ctx.lineTo(-34, -10);
-    ctx.lineTo(14, -9);
-    ctx.lineTo(52, 1);
-    ctx.lineTo(16, 8);
-    ctx.lineTo(-36, 7);
-    ctx.lineTo(-44, 4);
+    ctx.moveTo(-45, -6);
+    ctx.lineTo(-34, -9.5);
+    ctx.lineTo(6, -9);
+    ctx.lineTo(24, -6.5);
+    ctx.lineTo(56, 1.5); // sharp needle radome nose
+    ctx.lineTo(24, 7);
+    ctx.lineTo(-10, 8);
+    ctx.lineTo(-36, 7.5);
+    ctx.lineTo(-45, 5);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Specular Spine Highlight + Faction Trim Stripe
-    ctx.fillStyle = pal.armorHighlight;
-    ctx.fillRect(-26, -7, 46, 3.5);
-    ctx.fillStyle = pal.primary;
-    ctx.fillRect(-28, 0, 26, 4);
-    ctx.strokeRect(-28, 0, 26, 4);
+    // Twin engine nozzle shrouds
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-47, -6.5, 5, 4.5);
+    ctx.fillRect(-47, 2, 5, 4.5);
 
-    // Swept Tail Stabilizer Fin
+    // Air intake splitter & fuselage chine highlight
+    ctx.fillStyle = pal.armorHighlight;
+    ctx.fillRect(-26, -7, 46, 2.8);
+    ctx.fillStyle = pal.primary;
+    ctx.fillRect(-26, 0, 24, 3.8);
+    ctx.strokeRect(-26, 0, 24, 3.8);
+
+    // Belly Countermeasure Flare Dispenser Pod
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-28, 7.5, 16, 3.5);
+    ctx.strokeRect(-28, 7.5, 16, 3.5);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(-26, 8.2, 3, 2);
+    ctx.fillRect(-21, 8.2, 3, 2);
+    ctx.fillRect(-16, 8.2, 3, 2);
+
+    // 5. Twin Canted Tail Stabilizer Fins
     ctx.fillStyle = pal.armorShadow;
     ctx.beginPath();
-    ctx.moveTo(-36, -8);
-    ctx.lineTo(-48, -26);
-    ctx.lineTo(-34, -26);
-    ctx.lineTo(-20, -8);
+    ctx.moveTo(-38, -8);
+    ctx.lineTo(-50, -27);
+    ctx.lineTo(-36, -27);
+    ctx.lineTo(-22, -8);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Tinted Bubble Cockpit Canopy
-    ctx.fillStyle = pal.visor;
+    // 6. Gold-Tinted Stealth Cockpit Canopy with Specular Glint
+    const canopyGrad = ctx.createLinearGradient(8, -16, 32, -4);
+    canopyGrad.addColorStop(0, '#92400e');
+    canopyGrad.addColorStop(0.45, '#f59e0b');
+    canopyGrad.addColorStop(0.8, '#fde047');
+    canopyGrad.addColorStop(1, '#b45309');
+    ctx.fillStyle = canopyGrad;
     ctx.beginPath();
-    ctx.moveTo(4, -8);
-    ctx.quadraticCurveTo(18, -19, 32, -5);
-    ctx.lineTo(8, -5);
+    ctx.moveTo(6, -7.5);
+    ctx.quadraticCurveTo(20, -19.5, 36, -4.5);
+    ctx.lineTo(10, -4.5);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
+
+    // Crisp diagonal canopy glint
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(13, -11.5);
+    ctx.lineTo(24, -10.5);
     ctx.stroke();
 
     if (u.muzzleFlashTimer > 0) {
-      this.drawMuzzleCone(ctx, 32, 8, 22, '#fef08a');
+      this.drawMuzzleCone(ctx, 34, 7, 22, '#fef08a');
     }
 
     ctx.restore();
@@ -6113,23 +6246,38 @@ export class BattleRenderer {
     ctx.restore();
   }
 
-  private drawLowerSafeZoneWash(ctx: CanvasRenderingContext2D, startY: number): void {
+  private isZoomedCloseUp(engine: BattleEngine): boolean {
+    return (
+      engine.isCloseUpCamera() ||
+      engine.cameraMode === 'TRENCH_POV' ||
+      engine.camera.zoom >= 1.25 ||
+      engine.heroCutscene.active ||
+      (engine.sequence.active && engine.sequence.phase !== 'IDLE')
+    );
+  }
+
+  private drawLowerSafeZoneWash(
+    ctx: CanvasRenderingContext2D,
+    startY: number,
+    intensity = 1.0
+  ): void {
     const grad = ctx.createLinearGradient(0, startY, 0, CANVAS_H);
     grad.addColorStop(0, 'rgba(6, 8, 14, 0)');
-    grad.addColorStop(0.35, 'rgba(6, 8, 14, 0.45)');
-    grad.addColorStop(1, 'rgba(5, 7, 12, 0.92)');
+    grad.addColorStop(0.35, `rgba(6, 8, 14, ${0.45 * intensity})`);
+    grad.addColorStop(1, `rgba(5, 7, 12, ${0.92 * intensity})`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, startY, CANVAS_W, CANVAS_H - startY);
   }
 
-  /** Subtle Arma 3 gimbal HUD brackets for close-up camera modes */
+  /** Subtle Arma 3 gimbal HUD brackets for close-up camera modes (faded & pushed outward for 15%+ breathing room) */
   private drawArma3CameraBrackets(ctx: CanvasRenderingContext2D, engine: BattleEngine): void {
     const mode = engine.cameraMode;
     if (
       mode !== 'TANK_TURRET_GIMBAL' &&
       mode !== 'SHELL_FOLLOW_CAM' &&
       mode !== 'JET_CLOSEUP' &&
-      mode !== 'SOLDIER_RUN_RELOAD'
+      mode !== 'SOLDIER_RUN_RELOAD' &&
+      mode !== 'TRENCH_POV'
     ) {
       return;
     }
@@ -6145,22 +6293,25 @@ export class BattleRenderer {
           : '#22d3ee';
     const label =
       mode === 'TANK_TURRET_GIMBAL'
-        ? 'TURRET GIMBAL // 3.1x LOCKED'
+        ? 'TURRET GIMBAL // 3.1x'
         : mode === 'SHELL_FOLLOW_CAM'
           ? isSlowMo
-            ? '0.45x APFSDS SHELL TRACK'
-            : 'SHELL CAM // MUZZLE ARMED'
+            ? '0.45x APFSDS TRACK'
+            : 'SHELL CAM // ARMED'
           : mode === 'JET_CLOSEUP'
-            ? 'AIR SUPERIORITY CAM // FLARES ARMED'
-            : 'SQUAD OPTIC // RELOAD & SUPPRESS';
+            ? 'CAP CAM // FLARES'
+            : mode === 'TRENCH_POV'
+              ? 'TRENCH POV'
+              : 'SQUAD OPTIC';
 
+    // Push brackets outward so focal subject has clean >15% breathing room & fade peripheral chrome
     ctx.strokeStyle = accent;
-    ctx.globalAlpha = 0.52;
-    ctx.lineWidth = 3;
-    const padX = 56;
-    const topY = 135;
-    const botY = 1220;
-    const arm = 34;
+    ctx.globalAlpha = 0.24;
+    ctx.lineWidth = 2;
+    const padX = 28;
+    const topY = 92;
+    const botY = 1796;
+    const arm = 26;
 
     const corners: [number, number, number, number][] = [
       [padX, topY, 1, 1],
@@ -6176,20 +6327,520 @@ export class BattleRenderer {
       ctx.stroke();
     }
 
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = 'rgba(9, 13, 22, 0.72)';
+    ctx.globalAlpha = 0.36;
+    ctx.fillStyle = 'rgba(9, 13, 22, 0.55)';
     ctx.strokeStyle = accent;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(padX + 12, topY + 12, 390, 32, 6);
+    ctx.roundRect(padX + 10, topY + 10, 238, 26, 5);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = accent;
-    ctx.font = 'bold 16px "JetBrains Mono", monospace';
+    ctx.font = 'bold 13px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, padX + 24, topY + 28);
+    ctx.fillText(label, padX + 20, topY + 23);
+    ctx.restore();
+  }
+
+  /** Vector & Satellite Territorial Capture Map Overview with shifting frontlines, advance arrows & pin zoom-in */
+  private renderTacticalCaptureMap(
+    ctx: CanvasRenderingContext2D,
+    engine: BattleEngine,
+    alpha: number
+  ): void {
+    const s = engine.scenario;
+    const mc = s.mapConfig;
+    const time = engine.scenarioElapsed;
+    const palBlue = engine.factionThemes.blue;
+    const palRed = engine.factionThemes.red;
+
+    const mapScale = (CANVAS_W - 72) / WORLD_W;
+    const mapLeft = (CANVAS_W - WORLD_W * mapScale) * 0.5;
+    const mapRight = mapLeft + WORLD_W * mapScale;
+    const mapTop = 210;
+    const mapBottom = 1660;
+    const mapW = mapRight - mapLeft;
+    const mapH = mapBottom - mapTop;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // 1. Satellite Dark Base
+    ctx.fillStyle = '#050911';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    // Apply uniform 1:1 zoom transform when diving from a map target pin
+    if (engine.mapZoomTransition.active) {
+      const t = Math.max(0, Math.min(1, engine.mapZoomTransition.progress));
+      const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const zoomScale = 1 + ease * 3.4;
+      const pinScreenX = mapLeft + engine.mapZoomTransition.pinX * mapScale;
+      const pinScreenY = CAMERA_PIVOT_Y + engine.mapZoomTransition.pinYOffset * 1.15;
+      const focusX = pinScreenX + (CANVAS_W * 0.5 - pinScreenX) * (1 - ease);
+      const focusY = pinScreenY + (CAMERA_PIVOT_Y - pinScreenY) * (1 - ease);
+      ctx.translate(CANVAS_W * 0.5, CAMERA_PIVOT_Y);
+      ctx.scale(zoomScale, zoomScale);
+      ctx.translate(-focusX, -focusY);
+    }
+
+    // Clip to tactical map viewport
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(mapLeft, mapTop, mapW, mapH, 12);
+    ctx.clip();
+
+    // 2. Scenario-specific Satellite Terrain & Bathymetry
+    ctx.fillStyle = mc.landColor;
+    ctx.fillRect(mapLeft, mapTop, mapW, mapH);
+
+    if (s.id === 'hormuz') {
+      // Strait of Hormuz water channel & northern/southern coastlines
+      ctx.fillStyle = mc.waterColor;
+      ctx.beginPath();
+      ctx.moveTo(mapLeft, mapTop + mapH * 0.22);
+      ctx.bezierCurveTo(
+        mapLeft + mapW * 0.32,
+        mapTop + mapH * 0.16,
+        mapLeft + mapW * 0.65,
+        mapTop + mapH * 0.34,
+        mapRight,
+        mapTop + mapH * 0.26
+      );
+      ctx.lineTo(mapRight, mapTop + mapH * 0.78);
+      ctx.bezierCurveTo(
+        mapLeft + mapW * 0.62,
+        mapTop + mapH * 0.84,
+        mapLeft + mapW * 0.35,
+        mapTop + mapH * 0.68,
+        mapLeft,
+        mapTop + mapH * 0.74
+      );
+      ctx.closePath();
+      ctx.fill();
+
+      // Islands & elevation shelves
+      ctx.fillStyle = mc.landElevColor;
+      ctx.beginPath();
+      ctx.ellipse(mapLeft + mapW * 0.62, mapTop + mapH * 0.32, 85, 28, -0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(mapLeft + mapW * 0.42, mapTop + mapH * 0.68, 60, 22, 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (s.id === 'taiwan') {
+      // West strait water + East island mountain spine
+      ctx.fillStyle = mc.waterColor;
+      ctx.beginPath();
+      ctx.moveTo(mapLeft, mapTop);
+      ctx.lineTo(mapLeft + mapW * 0.46, mapTop);
+      ctx.bezierCurveTo(
+        mapLeft + mapW * 0.41,
+        mapTop + mapH * 0.35,
+        mapLeft + mapW * 0.49,
+        mapTop + mapH * 0.68,
+        mapLeft + mapW * 0.43,
+        mapBottom
+      );
+      ctx.lineTo(mapLeft, mapBottom);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = mc.landElevColor;
+      ctx.beginPath();
+      ctx.ellipse(mapLeft + mapW * 0.74, mapTop + mapH * 0.5, 110, mapH * 0.42, 0.08, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (s.id === 'city_skyline') {
+      // River + urban sector blocks & ring road
+      ctx.fillStyle = mc.waterColor;
+      ctx.beginPath();
+      ctx.moveTo(mapLeft + mapW * 0.64, mapTop);
+      ctx.bezierCurveTo(
+        mapLeft + mapW * 0.58,
+        mapTop + mapH * 0.35,
+        mapLeft + mapW * 0.72,
+        mapTop + mapH * 0.65,
+        mapLeft + mapW * 0.66,
+        mapBottom
+      );
+      ctx.lineTo(mapLeft + mapW * 0.73, mapBottom);
+      ctx.bezierCurveTo(
+        mapLeft + mapW * 0.79,
+        mapTop + mapH * 0.65,
+        mapLeft + mapW * 0.65,
+        mapTop + mapH * 0.35,
+        mapLeft + mapW * 0.71,
+        mapTop
+      );
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = mc.landElevColor;
+      for (let bx = 0; bx < 6; bx++) {
+        for (let by = 0; by < 7; by++) {
+          if ((bx + by) % 2 === 0) {
+            ctx.fillRect(
+              mapLeft + 48 + bx * 155,
+              mapTop + 60 + by * 195,
+              112,
+              135
+            );
+          }
+        }
+      }
+      ctx.strokeStyle = mc.roadColor;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(mapLeft, CAMERA_PIVOT_Y);
+      ctx.lineTo(mapRight, CAMERA_PIVOT_Y);
+      ctx.stroke();
+    } else if (s.id === 'antarctica') {
+      // Ice shelf & glacial fracture lines
+      ctx.fillStyle = mc.waterColor;
+      ctx.fillRect(mapLeft, mapTop, mapW, mapH * 0.16);
+      ctx.fillRect(mapLeft, mapBottom - mapH * 0.14, mapW, mapH * 0.14);
+      ctx.fillStyle = mc.landElevColor;
+      ctx.beginPath();
+      ctx.ellipse(mapLeft + mapW * 0.5, CAMERA_PIVOT_Y, mapW * 0.36, mapH * 0.28, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Ladakh high-altitude valley & ridge contours
+      ctx.fillStyle = mc.landElevColor;
+      ctx.beginPath();
+      ctx.moveTo(mapLeft, mapTop);
+      ctx.lineTo(mapLeft + mapW * 0.42, mapTop);
+      ctx.lineTo(mapLeft + mapW * 0.28, mapBottom);
+      ctx.lineTo(mapLeft, mapBottom);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(mapRight, mapTop);
+      ctx.lineTo(mapLeft + mapW * 0.62, mapTop);
+      ctx.lineTo(mapLeft + mapW * 0.74, mapBottom);
+      ctx.lineTo(mapRight, mapBottom);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 3. Topographic Vector Contours & MGRS Satellite Grid
+    ctx.strokeStyle = mc.contourColor;
+    ctx.lineWidth = 1.2;
+    for (let r = 1; r <= 5; r++) {
+      ctx.beginPath();
+      ctx.ellipse(
+        mapLeft + mapW * 0.5,
+        CAMERA_PIVOT_Y,
+        r * 92,
+        r * 138,
+        0.18,
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.10)';
+    ctx.lineWidth = 1;
+    const gridStep = 100;
+    for (let gx = mapLeft + gridStep; gx < mapRight; gx += gridStep) {
+      ctx.beginPath();
+      ctx.moveTo(gx, mapTop);
+      ctx.lineTo(gx, mapBottom);
+      ctx.stroke();
+    }
+    for (let gy = mapTop + gridStep; gy < mapBottom; gy += gridStep) {
+      ctx.beginPath();
+      ctx.moveTo(mapLeft, gy);
+      ctx.lineTo(mapRight, gy);
+      ctx.stroke();
+    }
+
+    // 4. Shifting Frontline & Faction Capture Zones
+    const frontlineNorm = engine.getFrontlineNorm();
+    const frontX = mapLeft + frontlineNorm * mapW;
+    const frontCurvePoints: Array<{ x: number; y: number }> = [];
+    const steps = 14;
+    for (let i = 0; i <= steps; i++) {
+      const fy = mapTop + (i / steps) * mapH;
+      const wave = Math.sin(i * 0.65 + time * 0.7) * 26 + Math.cos(i * 1.1 - time * 0.45) * 14;
+      frontCurvePoints.push({
+        x: Math.max(mapLeft + 48, Math.min(mapRight - 48, frontX + wave)),
+        y: fy,
+      });
+    }
+
+    // Blue Capture Zone (West)
+    ctx.save();
+    ctx.fillStyle = palBlue.primary;
+    ctx.globalAlpha = 0.16;
+    ctx.beginPath();
+    ctx.moveTo(mapLeft, mapTop);
+    for (const pt of frontCurvePoints) ctx.lineTo(pt.x, pt.y);
+    ctx.lineTo(mapLeft, mapBottom);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Red Capture Zone (East)
+    ctx.save();
+    ctx.fillStyle = palRed.primary;
+    ctx.globalAlpha = 0.16;
+    ctx.beginPath();
+    ctx.moveTo(mapRight, mapTop);
+    for (const pt of frontCurvePoints) ctx.lineTo(pt.x, pt.y);
+    ctx.lineTo(mapRight, mapBottom);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Shifting Frontline Glow + Crisp Contested Boundary
+    ctx.save();
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    frontCurvePoints.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.stroke();
+
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([12, 8]);
+    ctx.lineDashOffset = -(time * 24) % 20;
+    ctx.beginPath();
+    frontCurvePoints.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // 5. Animated Dashed Advance Arrows (Zero Line Stretching: uniform 1:1 space)
+    const drawAdvanceArrow = (
+      x0: number,
+      y0: number,
+      cx: number,
+      cy: number,
+      x1: number,
+      y1: number,
+      color: string
+    ) => {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([14, 10]);
+      ctx.lineDashOffset = -(time * 54) % 24;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(cx, cy, x1, y1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Exact tangent arrowhead at t = 1
+      const ang = Math.atan2(y1 - cy, x1 - cx);
+      ctx.translate(x1, y1);
+      ctx.rotate(ang);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(10, 0);
+      ctx.lineTo(-9, -7);
+      ctx.lineTo(-5, 0);
+      ctx.lineTo(-9, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+
+    // Blue Advance Vectors
+    drawAdvanceArrow(
+      mapLeft + 65,
+      CAMERA_PIVOT_Y - 260,
+      mapLeft + mapW * 0.24,
+      CAMERA_PIVOT_Y - 190,
+      frontX - 38,
+      CAMERA_PIVOT_Y - 110,
+      palBlue.highlight
+    );
+    drawAdvanceArrow(
+      mapLeft + 75,
+      CAMERA_PIVOT_Y + 230,
+      mapLeft + mapW * 0.26,
+      CAMERA_PIVOT_Y + 140,
+      frontX - 36,
+      CAMERA_PIVOT_Y + 60,
+      palBlue.highlight
+    );
+
+    // Red Counter-Advance Vectors
+    drawAdvanceArrow(
+      mapRight - 65,
+      CAMERA_PIVOT_Y - 180,
+      mapRight - mapW * 0.24,
+      CAMERA_PIVOT_Y - 130,
+      frontX + 38,
+      CAMERA_PIVOT_Y - 40,
+      palRed.highlight
+    );
+    drawAdvanceArrow(
+      mapRight - 75,
+      CAMERA_PIVOT_Y + 250,
+      mapRight - mapW * 0.25,
+      CAMERA_PIVOT_Y + 185,
+      frontX + 36,
+      CAMERA_PIVOT_Y + 125,
+      palRed.highlight
+    );
+
+    // 6. Live Unit Tactical Blips
+    for (const u of engine.units) {
+      if (!u.alive) continue;
+      const ux = mapLeft + u.x * mapScale;
+      const lane =
+        u.kind === 'fighter_jet'
+          ? ((u.id % 3) - 1) * 210 - 110
+          : u.kind === 'tank_heavy' || u.kind === 'tank_light'
+            ? ((u.id % 5) - 2) * 78
+            : (((u.id * 73) % 440) - 220);
+      const uy = CAMERA_PIVOT_Y + lane;
+      const pal = engine.factionThemes[u.faction];
+
+      ctx.save();
+      ctx.translate(ux, uy);
+      ctx.fillStyle = pal.highlight;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.8;
+      if (u.kind === 'fighter_jet') {
+        ctx.rotate(u.facing === 1 ? 0 : Math.PI);
+        ctx.beginPath();
+        ctx.moveTo(9, 0);
+        ctx.lineTo(-7, -7);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(-7, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (u.kind === 'tank_heavy' || u.kind === 'tank_light' || u.kind === 'warship') {
+        ctx.fillRect(-7, -5, 14, 10);
+        ctx.strokeRect(-7, -5, 14, 10);
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 7. Interactive Target Pins
+    for (const pin of mc.targetPins) {
+      const px = mapLeft + pin.worldX * mapScale;
+      const py = CAMERA_PIVOT_Y + pin.mapYOffset * 1.15;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 4.5 + pin.worldX * 0.01);
+      const isActivePin =
+        engine.mapZoomTransition.active && engine.mapZoomTransition.pinId === pin.id;
+
+      ctx.save();
+      ctx.translate(px, py);
+
+      // Pulsing outer target ring
+      ctx.strokeStyle = isActivePin ? '#fbbf24' : 'rgba(56, 189, 248, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18 + pulse * 9, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Pin diamond core
+      ctx.fillStyle = isActivePin ? '#fbbf24' : '#38bdf8';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -11);
+      ctx.lineTo(11, 0);
+      ctx.lineTo(0, 11);
+      ctx.lineTo(-11, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Callsign Tag (>= 28px mobile-readable)
+      ctx.font = 'bold 28px "JetBrains Mono", monospace';
+      const labelW = ctx.measureText(pin.label).width;
+      const pillW = Math.min(mapW - 24, Math.max(260, labelW + 30));
+      const pillH = 44;
+      const minTagCx = mapLeft + 10 + pillW * 0.5 - px;
+      const maxTagCx = mapRight - 10 - pillW * 0.5 - px;
+      const tagCx = Math.max(minTagCx, Math.min(maxTagCx, 0));
+      const tagY = -58;
+
+      ctx.fillStyle = 'rgba(6, 10, 18, 0.90)';
+      ctx.strokeStyle = isActivePin ? '#fbbf24' : 'rgba(56, 189, 248, 0.75)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(tagCx - pillW * 0.5, tagY - pillH * 0.5, pillW, pillH, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(pin.label, tagCx, tagY + 1, pillW - 24);
+      ctx.restore();
+    }
+
+    ctx.restore(); // end map clip
+
+    // 8. Crisp Map Viewport Border & Sector Control Header (>= 28px mobile-readable)
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(mapLeft, mapTop, mapW, mapH, 12);
+    ctx.stroke();
+
+    const bluePct = Math.round(frontlineNorm * 100);
+    const redPct = 100 - bluePct;
+
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.90)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(mapLeft + 14, mapTop + 14, mapW - 28, 124, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 34px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(mc.theaterLabel, mapLeft + 28, mapTop + 46, 540);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'bold 28px "Barlow Condensed", sans-serif';
+    ctx.fillText(`${mc.gridOrigin} // ${mc.coordsLabel}`, mapLeft + 28, mapTop + 94, 540);
+
+    // Territory control bar
+    const barW = 210;
+    const barH = 18;
+    const barX = mapRight - barW - 108;
+    const barY = mapTop + 67;
+    ctx.fillStyle = palRed.primary;
+    ctx.fillRect(barX, barY, barW, barH);
+    ctx.fillStyle = palBlue.primary;
+    ctx.fillRect(barX, barY, barW * (bluePct / 100), barH);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(barX, barY, barW, barH);
+
+    ctx.font = 'bold 28px "JetBrains Mono", monospace';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = palBlue.highlight;
+    ctx.fillText(`${bluePct}%`, barX - 12, barY + barH * 0.5);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = palRed.highlight;
+    ctx.fillText(`${redPct}%`, barX + barW + 12, barY + barH * 0.5);
+
     ctx.restore();
   }
 
@@ -6523,23 +7174,62 @@ export class BattleRenderer {
       ctx.lineWidth = 3;
 
       if (u.kind === 'fighter_jet') {
+        const flicker = 0.85 + 0.25 * Math.sin(u.afterburnerPulse ?? 0);
+        // Wingtip vapor trails
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.32)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-34, -38);
+        ctx.lineTo(-82, -38);
+        ctx.moveTo(-34, 38);
+        ctx.lineTo(-82, 38);
+        ctx.stroke();
+
+        // Dual afterburners with shock diamonds
+        for (const ny of [-4.5, 4.5]) {
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.moveTo(-40, ny - 3);
+          ctx.lineTo(-40 - 26 * flicker, ny);
+          ctx.lineTo(-40, ny + 3);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(-47, ny, 2, 0, Math.PI * 2);
+          ctx.arc(-55, ny, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Sharp delta-wing planform
         ctx.fillStyle = pal.armor;
         ctx.beginPath();
-        ctx.moveTo(46, 0);
-        ctx.lineTo(-14, -36);
-        ctx.lineTo(-32, -36);
-        ctx.lineTo(-24, -8);
-        ctx.lineTo(-42, 0);
-        ctx.lineTo(-24, 8);
-        ctx.lineTo(-32, 36);
-        ctx.lineTo(-14, 36);
+        ctx.moveTo(50, 0);
+        ctx.lineTo(14, -10);
+        ctx.lineTo(-16, -38);
+        ctx.lineTo(-34, -38);
+        ctx.lineTo(-26, -9);
+        ctx.lineTo(-42, -5);
+        ctx.lineTo(-42, 5);
+        ctx.lineTo(-26, 9);
+        ctx.lineTo(-34, 38);
+        ctx.lineTo(-16, 38);
+        ctx.lineTo(14, 10);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = pal.visor;
+
+        // Gold-tinted canopy + glint
+        ctx.fillStyle = '#f59e0b';
         ctx.beginPath();
-        ctx.ellipse(16, 0, 12, 4.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(18, 0, 12, 4.2, 0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(14, -1.5);
+        ctx.lineTo(24, -1.5);
+        ctx.stroke();
       } else if (u.kind === 'chopper') {
         ctx.fillStyle = pal.armor;
         ctx.beginPath();
@@ -6894,8 +7584,9 @@ export class BattleRenderer {
 
       ctx.restore();
 
-      // Subtle FLIR reticle polarity header
+      // Subtle FLIR reticle polarity header (faded during close-ups for 15%+ breathing room)
       ctx.save();
+      ctx.globalAlpha = this.isZoomedCloseUp(engine) ? 0.28 : 1;
       ctx.fillStyle = 'rgba(10, 14, 20, 0.72)';
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
       ctx.lineWidth = 1.5;
@@ -6960,22 +7651,24 @@ export class BattleRenderer {
         ctx.fillRect(0, sy, CANVAS_W, 2);
       }
 
-      // 4. Circular NVG tube goggle vignette
+      // 4. Circular NVG tube goggle vignette (widened during close-ups for 15%+ breathing room)
+      const zoomedClose = this.isZoomedCloseUp(engine);
       const vig = ctx.createRadialGradient(
         CANVAS_W * 0.5,
         CANVAS_H * 0.44,
-        360,
+        zoomedClose ? 490 : 360,
         CANVAS_W * 0.5,
         CANVAS_H * 0.44,
-        780
+        zoomedClose ? 940 : 780
       );
       vig.addColorStop(0, 'rgba(7, 26, 12, 0)');
-      vig.addColorStop(0.75, 'rgba(5, 16, 8, 0.48)');
-      vig.addColorStop(1, 'rgba(2, 6, 4, 0.96)');
+      vig.addColorStop(0.75, `rgba(5, 16, 8, ${zoomedClose ? 0.26 : 0.48})`);
+      vig.addColorStop(1, `rgba(2, 6, 4, ${zoomedClose ? 0.65 : 0.96})`);
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
       // NVG telemetry badge
+      ctx.globalAlpha = zoomedClose ? 0.28 : 1;
       ctx.fillStyle = 'rgba(4, 14, 7, 0.8)';
       ctx.strokeStyle = 'rgba(57, 255, 20, 0.65)';
       ctx.lineWidth = 1.5;
@@ -7156,20 +7849,23 @@ export class BattleRenderer {
   private drawEwJammingOverlay(ctx: CanvasRenderingContext2D, engine: BattleEngine): void {
     if (engine.ewJamTimer <= 0) return;
 
-    const strength = Math.min(1, engine.ewJamTimer / 0.65);
+    const zoomedClose = this.isZoomedCloseUp(engine);
+    const strength = Math.min(1, engine.ewJamTimer / 0.65) * (zoomedClose ? 0.35 : 1);
     const t = engine.scenarioElapsed * 28;
     ctx.save();
 
     // 1. Horizontal scanline tear slices using fast canvas self-copy
-    for (let i = 0; i < 4; i++) {
+    const sliceCount = zoomedClose ? 2 : 4;
+    for (let i = 0; i < sliceCount; i++) {
       const sy = Math.floor(((Math.sin(t * 1.7 + i * 2.4) * 0.5 + 0.5) * (CANVAS_H - 180)) + 80);
       const sh = 10 + (i % 3) * 8;
       const shiftX = Math.sin(t * 3.1 + i * 5) * (16 * strength);
       ctx.drawImage(ctx.canvas, 0, sy, CANVAS_W, sh, shiftX, sy, CANVAS_W, sh);
     }
 
-    // 2. Dead pixel blocks
-    for (let i = 0; i < 10; i++) {
+    // 2. Dead pixel blocks (reduced on close-ups to avoid obscuring focal subject)
+    const pixelCount = zoomedClose ? 3 : 10;
+    for (let i = 0; i < pixelCount; i++) {
       const px = Math.floor(((Math.sin(t * 2.3 + i * 4.1) * 0.5 + 0.5) * (CANVAS_W - 60)) + 20);
       const py = Math.floor(((Math.cos(t * 1.9 + i * 3.3) * 0.5 + 0.5) * (CANVAS_H - 360)) + 160);
       ctx.fillStyle =
@@ -7179,6 +7875,7 @@ export class BattleRenderer {
 
     // 3. Flickering [LINK DEGRADED // -14 dB] HUD Warning
     if (Math.sin(t * 2.2) > -0.35) {
+      ctx.globalAlpha = zoomedClose ? 0.28 : 1;
       const bx = CANVAS_W - 318;
       const by = 186;
       ctx.fillStyle = 'rgba(9, 13, 22, 0.85)';
