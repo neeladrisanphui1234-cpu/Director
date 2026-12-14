@@ -13,7 +13,8 @@ export type SceneGroup =
   | 'MEDIA_CYBER'
   | 'MEDICAL_CIVILIAN'
   | 'AFTERMATH_CEASEFIRE'
-  | 'STRATEGIC_CIVIC';
+  | 'STRATEGIC_CIVIC'
+  | 'MODERN_ESCALATION';
 
 export const SCENE_IDS = [
   // 01–08 Air & Orbital
@@ -52,13 +53,19 @@ export const SCENE_IDS = [
   'BURNING_WRECKAGE_DAWN', 'CEASEFIRE_TABLE_SIGNING', 'VICTORY_OR_STALEMATE_MAP',
   // 81–83 Strategic & Civic
   'SANCTIONS_EMBARGO_STAMP', 'NUCLEAR_FACILITY_CORE', 'CAPITAL_FLAG_RALLY',
+  // 84–100 Modern & Escalation
+  'FPV_DRONE_COCKPIT', 'USV_DRONE_BOAT_RUN', 'SAT_COMMS_DISH_JAM', 'EXOATMOSPHERE_INTERCEPT',
+  'DEFCON_BOARD_FLIP', 'SUB_VLS_HATCH_OPEN', 'DOOMSDAY_PLANE_SCRAMBLE', 'UN_COUNCIL_VETO',
+  'OIL_REFINERY_INFERNO', 'AIS_TRANSPONDER_DARK', 'SWIFT_BANK_CUTOFF', 'METRO_BUNKER_SHELTER',
+  'UNDERGROUND_MISSILE_TUNNEL', 'URBAN_RUINS_OVERWATCH', 'TIMELINE_WAR_CALENDAR',
+  'FOREIGN_ARMS_AIRLIFT', 'POW_BRIDGE_EXCHANGE',
 ] as const;
 
 export type SceneId = (typeof SCENE_IDS)[number];
 
 export interface SceneDef {
   id: SceneId;
-  /** 1-based scene number (01–83). */
+  /** 1-based scene number (01–100). */
   index: number;
   group: SceneGroup;
   label: string;
@@ -176,6 +183,25 @@ const ROWS: Row[] = [
   ['SANCTIONS_EMBARGO_STAMP', 'STRATEGIC_CIVIC', 'cyber_economy', 'day', 6, 'Sanctions Embargo', 'TRADE FREEZE · DECREE STAMPED', 'heavy embargo stamp slams across an international trade directive'],
   ['NUCLEAR_FACILITY_CORE', 'STRATEGIC_CIVIC', 'industry_civilian', 'night', 7, 'Nuclear Facility Core', 'COOLING TOWERS · REACTOR ACTIVE', 'control rods retract inside a heavily guarded nuclear plant'],
   ['CAPITAL_FLAG_RALLY', 'STRATEGIC_CIVIC', 'border_flag', 'dawn', 7, 'Capital Flag Rally', 'CIVIC SQUARE · COLORS HIGH', 'crowds gather before the capital portico beneath raised banners'],
+
+  // 84–100 Modern & Escalation
+  ['FPV_DRONE_COCKPIT', 'MODERN_ESCALATION', 'air_orbital', 'thermal', 5, 'FPV Drone Cockpit', 'TERMINAL DIVE · SIGNAL LOST', 'first-person FPV drone HUD diving onto an armored vehicle'],
+  ['USV_DRONE_BOAT_RUN', 'MODERN_ESCALATION', 'naval_chokepoint', 'night', 6, 'USV Drone Boat Run', 'SEA SKIM · FRIGATE TARGET', 'unmanned explosive drone boat skimming dark waves toward a frigate'],
+  ['SAT_COMMS_DISH_JAM', 'MODERN_ESCALATION', 'cyber_economy', 'dusk', 6, 'Sat Comms Dish Jam', 'UPLINK DENIED · EW NOISE', 'battlefield satellite dish losing signal bars under EW interference'],
+  ['EXOATMOSPHERE_INTERCEPT', 'MODERN_ESCALATION', 'air_orbital', 'night', 6, 'Exoatmospheric Intercept', 'LEO KILL VEHICLE · IMPACT', 'kinetic interceptor colliding with a warhead in orbit'],
+  ['DEFCON_BOARD_FLIP', 'MODERN_ESCALATION', 'war_room_palace', 'night', 6, 'DEFCON Board Flip', 'ALERT STATUS · DEFCON ONE', 'command board flipping from amber to crimson DEFCON 1'],
+  ['SUB_VLS_HATCH_OPEN', 'MODERN_ESCALATION', 'naval_chokepoint', 'deep', 6, 'Sub VLS Hatch Open', 'MISSILE DECK · TUBES ARMED', 'ballistic missile submarine opening vertical launch tubes underwater'],
+  ['DOOMSDAY_PLANE_SCRAMBLE', 'MODERN_ESCALATION', 'air_orbital', 'storm', 6, 'Doomsday Plane Scramble', 'AIRBORNE COMMAND · WHEELS UP', 'airborne command jet taking off under emergency runway lights'],
+  ['UN_COUNCIL_VETO', 'MODERN_ESCALATION', 'war_room_palace', 'day', 6, 'UN Council Veto', 'SECURITY COUNCIL · BLOCKED', 'UN Security Council horseshoe table with one raised hand casting a red VETO stamp'],
+  ['OIL_REFINERY_INFERNO', 'MODERN_ESCALATION', 'industry_civilian', 'night', 6, 'Oil Refinery Inferno', 'STORAGE TANKS · ENERGY STRIKE', 'oil storage tanks and pipeline towers burning into black smoke'],
+  ['AIS_TRANSPONDER_DARK', 'MODERN_ESCALATION', 'naval_chokepoint', 'deep', 6, 'AIS Transponder Dark', 'DARK FLEET · SIGNAL VANISHED', 'tanker vanishing off maritime radar as its transponder switches off'],
+  ['SWIFT_BANK_CUTOFF', 'MODERN_ESCALATION', 'cyber_economy', 'night', 6, 'SWIFT Bank Cutoff', 'CLEARING LOCKED · ACCESS REVOKED', 'global banking network nodes flashing ACCESS REVOKED'],
+  ['METRO_BUNKER_SHELTER', 'MODERN_ESCALATION', 'industry_civilian', 'night', 7, 'Metro Bunker Shelter', 'SUBWAY VAULT · CIVILIAN SHELTER', 'civilians sheltering in an underground subway station as lights flicker'],
+  ['UNDERGROUND_MISSILE_TUNNEL', 'MODERN_ESCALATION', 'armor_mountain', 'night', 6, 'Missile Tunnel Reveal', 'BLAST DOORS · TEL ROLLOUT', 'subterranean concrete tunnel revealing hidden mobile launchers'],
+  ['URBAN_RUINS_OVERWATCH', 'MODERN_ESCALATION', 'spec_ops_urban', 'dusk', 6, 'Urban Ruins Overwatch', 'SNIPER NEST · CONTESTED BLOCK', 'bombed-out apartment window with sniper and spotter watching smoke below'],
+  ['TIMELINE_WAR_CALENDAR', 'MODERN_ESCALATION', 'aftermath_map', 'day', 6, 'Timeline War Calendar', 'DAY 1 TO DAY 365 · ATTRITION', 'flipping calendar pages over shifting frontline colors'],
+  ['FOREIGN_ARMS_AIRLIFT', 'MODERN_ESCALATION', 'marching_columns', 'night', 6, 'Foreign Arms Airlift', 'CARGO RAMP · MUNITIONS UNLOAD', 'heavy cargo ramp unloading marked weapon crates under floodlights'],
+  ['POW_BRIDGE_EXCHANGE', 'MODERN_ESCALATION', 'aftermath_map', 'dawn', 7, 'POW Bridge Exchange', 'BORDER SPAN · PRISONER SWAP', 'two lines of prisoners walking past each other across a misty border bridge'],
 ];
 
 export const SCENE_CATALOG: SceneDef[] = ROWS.map(
@@ -206,6 +232,7 @@ export const SCENE_GROUP_LABELS: Record<SceneGroup, string> = {
   MEDICAL_CIVILIAN: 'Medical & Civilian Cost (75–77)',
   AFTERMATH_CEASEFIRE: 'Aftermath & Ceasefire (78–80)',
   STRATEGIC_CIVIC: 'Strategic & Civic (81–83)',
+  MODERN_ESCALATION: 'Modern & Escalation (84–100)',
 };
 
 export const SCENE_GROUP_ORDER: SceneGroup[] = [
@@ -222,6 +249,7 @@ export const SCENE_GROUP_ORDER: SceneGroup[] = [
   'MEDICAL_CIVILIAN',
   'AFTERMATH_CEASEFIRE',
   'STRATEGIC_CIVIC',
+  'MODERN_ESCALATION',
 ];
 
 const BY_ID = new Map<SceneId, SceneDef>(SCENE_CATALOG.map((d) => [d.id, d]));

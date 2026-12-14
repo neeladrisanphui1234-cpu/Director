@@ -1,16 +1,127 @@
 import { ArrayBufferTarget as Mp4ArrayBufferTarget, Muxer as Mp4Muxer } from 'mp4-muxer';
 import { SoundEngine } from '../audio/SoundEngine';
 import type { Faction, FactionTheme } from '../sim/types';
+import { drawStaticFlagRect, withAlpha } from '../sim/factionFlags';
+import { getCountryByThemeId } from '../sim/factionThemes';
 import { SCENE_H, SCENE_W, drawArchetype, type SceneRenderOptions } from '../sim/sceneArchetypes';
 import { SCENE_CATALOG, getSceneById, type SceneId } from '../sim/sceneCatalog';
 
 export type ProductionThemes = Record<Faction, FactionTheme>;
 export type { SceneRenderOptions };
 
+// ============================================================================
+// Pacing Presets
+// ============================================================================
+
+export type PacingPresetId = 'blitz' | 'docu_fast' | 'standard' | 'cinematic';
+
+export interface PacingPreset {
+  id: PacingPresetId;
+  label: string;
+  rangeLabel: string;
+  minSec: number;
+  maxSec: number;
+  motionScale: number;
+}
+
+export const PACING_ORDER: PacingPresetId[] = ['blitz', 'docu_fast', 'standard', 'cinematic'];
+
+export const PACING_PRESETS: Record<PacingPresetId, PacingPreset> = {
+  blitz: {
+    id: 'blitz',
+    label: 'Blitz',
+    rangeLabel: '1.8s–2.5s',
+    minSec: 1.8,
+    maxSec: 2.5,
+    motionScale: 1.38,
+  },
+  docu_fast: {
+    id: 'docu_fast',
+    label: 'Docu-Fast',
+    rangeLabel: '3s–4.5s',
+    minSec: 3.0,
+    maxSec: 4.5,
+    motionScale: 1.15,
+  },
+  standard: {
+    id: 'standard',
+    label: 'Standard',
+    rangeLabel: '5s–6s',
+    minSec: 5.0,
+    maxSec: 6.0,
+    motionScale: 1.0,
+  },
+  cinematic: {
+    id: 'cinematic',
+    label: 'Cinematic',
+    rangeLabel: '7s–8s',
+    minSec: 7.0,
+    maxSec: 8.0,
+    motionScale: 0.86,
+  },
+};
+
+/**
+ * Maps a scene's base catalog duration cleanly into the selected pacing range,
+ * while never shortening a shot below its attached voiceover buffer duration
+ * so audio and captions stay tightly synchronized.
+ */
+export function resolvePacedDuration(
+  baseDurationSec: number,
+  pacing: PacingPresetId = 'standard',
+  voBufferDurationSec?: number,
+): number {
+  const preset = PACING_PRESETS[pacing] ?? PACING_PRESETS.standard;
+  const norm = Math.max(0, Math.min(1, (baseDurationSec - 5) / 3));
+  let target = preset.minSec + norm * (preset.maxSec - preset.minSec);
+  if (voBufferDurationSec && voBufferDurationSec > 0) {
+    target = Math.max(target, voBufferDurationSec + 0.28);
+  }
+  return Number(target.toFixed(2));
+}
+
+export function applyPacingToShots(shots: ShotCue[], pacing: PacingPresetId): ShotCue[] {
+  return shots.map((shot) => {
+    const def = getSceneById(shot.sceneId);
+    const dur = resolvePacedDuration(def.durationSec, pacing, shot.voBuffer?.duration);
+    return { ...shot, durationSec: dur };
+  });
+}
+
+// ============================================================================
+// Vox-Style Layout & Transition Configuration
+// ============================================================================
+
+export type MapArrowStyle = 'curved_dashed' | 'bold_solid' | 'glowing_neon' | 'hidden';
+export type FactionBadgeStyle = 'vox_pill' | 'minimal_flag' | 'military_hud' | 'off';
+export type SceneTransitionStyle =
+  | 'ink_bleed'
+  | 'diagonal_wipe'
+  | 'zoom_punch'
+  | 'glitch_cut'
+  | 'crossfade';
+
+export interface VoxStyleConfig {
+  arrowStyle: MapArrowStyle;
+  badgeStyle: FactionBadgeStyle;
+  transitionStyle: SceneTransitionStyle;
+  theaterLabel?: string;
+}
+
+export const DEFAULT_VOX_STYLE: VoxStyleConfig = {
+  arrowStyle: 'hidden',
+  badgeStyle: 'vox_pill',
+  transitionStyle: 'ink_bleed',
+};
+
 export interface ProductionRenderOptions extends SceneRenderOptions {
   titleOverride?: string;
   subtitleOverride?: string;
   durationOverride?: number;
+  pacing?: PacingPresetId;
+  voxStyle?: VoxStyleConfig;
+  /** Play an opening transition bleed-in during the first 0.42s of a single scene preview. */
+  showEntryTransition?: boolean;
 }
 
 export interface ShotCue {
@@ -41,6 +152,8 @@ export interface Mp4ExportOptions {
   fps?: number;
   sampleRate?: number;
   seed?: number;
+  pacing?: PacingPresetId;
+  voxStyle?: VoxStyleConfig;
   signal?: AbortSignal;
   onProgress?: (p: Mp4ExportProgress) => void;
 }
@@ -57,7 +170,8 @@ export interface Mp4ExportResult {
 
 export const PRODUCTION_W = SCENE_W;
 export const PRODUCTION_H = SCENE_H;
-const CROSSFADE_SEC = 0.35;
+const TRANSITION_SEC = 0.42;
+const INK = '#090d16';
 
 let pooledTransitionCanvas: HTMLCanvasElement | null = null;
 let pooledTransitionCtx: CanvasRenderingContext2D | null = null;
@@ -91,10 +205,19 @@ function getExportCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingCon
   return { canvas: pooledExportCanvas, ctx: pooledExportCtx };
 }
 
+/** Clears pooled offscreen export/transition surfaces between batch clips so mobile RAM stays lean. */
+export function clearPooledExportCanvases(): void {
+  pooledExportCtx?.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+  pooledTransitionCtx?.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+}
+
 let pooledThumbCanvas: HTMLCanvasElement | null = null;
 let pooledThumbCtx: CanvasRenderingContext2D | null = null;
 
-function getThumbCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+function getThumbCanvas(
+  w: number,
+  h: number,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (typeof document === 'undefined') return null;
   if (!pooledThumbCanvas) {
     pooledThumbCanvas = document.createElement('canvas');
@@ -112,6 +235,325 @@ function getThumbCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx:
   return { canvas: pooledThumbCanvas, ctx: pooledThumbCtx };
 }
 
+// ============================================================================
+// Vox-Style Live Overlays (Faction Badges & Transitions)
+// ============================================================================
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function easeOutCubic(v: number): number {
+  const x = clamp01(v);
+  return 1 - (1 - x) * (1 - x) * (1 - x);
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const rad = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
+/**
+ * Vox-style customizable Faction Badge & Label bar rendered in the upper safe zone
+ * showing the live selected Blue vs Red countries (flag + name + ISO + theater).
+ */
+function drawVoxFactionBadges(
+  ctx: CanvasRenderingContext2D,
+  style: FactionBadgeStyle,
+  themes: ProductionThemes,
+  theaterLabel?: string,
+): void {
+  if (style === 'off') return;
+
+  const blueCountry = getCountryByThemeId(themes.blue.id);
+  const redCountry = getCountryByThemeId(themes.red.id);
+  const blueCode = blueCountry?.iso ?? 'BLU';
+  const redCode = redCountry?.iso ?? 'RED';
+  const blueName = (blueCountry?.name ?? themes.blue.name).toUpperCase();
+  const redName = (redCountry?.name ?? themes.red.name).toUpperCase();
+
+  ctx.save();
+
+  if (style === 'vox_pill') {
+    const barW = 860;
+    const barH = 74;
+    const x = (PRODUCTION_W - barW) * 0.5;
+    const y = 74;
+
+    // Editorial shadow + matte dark slate card
+    ctx.fillStyle = 'rgba(9, 13, 22, 0.48)';
+    drawRoundedRect(ctx, x + 5, y + 6, barW, barH, 37);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(13, 18, 29, 0.92)';
+    drawRoundedRect(ctx, x, y, barW, barH, 37);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.2)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Accent split bottom trim (Blue left / Red right)
+    ctx.save();
+    drawRoundedRect(ctx, x, y, barW, barH, 37);
+    ctx.clip();
+    ctx.fillStyle = themes.blue.primary;
+    ctx.fillRect(x, y + barH - 6, barW * 0.5, 6);
+    ctx.fillStyle = themes.red.primary;
+    ctx.fillRect(x + barW * 0.5, y + barH - 6, barW * 0.5, 6);
+    ctx.restore();
+
+    // Blue flag + name
+    drawStaticFlagRect(ctx, themes.blue, x + 22, y + 18, 56, 36, 'blue');
+    ctx.font = '800 24px "Space Grotesk", "Oswald", system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(blueName.slice(0, 15), x + 92, y + barH * 0.5 - 1);
+
+    // Center VS crest
+    const cx = PRODUCTION_W * 0.5;
+    ctx.fillStyle = '#facc15';
+    ctx.font = '900 20px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('VS', cx, y + barH * 0.5 - 1);
+
+    // Red flag + name (right aligned)
+    drawStaticFlagRect(ctx, themes.red, x + barW - 78, y + 18, 56, 36, 'red');
+    ctx.font = '800 24px "Space Grotesk", "Oswald", system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(redName.slice(0, 15), x + barW - 92, y + barH * 0.5 - 1);
+
+    // Optional clean theater sub-caption below
+    if (theaterLabel) {
+      ctx.font = '700 16px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+      ctx.fillText(theaterLabel.toUpperCase(), cx, y + barH + 24);
+    }
+  } else if (style === 'minimal_flag') {
+    const y = 78;
+    // Left minimal flag tag
+    drawStaticFlagRect(ctx, themes.blue, 54, y, 54, 34, 'blue');
+    ctx.font = '800 24px "Oswald", system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(9, 13, 22, 0.88)';
+    ctx.strokeText(`${blueCode} · ${blueName.slice(0, 13)}`, 120, y + 18);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(`${blueCode} · ${blueName.slice(0, 13)}`, 120, y + 18);
+
+    // Right minimal flag tag
+    drawStaticFlagRect(ctx, themes.red, PRODUCTION_W - 108, y, 54, 34, 'red');
+    ctx.textAlign = 'right';
+    ctx.strokeText(`${redName.slice(0, 13)} · ${redCode}`, PRODUCTION_W - 120, y + 18);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(`${redName.slice(0, 13)} · ${redCode}`, PRODUCTION_W - 120, y + 18);
+  } else if (style === 'military_hud') {
+    const y = 70;
+    const boxW = 350;
+    const boxH = 68;
+    const lx = 46;
+    const rx = PRODUCTION_W - 46 - boxW;
+
+    const drawHudCard = (bx: number, theme: FactionTheme, code: string, name: string, side: Faction) => {
+      ctx.fillStyle = 'rgba(6, 12, 20, 0.82)';
+      ctx.fillRect(bx, y, boxW, boxH);
+      ctx.strokeStyle = withAlpha(theme.highlight, 0.72);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx, y, boxW, boxH);
+
+      // Corner tactical brackets
+      const br = 14;
+      ctx.strokeStyle = theme.highlight;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(bx, y + br);
+      ctx.lineTo(bx, y);
+      ctx.lineTo(bx + br, y);
+      ctx.moveTo(bx + boxW - br, y + boxH);
+      ctx.lineTo(bx + boxW, y + boxH);
+      ctx.lineTo(bx + boxW, y + boxH - br);
+      ctx.stroke();
+
+      drawStaticFlagRect(ctx, theme, bx + 14, y + 16, 52, 34, side);
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      ctx.font = '700 14px "JetBrains Mono", monospace';
+      ctx.fillStyle = theme.highlight;
+      ctx.fillText(`${side === 'blue' ? 'FORCE A' : 'FORCE B'} // ${code}`, bx + 78, y + 12);
+      ctx.font = '800 21px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(name.slice(0, 14), bx + 78, y + 32);
+    };
+
+    drawHudCard(lx, themes.blue, blueCode, blueName, 'blue');
+    drawHudCard(rx, themes.red, redCode, redName, 'red');
+
+    if (theaterLabel) {
+      ctx.font = '700 15px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.92)';
+      ctx.fillText(theaterLabel.toUpperCase(), PRODUCTION_W * 0.5, y + boxH + 22);
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders the chosen Scene Transition / Bleed-In Animation between an outgoing canvas
+ * (already drawn on `ctx`) and an incoming canvas (`incomingCanvas`) at progress `p` in [0, 1].
+ */
+function compositeSceneTransition(
+  ctx: CanvasRenderingContext2D,
+  incomingCanvas: HTMLCanvasElement,
+  p: number,
+  style: SceneTransitionStyle,
+  themes: ProductionThemes,
+): void {
+  const u = clamp01(p);
+  const ease = easeOutCubic(u);
+
+  ctx.save();
+  switch (style) {
+    case 'ink_bleed': {
+      // Multi-lobe organic black ink blotch bleed expanding from center + corners to reveal incoming frame
+      const lobes: Array<[number, number, number]> = [
+        [PRODUCTION_W * 0.5, PRODUCTION_H * 0.48, 1.0],
+        [PRODUCTION_W * 0.18, PRODUCTION_H * 0.22, 0.82],
+        [PRODUCTION_W * 0.84, PRODUCTION_H * 0.28, 0.78],
+        [PRODUCTION_W * 0.24, PRODUCTION_H * 0.78, 0.85],
+        [PRODUCTION_W * 0.78, PRODUCTION_H * 0.76, 0.88],
+      ];
+      const maxR = Math.hypot(PRODUCTION_W, PRODUCTION_H) * 0.68;
+
+      // Dark Borderlands ink rim slightly ahead of the reveal mask
+      ctx.save();
+      ctx.beginPath();
+      for (const [lx, ly, mult] of lobes) {
+        const r = Math.max(0, (ease * 1.14 - (1 - mult) * 0.22) * maxR);
+        ctx.moveTo(lx + r, ly);
+        ctx.arc(lx, ly, r, 0, Math.PI * 2);
+      }
+      ctx.fillStyle = INK;
+      ctx.fill();
+      ctx.restore();
+
+      // Clipped incoming scene inside the expanding organic ink lobes
+      ctx.save();
+      ctx.beginPath();
+      for (const [lx, ly, mult] of lobes) {
+        const r = Math.max(0, (ease * 1.08 - 0.045 - (1 - mult) * 0.22) * maxR);
+        ctx.moveTo(lx + r, ly);
+        ctx.arc(lx, ly, r, 0, Math.PI * 2);
+      }
+      ctx.clip();
+      ctx.drawImage(incomingCanvas, 0, 0);
+      ctx.restore();
+      break;
+    }
+
+    case 'diagonal_wipe': {
+      const slant = 380;
+      const edgeX = -slant + ease * (PRODUCTION_W + slant * 2);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(edgeX, 0);
+      ctx.lineTo(edgeX - slant, PRODUCTION_H);
+      ctx.lineTo(0, PRODUCTION_H);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(incomingCanvas, 0, 0);
+      ctx.restore();
+
+      // Crisp Vox editorial diagonal slash accent line
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 28;
+      ctx.beginPath();
+      ctx.moveTo(edgeX, -20);
+      ctx.lineTo(edgeX - slant, PRODUCTION_H + 20);
+      ctx.stroke();
+
+      ctx.strokeStyle = themes.blue.highlight;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(edgeX, -20);
+      ctx.lineTo(edgeX - slant, PRODUCTION_H + 20);
+      ctx.stroke();
+      break;
+    }
+
+    case 'zoom_punch': {
+      const scale = 1.18 - ease * 0.18;
+      ctx.globalAlpha = ease;
+      ctx.translate(PRODUCTION_W * 0.5, PRODUCTION_H * 0.5);
+      ctx.scale(scale, scale);
+      ctx.drawImage(incomingCanvas, -PRODUCTION_W * 0.5, -PRODUCTION_H * 0.5);
+      break;
+    }
+
+    case 'glitch_cut': {
+      const bands = 14;
+      const bh = PRODUCTION_H / bands;
+      const jitterStrength = Math.sin(u * Math.PI) * 78;
+      for (let i = 0; i < bands; i++) {
+        const thresh = ((i * 37) % 100) / 100;
+        const showIncoming = u >= thresh * 0.65;
+        if (!showIncoming) continue;
+        const shift = ((i % 2 === 0 ? 1 : -1) * jitterStrength * ((i % 3) + 1)) / 2;
+        ctx.drawImage(
+          incomingCanvas,
+          0,
+          i * bh,
+          PRODUCTION_W,
+          bh + 1,
+          shift,
+          i * bh,
+          PRODUCTION_W,
+          bh + 1,
+        );
+      }
+      // Brief chromatic scan accent bars at peak tear
+      if (u > 0.12 && u < 0.88) {
+        ctx.fillStyle = withAlpha(themes.blue.highlight, 0.22 * Math.sin(u * Math.PI));
+        ctx.fillRect(0, PRODUCTION_H * (0.2 + u * 0.5), PRODUCTION_W, 18);
+        ctx.fillStyle = withAlpha(themes.red.highlight, 0.22 * Math.sin(u * Math.PI));
+        ctx.fillRect(0, PRODUCTION_H * (0.75 - u * 0.45), PRODUCTION_W, 12);
+      }
+      break;
+    }
+
+    case 'crossfade':
+    default: {
+      ctx.globalAlpha = u;
+      ctx.drawImage(incomingCanvas, 0, 0);
+      break;
+    }
+  }
+  ctx.restore();
+}
+
 /** Splits beat voiceover text into timed 3–4 word DocuCap display chunks. */
 export function activeVoCaptionChunk(voText: string, localT: number, voDuration: number): string {
   const words = voText.trim().split(/\s+/).filter(Boolean);
@@ -125,23 +567,32 @@ export function activeVoCaptionChunk(voText: string, localT: number, voDuration:
   return chunks[Math.floor(frac * chunks.length)] ?? chunks[0];
 }
 
-/** Render one scene at local time `t` (seconds) onto a 1080×1920 context. */
-export function renderProductionScene(
+function drawBaseSceneWithOverlays(
   ctx: CanvasRenderingContext2D,
   sceneId: SceneId,
   t: number,
   themes: ProductionThemes,
-  opts: ProductionRenderOptions = {},
+  opts: ProductionRenderOptions,
 ): void {
   const def = getSceneById(sceneId);
-  const effectiveDuration = Math.max(0.5, opts.durationOverride ?? def.durationSec);
+  const pacing = opts.pacing ?? 'standard';
+  const preset = PACING_PRESETS[pacing] ?? PACING_PRESETS.standard;
+  const effectiveDuration = Math.max(
+    0.5,
+    opts.durationOverride ?? resolvePacedDuration(def.durationSec, pacing),
+  );
+  // Scale internal animation timeline cleanly with pacing without changing shot duration or caption sync
+  const animT = Math.max(0, t) * preset.motionScale;
+  const animDur = effectiveDuration * preset.motionScale;
+  const vox = opts.voxStyle ?? DEFAULT_VOX_STYLE;
+
   ctx.save();
   ctx.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
   drawArchetype(
     def.archetype,
     ctx,
-    Math.max(0, t),
-    effectiveDuration,
+    animT,
+    animDur,
     themes,
     {
       variant: def.id,
@@ -151,11 +602,40 @@ export function renderProductionScene(
     },
     opts,
   );
+  drawVoxFactionBadges(ctx, vox.badgeStyle, themes, vox.theaterLabel);
   ctx.restore();
 }
 
-export function shotListDuration(shots: ShotCue[]): number {
-  return shots.reduce((a, s) => a + (s.durationSec ?? getSceneById(s.sceneId).durationSec), 0);
+/** Render one scene at local time `t` (seconds) onto a 1080×1920 context. */
+export function renderProductionScene(
+  ctx: CanvasRenderingContext2D,
+  sceneId: SceneId,
+  t: number,
+  themes: ProductionThemes,
+  opts: ProductionRenderOptions = {},
+): void {
+  const vox = opts.voxStyle ?? DEFAULT_VOX_STYLE;
+  if (opts.showEntryTransition && t >= 0 && t < TRANSITION_SEC) {
+    const pooled = getPooledCanvas();
+    if (pooled) {
+      drawBaseSceneWithOverlays(pooled.ctx, sceneId, t, themes, opts);
+      ctx.save();
+      ctx.fillStyle = INK;
+      ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+      compositeSceneTransition(ctx, pooled.canvas, t / TRANSITION_SEC, vox.transitionStyle, themes);
+      ctx.restore();
+      return;
+    }
+  }
+  drawBaseSceneWithOverlays(ctx, sceneId, t, themes, opts);
+}
+
+export function shotListDuration(shots: ShotCue[], pacing: PacingPresetId = 'standard'): number {
+  return shots.reduce(
+    (a, s) =>
+      a + (s.durationSec ?? resolvePacedDuration(getSceneById(s.sceneId).durationSec, pacing, s.voBuffer?.duration)),
+    0,
+  );
 }
 
 function buildShotRenderOpts(
@@ -163,12 +643,16 @@ function buildShotRenderOpts(
   localT: number,
   dur: number,
   isBeatOne: boolean,
+  pacing: PacingPresetId,
+  voxStyle: VoxStyleConfig,
 ): ProductionRenderOptions {
   const def = getSceneById(shot.sceneId);
   return {
     isBeatOne,
     hookLabel: isBeatOne ? shot.hookLabel : undefined,
     durationOverride: dur,
+    pacing,
+    voxStyle,
     titleOverride: shot.voText
       ? activeVoCaptionChunk(shot.voText, localT, shot.voBuffer?.duration ?? dur)
       : undefined,
@@ -179,8 +663,8 @@ function buildShotRenderOpts(
 }
 
 /**
- * Render a sequenced shot list at global time `t`, crossfading between shots
- * using a pooled offscreen canvas (zero per-frame allocations).
+ * Render a sequenced shot list at global time `t`, applying the selected Vox
+ * bleed-in transition between shots using a pooled offscreen canvas (zero per-frame allocations).
  * Returns the active shot index (or -1 when past the end).
  */
 export function renderShotList(
@@ -188,37 +672,52 @@ export function renderShotList(
   shots: ShotCue[],
   t: number,
   themes: ProductionThemes,
+  pacing: PacingPresetId = 'standard',
+  voxStyle: VoxStyleConfig = DEFAULT_VOX_STYLE,
 ): number {
   let start = 0;
   for (let i = 0; i < shots.length; i++) {
-    const dur = shots[i].durationSec ?? getSceneById(shots[i].sceneId).durationSec;
+    const dur =
+      shots[i].durationSec ??
+      resolvePacedDuration(getSceneById(shots[i].sceneId).durationSec, pacing, shots[i].voBuffer?.duration);
     if (t < start + dur) {
       const local = Math.max(0, t - start);
       const isBeatOne = i === 0;
-      renderProductionScene(
-        ctx,
-        shots[i].sceneId,
-        local,
-        themes,
-        buildShotRenderOpts(shots[i], local, dur, isBeatOne),
-      );
+      const baseOpts = buildShotRenderOpts(shots[i], local, dur, isBeatOne, pacing, voxStyle);
+
+      // Opening entry bleed-in on Beat 1
+      renderProductionScene(ctx, shots[i].sceneId, local, themes, {
+        ...baseOpts,
+        showEntryTransition: isBeatOne,
+      });
+
       const remain = dur - local;
-      if (remain < CROSSFADE_SEC && i + 1 < shots.length) {
+      if (remain < TRANSITION_SEC && i + 1 < shots.length) {
         const pooled = getPooledCanvas();
         if (pooled) {
           const nextShot = shots[i + 1];
-          const nextDur = nextShot.durationSec ?? getSceneById(nextShot.sceneId).durationSec;
-          ctx.save();
-          ctx.globalAlpha = 1 - remain / CROSSFADE_SEC;
-          renderProductionScene(
+          const nextDur =
+            nextShot.durationSec ??
+            resolvePacedDuration(
+              getSceneById(nextShot.sceneId).durationSec,
+              pacing,
+              nextShot.voBuffer?.duration,
+            );
+          const nextLocal = Math.max(0, TRANSITION_SEC - remain) * 0.5;
+          drawBaseSceneWithOverlays(
             pooled.ctx,
             nextShot.sceneId,
-            0,
+            nextLocal,
             themes,
-            buildShotRenderOpts(nextShot, 0, nextDur, false),
+            buildShotRenderOpts(nextShot, nextLocal, nextDur, false, pacing, voxStyle),
           );
-          ctx.drawImage(pooled.canvas, 0, 0);
-          ctx.restore();
+          compositeSceneTransition(
+            ctx,
+            pooled.canvas,
+            1 - remain / TRANSITION_SEC,
+            voxStyle.transitionStyle,
+            themes,
+          );
         }
       }
       return i;
@@ -292,7 +791,6 @@ async function selectMp4VideoConfig(
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
     throw new Error('WebCodecs VideoEncoder is not supported in this browser.');
   }
-  // Prefer H.264 Level 5.0 High (avc1.640032) first for 1080x1920 @ 60fps
   const codecs = [
     'avc1.640032',
     'avc1.640033',
@@ -369,7 +867,8 @@ async function selectMp4AudioConfig(
  * 1) Renders SFX + tension bed + Orus VO mix offline via 48 kHz stereo OfflineAudioContext
  *    with -8 dB sidechain ducking and -1 dBTP brickwall limiting.
  * 2) Encodes audio with AudioEncoder (AAC-LC mp4a.40.2 @ 48 kHz stereo).
- * 3) Renders 1080x1920 frames onto a pooled canvas at 60fps and encodes H.264 High (avc1.640032).
+ * 3) Renders 1080x1920 frames onto a pooled canvas at 60fps (with live Vox overlays & transitions)
+ *    and encodes H.264 High (avc1.640032).
  * 4) Muxes synced video + audio via mp4-muxer using MessageChannel yields (background-tab safe).
  */
 export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4ExportResult> {
@@ -379,6 +878,8 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     fps = 60,
     sampleRate = 48_000,
     seed = 0x517cc1b7,
+    pacing = 'standard',
+    voxStyle = DEFAULT_VOX_STYLE,
     signal,
     onProgress,
   } = opts;
@@ -395,7 +896,7 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     throw new Error('2D export canvas is unavailable.');
   }
 
-  const totalDurationSec = Math.max(0.5, shotListDuration(shots));
+  const totalDurationSec = Math.max(0.5, shotListDuration(shots, pacing));
   const totalFrames = Math.max(1, Math.round(totalDurationSec * fps));
   const exactDurationSec = totalFrames / fps;
   const totalAudioSamples = Math.ceil(exactDurationSec * sampleRate);
@@ -435,7 +936,8 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
   for (let i = 0; i < shots.length; i++) {
     const shot = shots[i];
     const def = getSceneById(shot.sceneId);
-    const beatDur = shot.durationSec ?? def.durationSec;
+    const beatDur =
+      shot.durationSec ?? resolvePacedDuration(def.durationSec, pacing, shot.voBuffer?.duration);
     sound.scheduleSceneSfx(def.archetype, def.id, beatStart, beatDur, i === 0);
     if (shot.voBuffer) {
       sound.scheduleVoiceover(shot.voBuffer, beatStart + 0.08, {
@@ -522,7 +1024,9 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
       const ch0 = renderedAudio.getChannelData(0);
       const ch1 = renderedAudio.numberOfChannels > 1 ? renderedAudio.getChannelData(1) : ch0;
       const chunkFrames = 1024;
-      const planarPool = new Float32Array(new ArrayBuffer(chunkFrames * 2 * Float32Array.BYTES_PER_ELEMENT));
+      const planarPool = new Float32Array(
+        new ArrayBuffer(chunkFrames * 2 * Float32Array.BYTES_PER_ELEMENT),
+      );
 
       for (let offset = 0; offset < renderedAudio.length; offset += chunkFrames) {
         if (signal?.aborted) throw new Error('Export cancelled.');
@@ -546,8 +1050,11 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
           timestamp: Math.round((offset / sampleRate) * 1_000_000),
           data: planarPool.subarray(0, count * 2),
         });
-        audioEncoder.encode(audioData);
-        audioData.close();
+        try {
+          audioEncoder.encode(audioData);
+        } finally {
+          audioData.close();
+        }
 
         if ((offset / chunkFrames) % 16 === 0) {
           await yielder.yieldNow();
@@ -566,7 +1073,7 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
       if (encoderError) throw encoderError;
 
       const t = frameIdx / fps;
-      renderShotList(exportCanvas.ctx, shots, t, themes);
+      renderShotList(exportCanvas.ctx, shots, t, themes, pacing, voxStyle);
 
       while (videoEncoder.encodeQueueSize >= 4 && !signal?.aborted && !encoderError) {
         await yielder.yieldNow();
@@ -631,6 +1138,7 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     };
   } finally {
     yielder.dispose();
+    clearPooledExportCanvases();
     try {
       if (videoEncoder.state !== 'closed') videoEncoder.close();
     } catch {

@@ -1,9 +1,11 @@
 import type { Faction, FactionTheme } from './types';
+import { getCountryByThemeId, type FlagDescriptor } from './factionThemes';
 
 /**
  * Faction flag engine. Flags are drawn as sine-rippled cloth that is always
  * anchored to a physical mount (pole, ship mast, tank whip antenna, hull rail)
- * — never as a corner sticker. All colors derive from the live FactionTheme.
+ * — never as a corner sticker. All colors derive from the live FactionTheme,
+ * and country themes ('country:ISO') automatically render their national flag.
  */
 
 export type FlagMount = 'pole' | 'mast' | 'turret' | 'hull';
@@ -77,7 +79,407 @@ function drawFivePointStar(
   ctx.fill();
 }
 
-/** Paint distinct faction flag geometry (never relies on theme.id === 'blue'). */
+function drawSunBurst(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+  rays = 12
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < rays * 2; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / rays;
+    const rad = i % 2 === 0 ? outerR : innerR;
+    const px = cx + Math.cos(a) * rad;
+    const py = cy + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawCountryEmblem(
+  ctx: CanvasRenderingContext2D,
+  flag: FlagDescriptor,
+  w: number,
+  h: number
+): void {
+  const emblem = flag.emblem;
+  if (!emblem || emblem === 'none') return;
+  const col = flag.emblemColor ?? '#ffffff';
+  const isCanton = flag.pattern === 'canton';
+  const isChevron = flag.pattern === 'chevron';
+  const cx = isCanton ? w * 0.22 : isChevron ? w * 0.16 : w * 0.5;
+  const cy = isCanton ? h * 0.27 : h * 0.5;
+
+  ctx.save();
+  ctx.fillStyle = col;
+  ctx.strokeStyle = col;
+
+  switch (emblem) {
+    case 'star': {
+      const r = isCanton ? h * 0.14 : isChevron ? h * 0.16 : h * 0.22;
+      drawFivePointStar(ctx, cx, cy, r, r * 0.42);
+      break;
+    }
+    case 'stars_canton': {
+      const boxW = isCanton ? w * 0.42 : w * 0.34;
+      const boxH = isCanton ? h * 0.5 : h * 0.42;
+      const sx = w * 0.05;
+      const sy = h * 0.07;
+      const r = Math.max(1.5, h * 0.052);
+      const pts: Array<[number, number]> = [
+        [0.24, 0.28],
+        [0.54, 0.22],
+        [0.78, 0.36],
+        [0.34, 0.66],
+        [0.64, 0.7],
+      ];
+      for (const [px, py] of pts) {
+        drawFivePointStar(ctx, sx + boxW * px, sy + boxH * py, r, r * 0.42);
+      }
+      break;
+    }
+    case 'disc': {
+      ctx.beginPath();
+      ctx.arc(cx, cy, h * 0.26, 0, Math.PI * 2);
+      ctx.fill();
+      // Subtle Yin-Yang split hint when 3rd color exists (e.g. South Korea)
+      if (flag.colors[2] && flag.colors[1] !== col) {
+        ctx.fillStyle = flag.colors[1];
+        ctx.beginPath();
+        ctx.arc(cx, cy, h * 0.26, 0, Math.PI);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'crescent': {
+      const r = isCanton ? h * 0.15 : h * 0.22;
+      const cutColor = isCanton
+        ? (flag.cantonColor ?? flag.colors[0])
+        : flag.pattern === 'h3'
+          ? flag.colors[1]
+          : flag.pattern === 'v2'
+            ? flag.colors[1]
+            : flag.colors[0];
+      const ox = isCanton ? w * 0.18 : w * 0.46;
+      const oy = isCanton ? h * 0.27 : h * 0.5;
+      ctx.beginPath();
+      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = cutColor;
+      ctx.beginPath();
+      ctx.arc(ox + r * 0.32, oy, r * 0.82, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = col;
+      drawFivePointStar(ctx, ox + r * 0.88, oy, r * 0.42, r * 0.18);
+      break;
+    }
+    case 'chakra': {
+      const r = h * 0.145;
+      ctx.lineWidth = Math.max(1.2, h * 0.025);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'shield': {
+      const sw = h * 0.24;
+      const sh = h * 0.28;
+      ctx.beginPath();
+      ctx.moveTo(cx - sw * 0.5, cy - sh * 0.5);
+      ctx.lineTo(cx + sw * 0.5, cy - sh * 0.5);
+      ctx.lineTo(cx + sw * 0.46, cy + sh * 0.1);
+      ctx.lineTo(cx, cy + sh * 0.52);
+      ctx.lineTo(cx - sw * 0.46, cy + sh * 0.1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = Math.max(0.8, h * 0.015);
+      ctx.stroke();
+      break;
+    }
+    case 'diamond': {
+      const rx = w * 0.34;
+      const ry = h * 0.36;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - ry);
+      ctx.lineTo(cx + rx, cy);
+      ctx.lineTo(cx, cy + ry);
+      ctx.lineTo(cx - rx, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#002776';
+      ctx.beginPath();
+      ctx.arc(cx, cy, h * 0.17, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'maple': {
+      const r = h * 0.22;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx + r * 0.32, cy - r * 0.28);
+      ctx.lineTo(cx + r * 0.85, cy - r * 0.38);
+      ctx.lineTo(cx + r * 0.48, cy + r * 0.18);
+      ctx.lineTo(cx + r * 0.62, cy + r * 0.46);
+      ctx.lineTo(cx + r * 0.1, cy + r * 0.4);
+      ctx.lineTo(cx + r * 0.08, cy + r * 0.9);
+      ctx.lineTo(cx - r * 0.08, cy + r * 0.9);
+      ctx.lineTo(cx - r * 0.1, cy + r * 0.4);
+      ctx.lineTo(cx - r * 0.62, cy + r * 0.46);
+      ctx.lineTo(cx - r * 0.48, cy + r * 0.18);
+      ctx.lineTo(cx - r * 0.85, cy - r * 0.38);
+      ctx.lineTo(cx - r * 0.32, cy - r * 0.28);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'star6': {
+      const r = h * 0.18;
+      ctx.lineWidth = Math.max(1.3, h * 0.028);
+      for (const rot of [0, Math.PI]) {
+        ctx.beginPath();
+        for (let i = 0; i < 3; i++) {
+          const a = -Math.PI / 2 + rot + (i * Math.PI * 2) / 3;
+          const px = cx + Math.cos(a) * r;
+          const py = cy + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'sun': {
+      const r = isCanton ? h * 0.15 : isChevron ? h * 0.16 : h * 0.21;
+      drawSunBurst(ctx, cx, cy, r, r * 0.56, 12);
+      break;
+    }
+    case 'eagle': {
+      const r = h * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r * 0.8);
+      ctx.lineTo(cx + r * 0.95, cy - r * 0.2);
+      ctx.lineTo(cx + r * 0.55, cy + r * 0.28);
+      ctx.lineTo(cx + r * 0.28, cy + r * 0.85);
+      ctx.lineTo(cx, cy + r * 0.5);
+      ctx.lineTo(cx - r * 0.28, cy + r * 0.85);
+      ctx.lineTo(cx - r * 0.55, cy + r * 0.28);
+      ctx.lineTo(cx - r * 0.95, cy - r * 0.2);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+function paintCountryFlag(
+  ctx: CanvasRenderingContext2D,
+  flag: FlagDescriptor,
+  w: number,
+  h: number
+): void {
+  const [c1, c2, c3] = flag.colors;
+  switch (flag.pattern) {
+    case 'h3': {
+      const bands = [c1, c2, c3 ?? c1];
+      const bh = h / 3;
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = bands[i];
+        ctx.fillRect(0, i * bh, w, bh + 0.6);
+      }
+      break;
+    }
+    case 'v3': {
+      const bands = [c1, c2, c3 ?? c1];
+      const bw = w / 3;
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = bands[i];
+        ctx.fillRect(i * bw, 0, bw + 0.6, h);
+      }
+      break;
+    }
+    case 'h2': {
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 0, w, h * 0.5 + 0.5);
+      ctx.fillStyle = c2;
+      ctx.fillRect(0, h * 0.5, w, h * 0.5 + 0.5);
+      break;
+    }
+    case 'v2': {
+      const hoistW = w * 0.34;
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 0, hoistW + 0.5, h);
+      if (c3) {
+        ctx.fillStyle = c2;
+        ctx.fillRect(hoistW, 0, w - hoistW, h * 0.5 + 0.5);
+        ctx.fillStyle = c3;
+        ctx.fillRect(hoistW, h * 0.5, w - hoistW, h * 0.5 + 0.5);
+      } else {
+        ctx.fillStyle = c2;
+        ctx.fillRect(hoistW, 0, w - hoistW, h);
+      }
+      break;
+    }
+    case 'canton': {
+      const count = Math.max(1, flag.stripes ?? 7);
+      const sh = h / count;
+      for (let i = 0; i < count; i++) {
+        ctx.fillStyle = i % 2 === 0 ? c1 : c2;
+        ctx.fillRect(0, i * sh, w, sh + 0.6);
+      }
+      const cw = w * 0.44;
+      const ch = count === 2 ? h * 0.5 : h * 0.54;
+      ctx.fillStyle = flag.cantonColor ?? c1;
+      ctx.fillRect(0, 0, cw, ch);
+      // Union/cross accent in canton when cantonColor matches UK navy & no crescent/sun
+      if (flag.cantonColor === '#012169' && flag.emblem === 'stars_canton') {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1.2, ch * 0.14);
+        ctx.beginPath();
+        ctx.moveTo(0, ch * 0.5);
+        ctx.lineTo(cw, ch * 0.5);
+        ctx.moveTo(cw * 0.5, 0);
+        ctx.lineTo(cw * 0.5, ch);
+        ctx.stroke();
+        ctx.strokeStyle = '#c8102e';
+        ctx.lineWidth = Math.max(0.8, ch * 0.08);
+        ctx.beginPath();
+        ctx.moveTo(0, ch * 0.5);
+        ctx.lineTo(cw, ch * 0.5);
+        ctx.moveTo(cw * 0.5, 0);
+        ctx.lineTo(cw * 0.5, ch);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'nordic': {
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 0, w, h);
+      const cx = w * 0.36;
+      const cy = h * 0.5;
+      if (c3) {
+        ctx.fillStyle = c3;
+        ctx.fillRect(cx - h * 0.13, 0, h * 0.26, h);
+        ctx.fillRect(0, cy - h * 0.13, w, h * 0.26);
+      }
+      ctx.fillStyle = c2;
+      ctx.fillRect(cx - h * 0.085, 0, h * 0.17, h);
+      ctx.fillRect(0, cy - h * 0.085, w, h * 0.17);
+      break;
+    }
+    case 'cross': {
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 0, w, h);
+      if (c3) {
+        ctx.fillStyle = c3;
+        ctx.fillRect(w * 0.5, 0, w * 0.5, h * 0.5);
+        ctx.fillRect(0, h * 0.5, w * 0.5, h * 0.5);
+      }
+      ctx.fillStyle = c2;
+      const arm = h * 0.2;
+      ctx.fillRect(w * 0.5 - arm * 0.5, h * 0.15, arm, h * 0.7);
+      ctx.fillRect(w * 0.5 - h * 0.35, h * 0.5 - arm * 0.5, h * 0.7, arm);
+      break;
+    }
+    case 'saltire': {
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = c3 ?? '#ffffff';
+      ctx.lineWidth = h * 0.22;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w, h);
+      ctx.moveTo(w, 0);
+      ctx.lineTo(0, h);
+      ctx.stroke();
+
+      ctx.strokeStyle = c2;
+      ctx.lineWidth = h * 0.12;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w, h);
+      ctx.moveTo(w, 0);
+      ctx.lineTo(0, h);
+      ctx.stroke();
+
+      // Add centered St. George cross for UK-style flags
+      if (c1 === '#012169' && c2 === '#c8102e') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(w * 0.5 - h * 0.14, 0, h * 0.28, h);
+        ctx.fillRect(0, h * 0.5 - h * 0.14, w, h * 0.28);
+        ctx.fillStyle = c2;
+        ctx.fillRect(w * 0.5 - h * 0.085, 0, h * 0.17, h);
+        ctx.fillRect(0, h * 0.5 - h * 0.085, w, h * 0.17);
+      }
+      break;
+    }
+    case 'chevron': {
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 0, w, h * 0.5 + 0.5);
+      ctx.fillStyle = c2;
+      ctx.fillRect(0, h * 0.5, w, h * 0.5 + 0.5);
+      ctx.fillStyle = c3 ?? '#111827';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w * 0.44, h * 0.5);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'diagonal': {
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = c2;
+      ctx.beginPath();
+      ctx.moveTo(w, 0);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+      if (c3) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = h * 0.26;
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        ctx.lineTo(w, 0);
+        ctx.stroke();
+        ctx.strokeStyle = c3;
+        ctx.lineWidth = h * 0.18;
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        ctx.lineTo(w, 0);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'solid':
+    default: {
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 0, w, h);
+      break;
+    }
+  }
+  drawCountryEmblem(ctx, flag, w, h);
+}
+
+/** Paint distinct faction flag geometry (uses national flag if theme.id is a country preset). */
 function paintFlagDesign(
   ctx: CanvasRenderingContext2D,
   theme: FactionTheme,
@@ -85,6 +487,12 @@ function paintFlagDesign(
   h: number,
   side?: Faction
 ) {
+  const country = getCountryByThemeId(theme.id);
+  if (country) {
+    paintCountryFlag(ctx, country.flag, w, h);
+    return;
+  }
+
   const resolved = inferFlagSide(theme, side);
   if (resolved === 'blue') {
     // Horizontal tri-band with crisp white center stripe + fimbriated hoist chevron + 5-point star
@@ -94,7 +502,6 @@ function paintFlagDesign(
       ctx.fillStyle = bands[i];
       ctx.fillRect(0, i * bh, w, bh + 0.6);
     }
-    // Thin white fimbriation border behind chevron
     ctx.fillStyle = '#f4f7fb';
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -103,7 +510,6 @@ function paintFlagDesign(
     ctx.closePath();
     ctx.fill();
 
-    // Dark hoist chevron
     ctx.fillStyle = theme.shadow;
     ctx.beginPath();
     ctx.moveTo(0, h * 0.06);
@@ -112,7 +518,6 @@ function paintFlagDesign(
     ctx.closePath();
     ctx.fill();
 
-    // Crisp 5-point star centered in the chevron
     ctx.fillStyle = theme.armorHighlight;
     drawFivePointStar(ctx, w * 0.16, h * 0.5, h * 0.17, h * 0.072);
   } else {
@@ -140,7 +545,6 @@ function paintFlagDesign(
     ctx.arc(cx, cy, h * 0.17, 0, Math.PI * 2);
     ctx.fill();
 
-    // 4-point diamond/star core
     ctx.fillStyle = theme.highlight;
     ctx.beginPath();
     const outerR = h * 0.13;
@@ -156,6 +560,30 @@ function paintFlagDesign(
     ctx.closePath();
     ctx.fill();
   }
+}
+
+/** Draw a crisp, non-rippled rectangular flag badge (used by Vox editorial HUD & badges). */
+export function drawStaticFlagRect(
+  ctx: CanvasRenderingContext2D,
+  theme: FactionTheme,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  side?: Faction
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.translate(x, y);
+  paintFlagDesign(ctx, theme, w, h, side);
+  ctx.restore();
+  ctx.save();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x, y, w, h);
+  ctx.restore();
 }
 
 /**
@@ -197,7 +625,6 @@ export function drawWavingFlag(
     ctx.fillRect(i * sw, 0, sw + 0.6, h);
     ctx.restore();
   }
-  // Outline top/bottom edges following the ripple (uniform stroke, no stretch).
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2;
   ctx.lineJoin = 'round';
