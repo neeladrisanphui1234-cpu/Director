@@ -9,6 +9,7 @@ export type OpticsMode = 'TAC_COLOR' | 'FLIR_WHOT' | 'NVG_GREEN';
 
 export type CameraMode =
   | 'PAN_CLASH'
+  | 'TACTICAL_MAP'
   | 'TRENCH_POV'
   | 'MISSILE_TRACK'
   | 'LOCKED_WIDE'
@@ -82,6 +83,30 @@ export interface ScenarioPalette {
   fogColor: string;
 }
 
+export interface MapTargetPin {
+  id: string;
+  label: string;
+  sector: string;
+  worldX: number;
+  mapYOffset: number;
+  targetCameraMode: CameraMode;
+  heroCutscene?: HeroCutsceneKind;
+}
+
+export interface ScenarioMapConfig {
+  theaterLabel: string;
+  coordsLabel: string;
+  gridOrigin: string;
+  landColor: string;
+  landElevColor: string;
+  waterColor: string;
+  contourColor: string;
+  roadColor: string;
+  blueSectorLabel: string;
+  redSectorLabel: string;
+  targetPins: MapTargetPin[];
+}
+
 export interface ScenarioConfig {
   id: ScenarioId;
   name: string;
@@ -92,6 +117,7 @@ export interface ScenarioConfig {
   groundBaseY: number;
   hasOceanChannel?: boolean;
   palette: ScenarioPalette;
+  mapConfig: ScenarioMapConfig;
 }
 
 export interface DestructibleBuilding {
@@ -542,6 +568,18 @@ export interface CapturedClip {
   telemetry: ClipTelemetry;
 }
 
+export interface MapZoomTransitionState {
+  active: boolean;
+  progress: number;
+  duration: number;
+  pinId: string;
+  pinLabel: string;
+  pinX: number;
+  pinYOffset: number;
+  targetCameraMode: CameraMode;
+  heroCutscene?: HeroCutsceneKind;
+}
+
 export interface SimHudSnapshot {
   scenarioId: ScenarioId;
   scenarioName: string;
@@ -559,4 +597,5 @@ export interface SimHudSnapshot {
   heroCutsceneActive: boolean;
   heroCutsceneKind: HeroCutsceneKind;
   heroCutsceneCooldown: number;
+  mapTransitionActive?: boolean;
 }

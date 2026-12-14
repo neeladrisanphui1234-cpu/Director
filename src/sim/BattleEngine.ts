@@ -16,6 +16,8 @@ import type {
   HeroCutsceneKind,
   HeroCutsceneMode,
   HeroCutsceneState,
+  MapTargetPin,
+  MapZoomTransitionState,
   OpticsMode,
   Particle,
   PendingDecal,
@@ -185,6 +187,17 @@ export class BattleEngine {
     cue4Done: false,
   };
 
+  public mapZoomTransition: MapZoomTransitionState = {
+    active: false,
+    progress: 0,
+    duration: 0.9,
+    pinId: '',
+    pinLabel: '',
+    pinX: WORLD_W * 0.5,
+    pinYOffset: 0,
+    targetCameraMode: 'TANK_TURRET_GIMBAL',
+  };
+
   public intensityScore = 0;
   public peakRecordedThisScenario = false;
   public autoCycleEnabled = true;
@@ -212,8 +225,67 @@ export class BattleEngine {
     );
   }
 
+  public getFrontlineNorm(): number {
+    const active = this.units.filter((u) => u.alive);
+    const blueUnits = active.filter((u) => u.faction === 'blue');
+    const redUnits = active.filter((u) => u.faction === 'red');
+    const maxBlueX = blueUnits.length ? Math.max(...blueUnits.map((u) => u.x)) : WORLD_W * 0.45;
+    const minRedX = redUnits.length ? Math.min(...redUnits.map((u) => u.x)) : WORLD_W * 0.55;
+    const frontlineX = (maxBlueX + minRedX) * 0.5;
+    return Math.max(0.18, Math.min(0.82, frontlineX / WORLD_W));
+  }
+
+  public findMapPinAtCanvasPoint(canvasX: number, canvasY: number): MapTargetPin | null {
+    const pins = this.scenario.mapConfig.targetPins;
+    const mapScale = (CANVAS_W - 72) / WORLD_W;
+    const mapLeft = (CANVAS_W - WORLD_W * mapScale) * 0.5;
+    let best: MapTargetPin | null = null;
+    let bestDist = 110;
+    for (const pin of pins) {
+      const px = mapLeft + pin.worldX * mapScale;
+      const py = CAMERA_PIVOT_Y + pin.mapYOffset * 1.15;
+      const d = Math.hypot(canvasX - px, canvasY - py);
+      if (d < bestDist) {
+        bestDist = d;
+        best = pin;
+      }
+    }
+    return best;
+  }
+
+  public triggerMapPinZoom(pinOrIndex: number | string | MapTargetPin = 0): void {
+    const pins = this.scenario.mapConfig.targetPins;
+    if (pins.length === 0) return;
+    let pin: MapTargetPin | undefined;
+    if (typeof pinOrIndex === 'number') {
+      pin = pins[pinOrIndex % pins.length];
+    } else if (typeof pinOrIndex === 'string') {
+      pin = pins.find((p) => p.id === pinOrIndex) ?? pins[0];
+    } else {
+      pin = pinOrIndex;
+    }
+    if (!pin) return;
+
+    this.mapZoomTransition = {
+      active: true,
+      progress: 0,
+      duration: 0.9,
+      pinId: pin.id,
+      pinLabel: pin.label,
+      pinX: pin.worldX,
+      pinYOffset: pin.mapYOffset,
+      targetCameraMode: pin.targetCameraMode,
+      heroCutscene: pin.heroCutscene,
+    };
+    this.ensureCameraSubjectExists(pin.targetCameraMode);
+    this.camera.x = pin.worldX;
+    this.camera.targetX = pin.worldX;
+    this.camera.zoom = Math.max(this.camera.zoom, 1.05);
+  }
+
   public setCameraMode(mode: CameraMode): void {
     this.cameraMode = mode;
+    this.mapZoomTransition.active = false;
     if (mode !== 'SHELL_FOLLOW_CAM') {
       this.camera.timeScale = 1.0;
       this.camera.macroLockTimer = 0;
@@ -1388,6 +1460,36 @@ export class BattleEngine {
     this.updateDroppedMags(simDt);
     this.updateDecoyFlares(simDt);
     this.updateCamera(clampedDt);
+
+    if (this.mapZoomTransition.active) {
+      this.mapZoomTransition.progress += clampedDt / Math.max(0.1, this.mapZoomTransition.duration);
+      if (
+        this.mapZoomTransition.heroCutscene === 'SHIP_SINKING' &&
+        !this.heroCutscene.active &&
+        this.mapZoomTransition.progress >= 0.42
+      ) {
+        this.triggerShipSinkingCutscene(undefined, true);
+      }
+      if (this.mapZoomTransition.progress >= 1) {
+        const targetMode = this.mapZoomTransition.targetCameraMode;
+        const targetCutscene = this.mapZoomTransition.heroCutscene;
+        this.mapZoomTransition.active = false;
+        this.mapZoomTransition.progress = 0;
+        this.cameraMode = targetMode;
+        if (targetMode !== 'SHELL_FOLLOW_CAM') {
+          this.camera.timeScale = 1.0;
+          this.camera.macroLockTimer = 0;
+          this.camera.shellFollowHoldTimer = 0;
+          this.camera.macroTargetProjectileId = null;
+        }
+        if (targetMode !== 'TANK_TURRET_GIMBAL') {
+          this.camera.tankCycleLockTimer = 0;
+        }
+        if (targetCutscene === 'SHIP_SINKING' && !this.heroCutscene.active) {
+          this.triggerShipSinkingCutscene(undefined, true);
+        }
+      }
+    }
 
     if (this.autoCycleEnabled && !this.sequence.active && !this.heroCutscene.active) {
       const blueCount = this.units.filter((u) => u.alive && u.faction === 'blue').length;
@@ -3643,16 +3745,20 @@ export class BattleEngine {
     const minRedX = redUnits.length ? Math.min(...redUnits.map((u) => u.x)) : WORLD_W * 0.55;
     const frontlineX = (maxBlueX + minRedX) * 0.5;
 
-    if (this.cameraMode === 'LOCKED_WIDE') {
+    const effectiveMode = this.mapZoomTransition.active
+      ? this.mapZoomTransition.targetCameraMode
+      : this.cameraMode;
+
+    if (effectiveMode === 'LOCKED_WIDE' || effectiveMode === 'TACTICAL_MAP') {
       this.camera.targetX = WORLD_W * 0.5;
       this.camera.targetY = CAMERA_PIVOT_Y;
       this.camera.targetZoom = 0.52;
-    } else if (this.cameraMode === 'BIRDS_EYE_OVERWATCH') {
+    } else if (effectiveMode === 'BIRDS_EYE_OVERWATCH') {
       // Top-down UAV drone overwatch framing the battlefield
       this.camera.targetX = frontlineX;
       this.camera.targetY = CAMERA_PIVOT_Y;
       this.camera.targetZoom = 0.72;
-    } else if (this.cameraMode === 'TANK_TURRET_GIMBAL') {
+    } else if (effectiveMode === 'TANK_TURRET_GIMBAL') {
       // Closer 3.1x turret gimbal lock: stay locked on Tank A through its full firing cycle before swapping cleanly to Tank B
       let lockedTank =
         this.camera.macroSourceUnitId !== null
@@ -3690,7 +3796,7 @@ export class BattleEngine {
         const halfView = (CANVAS_W * 0.5) / this.camera.targetZoom;
         this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, focusTank.x + focusTank.facing * 26));
       }
-    } else if (this.cameraMode === 'SHELL_FOLLOW_CAM') {
+    } else if (effectiveMode === 'SHELL_FOLLOW_CAM') {
       // Hold 0.20s on muzzle flash, then track flying APFSDS shell at 0.45x slow-mo into target impact & X-Ray
       const focusTank =
         (this.camera.macroSourceUnitId !== null
@@ -3732,7 +3838,7 @@ export class BattleEngine {
           this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, idleTank.x + idleTank.facing * 32));
         }
       }
-    } else if (this.cameraMode === 'JET_CLOSEUP') {
+    } else if (effectiveMode === 'JET_CLOSEUP') {
       let focusJet =
         (this.camera.jetFocusUnitId !== null
           ? active.find((u) => u.id === this.camera.jetFocusUnitId && u.kind === 'fighter_jet')
@@ -3748,7 +3854,7 @@ export class BattleEngine {
         const halfView = (CANVAS_W * 0.5) / this.camera.targetZoom;
         this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, focusJet.x + focusJet.facing * 55));
       }
-    } else if (this.cameraMode === 'SOLDIER_RUN_RELOAD') {
+    } else if (effectiveMode === 'SOLDIER_RUN_RELOAD') {
       let focusSoldier =
         (this.camera.soldierFocusUnitId !== null
           ? active.find((u) => u.id === this.camera.soldierFocusUnitId && u.kind === 'rifleman')
@@ -3764,14 +3870,14 @@ export class BattleEngine {
         const halfView = (CANVAS_W * 0.5) / this.camera.targetZoom;
         this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, focusSoldier.x + focusSoldier.facing * 38));
       }
-    } else if (this.cameraMode === 'TRENCH_POV') {
+    } else if (effectiveMode === 'TRENCH_POV') {
       // Low-angle Metal Slug side-scroller view (ground at y = 0.78H..0.84H!)
       const focusX = blueUnits.length ? maxBlueX + 120 : frontlineX;
       this.camera.targetZoom = 1.25;
       this.camera.targetY = 285;
       const halfView = (CANVAS_W * 0.5) / this.camera.targetZoom;
       this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, focusX));
-    } else if (this.cameraMode === 'MISSILE_TRACK') {
+    } else if (effectiveMode === 'MISSILE_TRACK') {
       const tracked =
         this.projectiles.find((p) => p.alive && (p.kind === 'ballistic_nuke' || p.kind === 'sam_interceptor')) ??
         this.projectiles.find((p) => p.alive && (p.kind === 'mortar' || p.kind === 'rocket'));
@@ -3805,16 +3911,25 @@ export class BattleEngine {
     }
 
     const followRate =
-      this.cameraMode === 'SHELL_FOLLOW_CAM' &&
+      effectiveMode === 'SHELL_FOLLOW_CAM' &&
       this.camera.shellFollowHoldTimer <= 0 &&
       this.camera.macroTargetProjectileId !== null
         ? 14.5
-        : this.isCloseUpCamera()
-          ? 9.5
-          : 3.1;
+        : this.mapZoomTransition.active
+          ? 12
+          : this.isCloseUpCamera()
+            ? 9.5
+            : 3.1;
     this.camera.x += (this.camera.targetX - this.camera.x) * Math.min(1, dt * followRate);
     this.camera.y += (this.camera.targetY - this.camera.y) * Math.min(1, dt * followRate);
-    this.camera.zoom += (this.camera.targetZoom - this.camera.zoom) * Math.min(1, dt * followRate);
+    if (this.mapZoomTransition.active) {
+      const p = Math.max(0, Math.min(1, this.mapZoomTransition.progress));
+      const ease = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+      const desiredZoom = 1.05 + (this.camera.targetZoom - 1.05) * ease;
+      this.camera.zoom += (desiredZoom - this.camera.zoom) * Math.min(1, dt * 14);
+    } else {
+      this.camera.zoom += (this.camera.targetZoom - this.camera.zoom) * Math.min(1, dt * followRate);
+    }
 
     this.updateCameraShakeAndFlash(dt);
   }
@@ -3866,6 +3981,7 @@ export class BattleEngine {
       heroCutsceneActive: this.heroCutscene.active,
       heroCutsceneKind: this.heroCutscene.kind,
       heroCutsceneCooldown: this.heroCutsceneCooldown,
+      mapTransitionActive: this.mapZoomTransition.active,
     };
   }
 }
