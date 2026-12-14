@@ -383,10 +383,14 @@ function sea(s: S, y: number, top: string, bot: string, amp = 8) {
 /** YouTube Shorts safe-zone caption block (y = 1280–1420, clear of bottom bar & right buttons). */
 function caption(s: S) {
   const { c, p, b, r } = s;
+  const hasTitle = p.title.trim().length > 0;
+  const hasSub = p.subtitle.trim().length > 0;
+  if (!hasTitle && !hasSub) return;
+
   const x = 64;
-  const y = 1280;
   const w = 856; // stays <= 920px so right-side Like/Comment/Share buttons stay clear
-  const h = 140;
+  const h = hasSub ? 140 : 104;
+  const y = hasSub ? 1280 : 1300;
   c.save();
   c.fillStyle = 'rgba(5, 8, 14, 0.66)';
   c.beginPath();
@@ -403,64 +407,37 @@ function caption(s: S) {
   c.textAlign = 'left';
   c.lineJoin = 'round';
 
-  c.font = '800 66px "Barlow Condensed", sans-serif';
-  c.lineWidth = 8;
-  c.strokeStyle = INK;
-  c.strokeText(p.title, x + 24, y + 68, w - 48);
-  c.fillStyle = '#f5c542';
-  c.fillText(p.title, x + 24, y + 68, w - 48);
+  if (hasTitle) {
+    c.font = '800 66px "Barlow Condensed", sans-serif';
+    c.lineWidth = 8;
+    c.strokeStyle = INK;
+    const ty = hasSub ? y + 68 : y + 74;
+    c.strokeText(p.title, x + 24, ty, w - 48);
+    c.fillStyle = '#f5c542';
+    c.fillText(p.title, x + 24, ty, w - 48);
+  }
 
-  c.font = '700 28px "JetBrains Mono", monospace';
-  c.lineWidth = 5;
-  c.strokeStyle = INK;
-  c.strokeText(p.subtitle, x + 24, y + 116, w - 48);
-  c.fillStyle = '#f1f5f9';
-  c.fillText(p.subtitle, x + 24, y + 116, w - 48);
+  if (hasSub) {
+    c.font = '700 28px "JetBrains Mono", monospace';
+    c.lineWidth = 5;
+    c.strokeStyle = INK;
+    c.strokeText(p.subtitle, x + 24, y + 116, w - 48);
+    c.fillStyle = '#f1f5f9';
+    c.fillText(p.subtitle, x + 24, y + 116, w - 48);
+  }
   c.restore();
 }
 
-function drawBeatOneHook(s: S, realT: number, hookLabel: string) {
+function drawBeatOneHook(s: S, realT: number) {
   const { c } = s;
   if (realT >= 2.0) return;
   const alpha = realT > 1.55 ? Math.max(0, 1 - (realT - 1.55) / 0.45) : 1;
-  const enter = clamp01(realT / 0.55);
-  const pulse = 0.5 + 0.5 * Math.sin(realT * 14);
-  const burstFade = Math.max(0.22, 1 - realT / 1.9);
+  const burstFade = Math.max(0.18, 1 - realT / 1.9);
 
   c.save();
   c.globalAlpha = alpha;
-
-  // Bright warm amber/crimson central focal burst
-  glowAt(c, CX, 820, 420, '#f59e0b', 0.34 * burstFade);
-  glowAt(c, CX, 820, 220, '#ef4444', 0.28 * burstFade);
-
-  // Snapping amber/red tactical lock brackets
-  const rad = 250 - ease(enter) * 85;
-  const color = pulse > 0.45 ? '#f5c542' : '#ef4444';
-  brackets(c, CX, 820, rad, color, 6);
-
-  // Bold hook badge inside top mobile safe core (y = 240, clear of right UI)
-  c.font = '800 38px "Barlow Condensed", sans-serif';
-  const text = hookLabel.toUpperCase();
-  const tw = Math.min(720, Math.max(280, c.measureText(text).width + 64));
-  const bx = CX - tw / 2;
-  const by = 216;
-  c.fillStyle = 'rgba(9, 13, 22, 0.86)';
-  c.strokeStyle = '#ef4444';
-  c.lineWidth = 4;
-  c.beginPath();
-  c.roundRect(bx, by, tw, 64, 10);
-  c.fill();
-  c.stroke();
-
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.lineWidth = 6;
-  c.strokeStyle = INK;
-  c.strokeText(text, CX, by + 34, tw - 32);
-  c.fillStyle = '#f5c542';
-  c.fillText(text, CX, by + 34, tw - 32);
-
+  // Subtle opening focal bloom (no global brackets or duplicate top title pill)
+  glowAt(c, CX, 820, 360, '#f59e0b', 0.16 * burstFade);
   c.restore();
 }
 
@@ -1579,7 +1556,6 @@ function airOrbital(s: S) {
       }
 
       missile(c, mx, my, -0.66, 0.96, '#e8edf5', t, true);
-      brackets(c, bx, by, 96, '#ff4d4d', 3.5);
       c.restore();
       break;
     }
@@ -1856,7 +1832,6 @@ function airOrbital(s: S) {
       c.lineTo(targetX, targetY);
       c.stroke();
       c.setLineDash([]);
-      brackets(c, targetX, targetY, 96 - u * 18, '#ff4d4d', 4.5);
       break;
     }
   }
@@ -1927,9 +1902,8 @@ function naval(s: S) {
       ring(c, CX, wy + 8, 34 + Math.sin(t * 4) * 6, '#e0f4ff', 0.72, 4);
       ring(c, CX, wy + 8, 76 + Math.sin(t * 3.5) * 10, '#bae6fd', 0.36, 2.5);
 
-      // Enemy surface warship on the misty horizon with scope stadia lock
+      // Enemy surface warship on the misty horizon
       ship(s, r, 805, wy - 20, 0.56, true);
-      brackets(c, 805, wy - 42, 76, r.tracer, 3.5);
       break;
     }
     case 'SONAR_PING_CONTACT': {
@@ -1980,7 +1954,6 @@ function naval(s: S) {
       const contact = clamp01((u - 0.18) * 2.8);
       if (contact > 0) glowAt(c, 800, 1005, 195, r.tracer, 0.22 * contact);
       sub(s, r, 800, 1005, 0.94, true, 0.25 + 0.75 * contact);
-      if (contact > 0.05) brackets(c, 800, 1005, 130 - contact * 24, r.tracer, 4.5);
       break;
     }
     case 'TORPEDO_FLOOD_FIRE': {
@@ -2075,7 +2048,7 @@ function naval(s: S) {
       // Breech block & outer muzzle door sliding open on fire
       rrect(c, 102, 792, 84, 116, 8, '#384354', 3.5);
       const hatchShift = ease(clamp01((u - 0.38) / 0.16)) * 120;
-      rrect(c, 916, 754 - hatchShift, 62, 192, 8, shadeHex(r.armor, -0.18), 4);
+      rrect(c, 916, 754 - hatchShift, 62, 192, 8, shadeHex(b.armor, -0.18), 4);
       c.restore();
       break;
     }
@@ -2196,7 +2169,6 @@ function naval(s: S) {
       const mx = 960 - mk * 240;
       const my = 415 + mk * 315;
       missile(c, mx, my, 2.55, 0.98, r.primary, t, true);
-      brackets(c, mx, my, 64, '#ff4d4d', 3.5);
 
       if (firing) {
         glowAt(c, ex + 195, 862, 160, '#ffb840', 0.45);
@@ -2572,7 +2544,6 @@ function armor(s: S) {
       c.lineWidth = 3;
       c.stroke();
       glowAt(c, ltx, lty, 46 + pulse * 26, '#ff3030', 0.95);
-      brackets(c, ltx, lty, 96 - pulse * 10, '#ff4d4d', 4.5);
       break;
     }
     case 'MLRS_POD_ELEVATE': {
@@ -3324,7 +3295,15 @@ function specOps(s: S) {
       for (let i = 0; i < 3; i++) {
         soldier(s, b, 930 - i * 68, 1365 - i * 18, 1.15 - i * 0.08, i * 0.6 + 1, 'rifle', true);
       }
-      drawMountedFlag(c, r, 910, 560, 54, t, { mount: 'pole', staffHeight: 175, flip: true });
+      // Wall-mounted steel sconce & bracket anchoring enemy flag cleanly to right corridor wall
+      rrect(c, 954, 576, 22, 46, 4, '#434d5e', 3);
+      c.strokeStyle = INK;
+      c.lineWidth = 7;
+      c.beginPath();
+      c.moveTo(958, 599);
+      c.lineTo(906, 560);
+      c.stroke();
+      drawMountedFlag(c, r, 906, 560, 54, t, { mount: 'pole', staffHeight: 165, flip: true });
       break;
     }
     case 'TUNNEL_THERMAL_SWEEP': {
@@ -3369,17 +3348,17 @@ function specOps(s: S) {
       // Sweeping volumetric weapon thermal illuminator beam from foreground Blue pointman
       const sweepA = Math.sin(t * 1.9) * 0.38;
       c.save();
-      c.translate(CX, 1470);
+      c.translate(CX + 18, 1180);
       c.rotate(sweepA);
-      const beam = c.createLinearGradient(0, 0, 0, -760);
+      const beam = c.createLinearGradient(0, 0, 0, -640);
       beam.addColorStop(0, withAlpha(b.tracer, 0.52));
       beam.addColorStop(0.55, withAlpha('#ffcf6a', 0.24));
       beam.addColorStop(1, 'rgba(255,210,110,0)');
       c.fillStyle = beam;
       c.beginPath();
       c.moveTo(-14, 0);
-      c.lineTo(-220, -760);
-      c.lineTo(220, -760);
+      c.lineTo(-195, -640);
+      c.lineTo(195, -640);
       c.lineTo(14, 0);
       c.closePath();
       c.fill();
@@ -3388,7 +3367,7 @@ function specOps(s: S) {
       // White/yellow-hot advancing hostile heat signatures with rifle silhouettes
       for (let i = 0; i < 3; i++) {
         const sx = 370 + i * 165 + Math.sin(t * 2 + i * 1.7) * 14;
-        const sy = 900 + i * 24;
+        const sy = 885 + i * 24;
         const sc = 1.05 - i * 0.14;
         c.save();
         c.translate(sx, sy);
@@ -3426,15 +3405,14 @@ function specOps(s: S) {
         c.restore();
       }
 
-      // Subtle FLIR scanlines & reticle brackets
+      // Subtle FLIR scanlines
       c.fillStyle = 'rgba(255,255,255,0.03)';
       for (let y = 340; y < 1460; y += 10) {
         c.fillRect(0, y, SCENE_W, 2);
       }
-      brackets(c, CX + Math.sin(t * 1.9) * 180, 840, 95, '#ffe588', 3);
 
-      // Foreground Blue pointman advancing into tunnel
-      soldier(s, b, CX, 1520, 1.38, t * 0.4, 'rifle');
+      // Foreground Blue pointman advancing into tunnel (positioned cleanly above y=1280 caption)
+      soldier(s, b, CX, 1256, 1.18, t * 0.4, 'rifle');
       break;
     }
     case 'EW_SIGNAL_BLACKOUT': {
@@ -4024,7 +4002,6 @@ function cyber(s: S) {
 
       // Ghost true-position waypoint marker
       ring(c, tx, ty, 28 + Math.sin(t * 6) * 5, '#b8e6ff', 0.75, 3);
-      brackets(c, tx, ty, 44, '#92d6ff', 2.5);
 
       // Drifting Blue vessel with warning glow
       glowAt(c, sx, sy, 85, r.tracer, 0.32);
@@ -4253,14 +4230,14 @@ function borderFlag(s: S) {
     c.fillRect(CX + 12, my - 56, 36, 390);
     c.fillStyle = 'rgba(255,255,255,0.34)';
     c.fillRect(CX - 40, my - 46, 14, 370);
-    // Pointed MIRV warhead fairing
-    poly(c, [[CX - 48, my - 54], [CX, my - 210], [CX + 48, my - 54]], r.primary, 4.5);
+    // Pointed MIRV warhead fairing (single-nation `b` insignia)
+    poly(c, [[CX - 48, my - 54], [CX, my - 210], [CX + 48, my - 54]], b.primary, 4.5);
     poly(c, [[CX - 44, my - 56], [CX, my - 200], [CX - 8, my - 56]], 'rgba(255,255,255,0.24)', 0);
     // Stage separation collars & markings
     c.fillStyle = '#202632';
     c.fillRect(CX - 48, my + 56, 96, 14);
     c.fillRect(CX - 48, my + 184, 96, 14);
-    c.fillStyle = r.primary;
+    c.fillStyle = b.primary;
     c.fillRect(CX - 48, my + 82, 96, 22);
     c.restore();
 
@@ -4274,8 +4251,8 @@ function borderFlag(s: S) {
       c.fill();
     }
 
-    drawMountedFlag(c, b, 150, 1255, 76, t, { mount: 'pole', staffHeight: 300 });
-    drawMountedFlag(c, r, 930, 1255, 76, t, { mount: 'pole', staffHeight: 300, flip: true });
+    drawMountedFlag(c, b, 150, 1255, 76, t, { mount: 'pole', staffHeight: 300, side: 'blue' });
+    drawMountedFlag(c, b, 930, 1255, 76, t, { mount: 'pole', staffHeight: 300, flip: true, side: 'blue' });
   }
   c.restore();
 }
@@ -4332,14 +4309,14 @@ function warRoom(s: S) {
   c.stroke();
   c.setLineDash([]);
 
-  drawMountedFlag(c, b, 245, 995, 70, t, { mount: 'pole', staffHeight: 330 });
-  drawMountedFlag(c, r, 835, 995, 70, t, { mount: 'pole', staffHeight: 330, flip: true });
+  drawMountedFlag(c, b, 245, 995, 70, t, { mount: 'pole', staffHeight: 330, side: 'blue' });
+  drawMountedFlag(c, b, 835, 995, 70, t, { mount: 'pole', staffHeight: 330, flip: true, side: 'blue' });
 
   // Live telemetry wall screens
   for (let i = 0; i < 3; i++) {
     const sx = 205 + i * 240;
     rrect(c, sx, 475, 214, 134, 8, '#0c2434', 4);
-    c.strokeStyle = withAlpha(i === 1 ? r.tracer : b.tracer, 0.8);
+    c.strokeStyle = withAlpha(i === 1 ? b.highlight : b.tracer, 0.8);
     c.lineWidth = 3.5;
     c.beginPath();
     for (let x = 0; x < 190; x += 10) {
@@ -4460,7 +4437,7 @@ function industry(s: S) {
         rrect(c, wx - 56, 1038, 112, 16, 4, unitLit ? '#34f0a0' : '#ff3a3a', 2);
       }
 
-      drawMountedFlag(c, r, 940, 1340, 56, t, { mount: 'pole', staffHeight: 220, flip: true });
+      drawMountedFlag(c, b, 940, 1340, 56, t, { mount: 'pole', staffHeight: 220, flip: true, side: 'blue' });
 
       // Blackout curtain + pulsing red emergency backup lights
       c.fillStyle = `rgba(6,10,20,${dark * 0.78})`;
@@ -4839,7 +4816,7 @@ export function drawArchetype(
 
   vignette(c, p.light === 'day' ? 0.3 : 0.5);
   if (isBeatOne && t < 2.0) {
-    drawBeatOneHook(s, t, opts.hookLabel ?? p.title);
+    drawBeatOneHook(s, t);
   }
   caption(s);
   c.restore();
@@ -5634,9 +5611,10 @@ const PASS3: Record<string, (s: S) => void> = {
     c.restore();
 
     // Mast flag cleanly attached directly to the submarine's conning tower sail roof
-    // sub(CX-20, 1170, 1.45): conning tower top sits at x = CX - 20 + 22*1.45 ≈ 552, y = 1170 - 94*1.45 ≈ 1034
-    const sailMastX = CX - 20 + 22 * 1.45;
-    const sailMastY = 1170 - 92 * 1.45 + Math.sin(t * 1.8) * 3;
+    // sub(CX-20, 1170, 1.45): sail roof sits at x = (CX-20) + 14*1.45, y = 1170 + bob - 68*1.45
+    const subBob = Math.sin(t * 1.8 + (CX - 20) * 0.01) * 4;
+    const sailMastX = CX - 20 + 14 * 1.45;
+    const sailMastY = 1170 + subBob - 68 * 1.45;
     drawMastFlag(c, b, sailMastX, sailMastY, 0.92, t, false, 'blue');
 
     // Churning whitewater bow wave & long foaming stern wake along the waterline
@@ -5997,7 +5975,6 @@ const PASS3: Record<string, (s: S) => void> = {
     jet(s, r, 570, ry, 1.85, false, 0.55);
     jet(s, b, bx1, 715, 0.95, false, 0.92);
     jet(s, b, bx2, 1110, 0.95, false, 0.92);
-    brackets(c, 570, ry, 215, '#ffd24a', 4.5);
     ring(c, 570, ry, 155 + Math.sin(t * 5) * 8, '#ffd24a', 0.35, 2.5);
   },
   MARITIME_WATER_CANNON(s) {
@@ -6005,19 +5982,35 @@ const PASS3: Record<string, (s: S) => void> = {
     backdrop(s, 0.56);
     clouds(s, 360, 4, 0.16);
     sea(s, 995, '#27779c', '#072235', 9);
+    const bobB = Math.sin(t * 2.4 + 240 * 0.01) * 3;
+    const bobR = Math.sin(t * 2.4 + 835 * 0.01) * 3;
     ship(s, b, 240, 1105, 0.85, false);
     ship(s, r, 835, 1130, 0.66, true);
+    // Bow water-monitor cannon turret mounted cleanly on Blue ship deck
+    const nozX = 368;
+    const nozY = 1076 + bobB;
+    rrect(c, nozX - 10, nozY - 8, 22, 16, 4, '#d8e4f0', 2.5);
+    c.strokeStyle = INK;
+    c.lineWidth = 7;
+    c.beginPath();
+    c.moveTo(nozX + 8, nozY - 2);
+    c.lineTo(nozX + 24, nozY - 22);
+    c.stroke();
+    const startX = nozX + 24;
+    const startY = nozY - 22;
+    const endX = 765;
+    const endY = 1076 + bobR;
     // High-pressure arching water-cannon stream from Blue bow monitor onto Red deck
     c.strokeStyle = 'rgba(220,244,255,0.85)';
     c.lineWidth = 10;
     c.beginPath();
-    c.moveTo(392, 1046);
-    c.quadraticCurveTo(585, 815, 765, 1074);
+    c.moveTo(startX, startY);
+    c.quadraticCurveTo((startX + endX) * 0.5, 815, endX, endY);
     c.stroke();
     for (let i = 0; i < 28; i++) {
       const k = (t * 1.35 + i / 28) % 1;
-      const x = 392 + k * 373;
-      const y = 1046 + k * 28 - Math.sin(k * Math.PI) * 215;
+      const x = startX + k * (endX - startX);
+      const y = lerp(startY, endY, k) - Math.sin(k * Math.PI) * 215;
       c.fillStyle = `rgba(225,246,255,${0.86 - k * 0.45})`;
       c.beginPath();
       c.arc(x, y, 6 + k * 9, 0, Math.PI * 2);
@@ -6028,7 +6021,7 @@ const PASS3: Record<string, (s: S) => void> = {
       const sk = (t * 1.8 + i / 8) % 1;
       c.fillStyle = `rgba(235,248,255,${0.62 * (1 - sk)})`;
       c.beginPath();
-      c.arc(765 + Math.sin(i * 2.4) * 44 * sk, 1072 - sk * 72, 14 + sk * 28, 0, Math.PI * 2);
+      c.arc(endX + Math.sin(i * 2.4) * 44 * sk, endY - sk * 72, 14 + sk * 28, 0, Math.PI * 2);
       c.fill();
     }
   },
@@ -6936,7 +6929,6 @@ const PASS3: Record<string, (s: S) => void> = {
         c.ellipse(tx, ty, 18 + k * 195, 9 + k * 78, 0, 0, Math.PI * 2);
         c.stroke();
       }
-      brackets(c, tx, ty, 52 + Math.sin(t * 8) * 6, '#ff5050', 4);
     }
 
     // Cast shadow of the reaching forearm & pin on the map surface
@@ -7632,11 +7624,11 @@ const PASS3: Record<string, (s: S) => void> = {
     c.fillStyle = scanG;
     c.fillRect(0, scanY - 40, SCENE_W, 44);
 
-    // Zooming target acquisition reticle & crisp crosshairs
+    // Zooming target acquisition reticle tightly around enemy compound
     const locked = u > 0.68;
-    const z = 250 - ease(clamp01(u * 1.45)) * 138;
+    const z = 165 - ease(clamp01(u * 1.45)) * 75;
     const col = locked ? '#ff3c3c' : '#ffd24a';
-    brackets(c, CX, 875, z, col, 5);
+    brackets(c, CX, 875, z, col, 4.5);
     ring(c, CX, 875, z * 0.62, col, locked ? 0.72 : 0.4, 2.5);
     if (locked) glowAt(c, CX, 875, 110, '#ff3535', 0.28);
     c.strokeStyle = withAlpha(col, 0.45);
@@ -7943,12 +7935,26 @@ const PASS3: Record<string, (s: S) => void> = {
       rrect(c, 416 + i * 144, 1134, 34, 14, 4, '#f0f4fa', 2);
     }
 
-    // Grounded soldier & medic carrying a litter/stretcher into the lit medical tent
+    // Grounded soldier & medic carrying a litter/stretcher with gripping arms into the lit medical tent
     const carryX = 270 + u * 115;
     soldier(s, b, carryX, 1262, 1.0, 0.5, 'none');
-    civilian(s, carryX + 94, 1266, 1.0, 1.2, 'medic', false, 1);
-    rrect(c, carryX + 12, 1196, 86, 16, 4, '#6a7a8a', 3);
-    rrect(c, carryX + 24, 1188, 60, 10, 4, '#d9d4c6', 2);
+    civilian(s, carryX + 104, 1264, 1.0, 1.2, 'medic', false, 1);
+    // Stretcher bed + rails gripped by both carriers
+    rrect(c, carryX + 6, 1205, 98, 12, 4, '#6a7a8a', 3);
+    rrect(c, carryX + 20, 1195, 68, 11, 4, '#d9d4c6', 2);
+    c.strokeStyle = INK;
+    c.lineWidth = 9;
+    c.beginPath();
+    c.moveTo(carryX + 6, 1184);
+    c.lineTo(carryX + 12, 1210);
+    c.moveTo(carryX + 100, 1184);
+    c.lineTo(carryX + 94, 1210);
+    c.stroke();
+    c.fillStyle = '#dbb997';
+    c.beginPath();
+    c.arc(carryX + 12, 1210, 5.5, 0, Math.PI * 2);
+    c.arc(carryX + 94, 1210, 5.5, 0, Math.PI * 2);
+    c.fill();
 
     drawMountedFlag(c, b, 905, 1222, 60, t, { mount: 'pole', staffHeight: 330, side: 'blue' });
   },
@@ -8051,11 +8057,11 @@ const PASS3: Record<string, (s: S) => void> = {
       poly(c, [[CX - 40, 1140], [CX + 40, 1140], [rx + 120, 260], [rx - 90, 260]], 'rgba(0,0,0,0)', 0);
       c.fill();
     }
-    mountains(s, 1245, '#2b2833', 240, 6.1);
-    ground(s, 1245, 0);
+    mountains(s, 1115, '#2b2833', 220, 6.1);
+    ground(s, 1115, 0);
 
-    // Scorched disabled enemy armored wrecks with flickering fire cores & rising smoke plumes
-    for (const [x, y, k, th, f] of [[255, 1345, 1.38, r, false], [785, 1395, 1.15, r, true]] as const) {
+    // Scorched disabled enemy armored wrecks positioned cleanly above y=1280 caption
+    for (const [x, y, k, th, f] of [[265, 1185, 1.15, r, false], [795, 1205, 0.98, r, true]] as const) {
       c.save();
       c.translate(x, y);
       c.rotate(f ? 0.13 : -0.1);
@@ -8077,7 +8083,7 @@ const PASS3: Record<string, (s: S) => void> = {
       sparks(c, x, y - 68 * k, t + x * 0.01, 8, '#ffbe55', 85);
     }
     // Weathered Blue flag standing tall against the dawn
-    drawMountedFlag(c, b, CX, 1285, 72, t, { mount: 'pole', staffHeight: 300, wind: 0.75, side: 'blue' });
+    drawMountedFlag(c, b, CX, 1215, 72, t, { mount: 'pole', staffHeight: 300, wind: 0.75, side: 'blue' });
   },
   CEASEFIRE_TABLE_SIGNING(s) {
     const { c, t, u, b, r } = s;
@@ -8706,15 +8712,27 @@ const PASS3: Record<string, (s: S) => void> = {
     // Crane vertical support stanchions
     rrect(c, 224, 618, 28, 360, 3, '#4c5666', 3.5);
     rrect(c, 828, 618, 28, 360, 3, '#4c5666', 3.5);
-    // Center hoist carriage lowering control-rod grapple
+    // Center hoist carriage lowering control-rod grapple block
     rrect(c, CX - 42, 576, 84, 54, 6, '#36404f', 3.5);
+    const hoistY = 820 + Math.sin(t * 1.4) * 18;
     c.strokeStyle = '#c8d2e2';
     c.lineWidth = 3.5;
     c.beginPath();
     c.moveTo(CX - 16, 630);
-    c.lineTo(CX - 16, 840);
+    c.lineTo(CX - 16, hoistY);
     c.moveTo(CX + 16, 630);
-    c.lineTo(CX + 16, 840);
+    c.lineTo(CX + 16, hoistY);
+    c.stroke();
+    // Weighted pulley block & fuel-rod grapple claw attached cleanly at cable ends
+    rrect(c, CX - 30, hoistY - 4, 60, 28, 5, '#d8a62e', 3.5);
+    rrect(c, CX - 18, hoistY + 24, 36, 36, 4, '#36404f', 3);
+    c.strokeStyle = '#9aa6b8';
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(CX - 14, hoistY + 60);
+    c.lineTo(CX - 22, hoistY + 76);
+    c.moveTo(CX + 14, hoistY + 60);
+    c.lineTo(CX + 22, hoistY + 76);
     c.stroke();
 
     // Massive reinforced concrete reactor containment dome with structural ribs
@@ -9035,7 +9053,6 @@ const PASS3: Record<string, (s: S) => void> = {
     const shipX = 760 - u * 55;
     const shipY = 1035;
     ship(s, r, shipX, shipY, 0.58 + u * 0.24, true);
-    drawMastFlag(c, r, shipX + 20, shipY - 125, 40, t, true, 'red');
 
     // Unmanned explosive surface drone boat (USV) skimming foreground waves toward target
     const boatX = lerp(195, shipX - 65, ease(u));
@@ -9084,9 +9101,6 @@ const PASS3: Record<string, (s: S) => void> = {
     c.lineTo(126, -9);
     c.stroke();
     c.restore();
-
-    // Target lock reticle on enemy ship
-    brackets(c, shipX, shipY - 35, 86, u > 0.72 ? '#ff4646' : '#38bdf8', 3.5);
 
     // Impact fireball at u > 0.84
     if (u > 0.84) {
@@ -9262,7 +9276,6 @@ const PASS3: Record<string, (s: S) => void> = {
 
       // Red ICBM reentry warhead bus
       missile(c, mirvX, mirvY, Math.atan2(hitY - 490, hitX - 915), 1.05, r.primary, t, true);
-      brackets(c, mirvX, mirvY, 74, '#facc15', 3);
     } else {
       // Kinetic collision explosion in vacuum (expanding geometric shock rings + glowing fragments)
       const post = clamp01((u - impU) / (1 - impU));
@@ -9431,8 +9444,6 @@ const PASS3: Record<string, (s: S) => void> = {
         }
       }
     }
-
-    drawMastFlag(c, b, subX + 90, subY - 170, 56, t, false, 'blue');
   },
   DOOMSDAY_PLANE_SCRAMBLE(s) {
     const { c, t, u, b } = s;
@@ -9567,16 +9578,17 @@ const PASS3: Record<string, (s: S) => void> = {
       c.fillRect(382, 1060 + i * 24, 316 - (i % 2) * 55, 7);
     }
 
-    // One raised delegate arm/hand in foreground casting VETO authority
+    // One raised delegate arm/hand in foreground extending from bottom-right edge casting VETO authority
     const raiseK = ease(clamp01(u / 0.42));
     const handY = lerp(950, 745, raiseK);
     c.save();
-    // Sleeve & forearm rising cleanly at center-right
-    poly(c, [[695, 1020], [748, 1020], [728, handY + 34], [696, handY + 34]], r.primary, 4);
+    // Sleeve & forearm rising cleanly from foreground shoulder off bottom-right edge
+    poly(c, [[780, 1295], [848, 1295], [802, handY + 34], [766, handY + 34]], r.primary, 4);
+    rrect(c, 766, handY + 26, 36, 14, 3, '#f8fafc', 2.5);
     // Raised open palm / hand silhouette
-    rrect(c, 692, handY - 12, 40, 48, 8, '#e2b992', 3.5);
+    rrect(c, 764, handY - 16, 40, 46, 8, '#e2b992', 3.5);
     for (let f = 0; f < 4; f++) {
-      rrect(c, 693 + f * 9.5, handY - 40, 7.5, 32, 3, '#e2b992', 2.5);
+      rrect(c, 765 + f * 9.5, handY - 44, 7.5, 32, 3, '#e2b992', 2.5);
     }
     c.restore();
 

@@ -14,7 +14,8 @@ export type SceneGroup =
   | 'MEDICAL_CIVILIAN'
   | 'AFTERMATH_CEASEFIRE'
   | 'STRATEGIC_CIVIC'
-  | 'MODERN_ESCALATION';
+  | 'MODERN_ESCALATION'
+  | 'LIVE_SIM';
 
 export const SCENE_IDS = [
   // 01–08 Air & Orbital
@@ -59,6 +60,12 @@ export const SCENE_IDS = [
   'OIL_REFINERY_INFERNO', 'AIS_TRANSPONDER_DARK', 'SWIFT_BANK_CUTOFF', 'METRO_BUNKER_SHELTER',
   'UNDERGROUND_MISSILE_TUNNEL', 'URBAN_RUINS_OVERWATCH', 'TIMELINE_WAR_CALENDAR',
   'FOREIGN_ARMS_AIRLIFT', 'POW_BRIDGE_EXCHANGE',
+  // 101–116 Live Battlefield (Sim)
+  'SIM_PAN_CLASH', 'SIM_BIRDS_EYE', 'SIM_TANK_GIMBAL', 'SIM_SHELL_XRAY',
+  'SIM_SOLDIER_RELOAD', 'SIM_DOGFIGHT_JET_GIMBAL', 'SIM_TROOPS_SAM_CHAOS',
+  'SIM_CHOPPER_MAYDAY', 'SIM_SHIP_SINKING', 'SIM_MEDIC_EVAC',
+  'SIM_TANK_CREW', 'SIM_SOLDIER_ADVANCE', 'SIM_SATELLITE_STRIKE',
+  'SIM_NIGHT_VISION', 'SIM_DRONE_SWARM', 'SIM_NUKE_BUNKER',
 ] as const;
 
 export type SceneId = (typeof SCENE_IDS)[number];
@@ -202,6 +209,24 @@ const ROWS: Row[] = [
   ['TIMELINE_WAR_CALENDAR', 'MODERN_ESCALATION', 'aftermath_map', 'day', 6, 'Timeline War Calendar', 'DAY 1 TO DAY 365 · ATTRITION', 'flipping calendar pages over shifting frontline colors'],
   ['FOREIGN_ARMS_AIRLIFT', 'MODERN_ESCALATION', 'marching_columns', 'night', 6, 'Foreign Arms Airlift', 'CARGO RAMP · MUNITIONS UNLOAD', 'heavy cargo ramp unloading marked weapon crates under floodlights'],
   ['POW_BRIDGE_EXCHANGE', 'MODERN_ESCALATION', 'aftermath_map', 'dawn', 7, 'POW Bridge Exchange', 'BORDER SPAN · PRISONER SWAP', 'two lines of prisoners walking past each other across a misty border bridge'],
+
+  // 101–116 Live Battlefield (Sim)
+  ['SIM_PAN_CLASH', 'LIVE_SIM', 'armor_mountain', 'dusk', 6, 'Sim: Pan Clash', 'LIVE FRONTLINE · FULL CHAOS', 'live battlefield frontline clash with soldiers, tanks, jets, and explosions'],
+  ['SIM_BIRDS_EYE', 'LIVE_SIM', 'aftermath_map', 'day', 6, 'Sim: Birds Eye', 'LOCKED WIDE · TACTICAL OVERVIEW', 'wide tactical battlefield overview capturing armored push and air strikes'],
+  ['SIM_TANK_GIMBAL', 'LIVE_SIM', 'armor_mountain', 'dusk', 6, 'Sim: Tank Gimbal', 'TURRET LOCK · MAIN GUN DUEL', 'tank turret gimbal tracking main cannon firing, armor hits, and explosions'],
+  ['SIM_SHELL_XRAY', 'LIVE_SIM', 'armor_mountain', 'thermal', 6, 'Sim: Shell X-Ray', 'APFSDS FOLLOW · X-RAY IMPACT', 'slow-motion armor-piercing shell tracking with x-ray hull penetration'],
+  ['SIM_SOLDIER_RELOAD', 'LIVE_SIM', 'spec_ops_urban', 'dusk', 5, 'Sim: Soldier Reload', 'CLOSE-UP · TACTICAL RELOAD', 'close-up infantry soldier sprinting through smoke and slamming a fresh magazine'],
+  ['SIM_DOGFIGHT_JET_GIMBAL', 'LIVE_SIM', 'air_orbital', 'day', 6, 'Sim: Dogfight Jet', 'JET GIMBAL · FLARES & MISSILES', 'jet gimbal locked onto supersonic air-to-air dogfight with missiles and decoy flares'],
+  ['SIM_TROOPS_SAM_CHAOS', 'LIVE_SIM', 'armor_mountain', 'dusk', 6, 'Sim: Troops & SAM', 'AIR DEFENSE · ARMORED PUSH', 'deployable infantry and tanks advancing under live SAM interceptor fire'],
+  ['SIM_CHOPPER_MAYDAY', 'LIVE_SIM', 'air_orbital', 'night', 5, 'Sim: Chopper Mayday', 'COCKPIT CUTAWAY · MAYDAY', 'helicopter cockpit emergency cutaway with alarms, sparks, and crash descent'],
+  ['SIM_SHIP_SINKING', 'LIVE_SIM', 'naval_chokepoint', 'storm', 5, 'Sim: Ship Sinking', 'HULL BREACH · FLOODING', 'warship hull breach cutaway as seawater floods compartments under klaxons'],
+  ['SIM_MEDIC_EVAC', 'LIVE_SIM', 'industry_civilian', 'dawn', 5, 'Sim: Medic Evac', 'TRAUMA TRIAGE · DUSTOFF', 'combat medic performing CPR under red smoke flares before dustoff evacuation'],
+  ['SIM_TANK_CREW', 'LIVE_SIM', 'armor_mountain', 'night', 5, 'Sim: Tank Crew', '120MM BREECH · INTERIOR', 'interior tank crew cutaway slamming a 120mm shell and bracing for armor breach'],
+  ['SIM_SOLDIER_ADVANCE', 'LIVE_SIM', 'spec_ops_urban', 'dusk', 5, 'Sim: Soldier Advance', 'SQUAD CUTAWAY · LIVE FIRE', 'close-up soldier advancing through tracers, reloading, and firing a burst'],
+  ['SIM_SATELLITE_STRIKE', 'LIVE_SIM', 'air_orbital', 'night', 5, 'Sim: Satellite Strike', 'ORBITAL LOCK · KINETIC HIT', 'recon satellite locking crosshairs from orbit before a kinetic ground strike'],
+  ['SIM_NIGHT_VISION', 'LIVE_SIM', 'spec_ops_urban', 'night', 6, 'Sim: Night Vision', 'NVG OPTICS · NIGHT ASSAULT', 'active nighttime infantry and armor clash viewed through green NVG night-vision'],
+  ['SIM_DRONE_SWARM', 'LIVE_SIM', 'air_orbital', 'dusk', 6, 'Sim: Drone Swarm', 'SWARM DIVE · FLAK DEFENSE', 'kamikaze drone swarm diving through air-defense flak and SAM interceptors'],
+  ['SIM_NUKE_BUNKER', 'LIVE_SIM', 'war_room_palace', 'night', 8, 'Sim: Nuke Bunker', 'STRATEGIC LAUNCH · SHOCKWAVE', '4-act nuclear launch bunker key-turn, missile ascent, reentry, and shockwave'],
 ];
 
 export const SCENE_CATALOG: SceneDef[] = ROWS.map(
@@ -233,6 +258,7 @@ export const SCENE_GROUP_LABELS: Record<SceneGroup, string> = {
   AFTERMATH_CEASEFIRE: 'Aftermath & Ceasefire (78–80)',
   STRATEGIC_CIVIC: 'Strategic & Civic (81–83)',
   MODERN_ESCALATION: 'Modern & Escalation (84–100)',
+  LIVE_SIM: 'Live Battlefield (Sim)',
 };
 
 export const SCENE_GROUP_ORDER: SceneGroup[] = [
@@ -250,6 +276,7 @@ export const SCENE_GROUP_ORDER: SceneGroup[] = [
   'AFTERMATH_CEASEFIRE',
   'STRATEGIC_CIVIC',
   'MODERN_ESCALATION',
+  'LIVE_SIM',
 ];
 
 const BY_ID = new Map<SceneId, SceneDef>(SCENE_CATALOG.map((d) => [d.id, d]));

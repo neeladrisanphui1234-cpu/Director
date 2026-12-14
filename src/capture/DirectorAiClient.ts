@@ -95,6 +95,7 @@ export function saveGroqApiKey(key: string): void {
 
 const NAVAL_BLOCKED_RAW_IDS = new Set<string>([
   'SHIP_SINKING',
+  'SIM_SHIP_SINKING',
   ...SCENE_CATALOG.filter((d) => d.group === 'NAVAL').map((d) => d.id),
   'CARRIER_CATAPULT',
   'FLEET_SORTIE_LINE',
@@ -108,6 +109,7 @@ const NAVAL_BLOCKED_RAW_IDS = new Set<string>([
 const MEDICAL_RAW_IDS = new Set<string>([
   'MEDIC_EVAC',
   'MEDIC_CPR_EVAC',
+  'SIM_MEDIC_EVAC',
   'FIELD_HOSPITAL_TENT',
 ]);
 
@@ -463,7 +465,7 @@ export function validateDirectorBeats(
       if (ARMOR_RUSH_RE.test(voText) && !MEDICAL_RE.test(voText)) {
         sceneId = pickUnused(ARMOR_POOL);
         validationNotes.push(`Blocked medical scene ${rawId} for armor-rush narration -> ${sceneId}.`);
-      } else if (rawId !== 'FIELD_HOSPITAL_TENT') {
+      } else if (rawId !== 'FIELD_HOSPITAL_TENT' && rawId !== 'SIM_MEDIC_EVAC') {
         sceneId = used.has('FIELD_HOSPITAL_TENT') ? pickUnused(defaultPool) : 'FIELD_HOSPITAL_TENT';
         validationNotes.push(`Mapped legacy medical cue ${rawId} -> ${sceneId}.`);
       }
@@ -538,7 +540,7 @@ function buildDirectorPrompt(brief: string, maxShots: number, scenarioId?: Scena
     `5) Do NOT pick FIELD_HOSPITAL_TENT or MEDIC_EVAC unless voText explicitly depicts medics, triage, or wounded evacuation.\n` +
     `6) Do not repeat sceneIds across beats.\n\n` +
     `TOPIC BRIEF: ${brief}\n\n` +
-    `CATALOG (83 scenes):\n${catalog}`
+    `CATALOG (${SCENE_CATALOG.length} scenes):\n${catalog}`
   );
 }
 

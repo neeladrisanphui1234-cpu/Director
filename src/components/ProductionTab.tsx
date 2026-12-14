@@ -75,6 +75,7 @@ const GROUP_SHORT_LABELS: Record<SceneGroup, string> = {
   AFTERMATH_CEASEFIRE: 'Aftermath',
   STRATEGIC_CIVIC: 'Civic',
   MODERN_ESCALATION: 'Escalation',
+  LIVE_SIM: 'Live Sim',
 };
 
 const REGIONS: Array<CountryRegion | 'All' | 'Tactical'> = [
@@ -331,6 +332,8 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
   const singleSfxCycleRef = useRef<string>('');
 
   const activeTheater = useMemo(() => getProductionTheater(theaterId), [theaterId]);
+  const activeScenarioRef = useRef<ScenarioId>(activeTheater.scenarioId);
+  activeScenarioRef.current = activeTheater.scenarioId;
 
   useEffect(() => {
     if (!scenarioId) return;
@@ -413,6 +416,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
       previewSoundRef.current = null;
       batchCancelledRef.current = true;
       exportAbortRef.current?.abort();
+      clearPooledExportCanvases();
       if (lastMp4UrlRef.current) {
         URL.revokeObjectURL(lastMp4UrlRef.current);
         lastMp4UrlRef.current = null;
@@ -505,7 +509,6 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
               pacedShots[hitIdx].durationSec ??
               resolvePacedDuration(sDef.durationSec, pacingRef.current, buf?.duration);
             const remainingDur = Math.max(0.4, dur - hitOffset);
-            sound.scheduleTensionBed(actx.currentTime, remainingDur, 0.24);
             sound.scheduleSceneSfx(
               sDef.archetype,
               sDef.id,
@@ -535,7 +538,6 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
         sound.stopAllSfx();
         sound.setMuted(false);
         const remainingDur = Math.max(0.4, dur - t);
-        sound.scheduleTensionBed(actx.currentTime, remainingDur, 0.24);
         sound.scheduleSceneSfx(
           sDef.archetype,
           sDef.id,
@@ -554,7 +556,15 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
     if (!canvas || !ctx) return;
     const t = timeRef.current;
     if (mode === 'sequence' && pacedShots.length) {
-      renderShotList(ctx, pacedShots, t, themesRef.current, pacingRef.current, voxStyleRef.current);
+      renderShotList(
+        ctx,
+        pacedShots,
+        t,
+        themesRef.current,
+        pacingRef.current,
+        voxStyleRef.current,
+        activeScenarioRef.current,
+      );
       syncPreviewVo(t);
     } else {
       renderProductionScene(ctx, sceneId, t, themesRef.current, {
@@ -562,6 +572,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
         durationOverride: resolvePacedDuration(getSceneById(sceneId).durationSec, pacingRef.current),
         pacing: pacingRef.current,
         voxStyle: voxStyleRef.current,
+        scenarioId: activeScenarioRef.current,
         showEntryTransition: true,
       });
       syncSingleSceneSfx(t);
@@ -769,6 +780,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
         fps: 60,
         pacing: pacingRef.current,
         voxStyle: voxStyleRef.current,
+        scenarioId: activeScenarioRef.current,
         signal: ctrl.signal,
         onProgress: (p) => {
           setExportProgress(p.progress);
@@ -862,6 +874,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
           seed: 0x517cc1b7 + item.index * 9973,
           pacing: pacingRef.current,
           voxStyle: voxStyleRef.current,
+          scenarioId: activeScenarioRef.current,
           signal: ctrl.signal,
           onProgress: (p) => {
             setBatch((prev) => ({

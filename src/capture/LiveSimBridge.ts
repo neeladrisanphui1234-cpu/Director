@@ -1,0 +1,433 @@
+import { SoundEngine } from '../audio/SoundEngine';
+import { BattleEngine, WORLD_W } from '../sim/BattleEngine';
+import { BattleRenderer } from '../sim/Renderer';
+import { SCENARIOS } from '../sim/scenarios';
+import type { SceneId } from '../sim/sceneCatalog';
+import type { Faction, FactionTheme, ScenarioId } from '../sim/types';
+
+export type SimThemes = Record<Faction, FactionTheme>;
+
+const SIM_STEP_DT = 1 / 60;
+const MAX_CACHE_SLOTS = 3;
+
+interface LiveSimSlot {
+  key: string;
+  sceneId: SceneId;
+  scenarioId: ScenarioId;
+  themes: SimThemes;
+  engine: BattleEngine;
+  renderer: BattleRenderer;
+  simT: number;
+  stepCount: number;
+  rngState: number;
+  lastUsed: number;
+}
+
+const slotCache = new Map<string, LiveSimSlot>();
+let useCounter = 0;
+
+export function isLiveSimScene(sceneId: SceneId): boolean {
+  return sceneId.startsWith('SIM_');
+}
+
+export function disposeLiveSimCache(): void {
+  slotCache.clear();
+}
+
+function hashKey(str: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0) || 0x517cc1b7;
+}
+
+function withSlotRng<T>(slot: LiveSimSlot, fn: () => T): T {
+  const origRandom = Math.random;
+  Math.random = () => {
+    let t = (slot.rngState = (slot.rngState + 0x6d2b79f5) | 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  try {
+    return fn();
+  } finally {
+    Math.random = origRandom;
+  }
+}
+
+function inferScenarioId(
+  sceneId: SceneId,
+  explicitScenarioId?: ScenarioId,
+  theaterLabel?: string,
+): ScenarioId {
+  let base: ScenarioId = explicitScenarioId ?? 'ladakh';
+  if (!explicitScenarioId && theaterLabel) {
+    const u = theaterLabel.toUpperCase();
+    if (u.includes('HORMUZ') || u.includes('RED SEA') || u.includes('MANDEB')) base = 'hormuz';
+    else if (u.includes('TAIWAN') || u.includes('KOREA') || u.includes('PARALLEL')) base = 'taiwan';
+    else if (u.includes('ARCTIC') || u.includes('POLAR') || u.includes('ANTARCTICA')) base = 'antarctica';
+    else if (u.includes('LADAKH') || u.includes('ACTUAL CONTROL')) base = 'ladakh';
+    else if (u.includes('GLOBAL') || u.includes('EASTERN EUROPE')) base = 'city_skyline';
+  }
+  if (sceneId === 'SIM_SHIP_SINKING' && !SCENARIOS[base].hasOceanChannel) {
+    return 'hormuz';
+  }
+  return base;
+}
+
+function stepSeconds(slot: LiveSimSlot, seconds: number): void {
+  const steps = Math.max(1, Math.round(seconds / SIM_STEP_DT));
+  for (let i = 0; i < steps; i++) {
+    slot.engine.update(SIM_STEP_DT);
+  }
+}
+
+function ensureFrontlineChaos(engine: BattleEngine, sceneId: SceneId): void {
+  const alive = engine.units.filter((u) => u.alive);
+  if (sceneId === 'SIM_DRONE_SWARM') {
+    const drones = alive.filter((u) => u.kind === 'drone').length;
+    if (drones < 6) {
+      engine.dropUnitAtWorldX('drone_swarm', 860, 'blue');
+      engine.dropUnitAtWorldX('drone_swarm', 1520, 'red');
+    }
+    const sams = alive.filter((u) => u.kind === 'sam_dome' || u.kind === 'aa_turret').length;
+    if (sams < 2) {
+      engine.dropUnitAtWorldX('sam_dome', 560, 'blue');
+      engine.dropUnitAtWorldX('sam_dome', 1840, 'red');
+    }
+    return;
+  }
+
+  if (sceneId === 'SIM_DOGFIGHT_JET_GIMBAL') {
+    const blueJets = alive.filter((u) => u.faction === 'blue' && u.kind === 'fighter_jet').length;
+    const redJets = alive.filter((u) => u.faction === 'red' && u.kind === 'fighter_jet').length;
+    if (blueJets === 0) {
+      const j = engine.spawnUnit('blue', 'fighter_jet', 680, 340);
+      j.flareCooldown = 0.15;
+      engine.camera.jetFocusUnitId = j.id;
+    }
+    if (redJets === 0) {
+      const rj = engine.spawnUnit('red', 'fighter_jet', 1700, 360);
+      rj.flareCooldown = 0.25;
+    }
+    return;
+  }
+
+  if (sceneId === 'SIM_TROOPS_SAM_CHAOS') {
+    const airTargets = alive.filter((u) => u.kind === 'drone' || u.kind === 'chopper').length;
+    if (airTargets < 3) {
+      engine.dropUnitAtWorldX('drone_swarm', 1420, 'red');
+      engine.spawnUnit('blue', 'chopper', 620, 420);
+    }
+  }
+
+  if (
+    sceneId === 'SIM_PAN_CLASH' ||
+    sceneId === 'SIM_BIRDS_EYE' ||
+    sceneId === 'SIM_TROOPS_SAM_CHAOS' ||
+    sceneId === 'SIM_NIGHT_VISION'
+  ) {
+    const blueGround = alive.filter((u) => u.faction === 'blue' && u.kind !== 'drone').length;
+    const redGround = alive.filter((u) => u.faction === 'red' && u.kind !== 'drone').length;
+    if (blueGround < 4) engine.spawnTacticalPreset('infantry_wave', 'blue');
+    if (redGround < 4) engine.spawnTacticalPreset('infantry_wave', 'red');
+  }
+}
+
+function initializeSlot(slot: LiveSimSlot): void {
+  slot.rngState = hashKey(slot.key);
+  slot.simT = 0;
+  slot.stepCount = 0;
+
+  withSlotRng(slot, () => {
+    const { engine, sceneId, scenarioId, themes } = slot;
+    engine.autoCycleEnabled = false;
+    engine.setHeroCutsceneMode('MANUAL_ONLY');
+    engine.setFactionTheme('blue', themes.blue);
+    engine.setFactionTheme('red', themes.red);
+    engine.setOpticsMode('TAC_COLOR');
+    engine.setCameraMode('PAN_CLASH');
+    engine.selectScenario(scenarioId);
+    engine.autoCycleEnabled = false;
+    engine.setHeroCutsceneMode('MANUAL_ONLY');
+
+    switch (sceneId) {
+      case 'SIM_PAN_CLASH': {
+        engine.setCameraMode('PAN_CLASH');
+        engine.spawnTacticalPreset('armor_column', 'blue');
+        engine.spawnTacticalPreset('armor_column', 'red');
+        engine.spawnTacticalPreset('infantry_wave', 'blue');
+        engine.spawnTacticalPreset('infantry_wave', 'red');
+        engine.spawnUnit('blue', 'fighter_jet', 520, 320);
+        engine.spawnUnit('red', 'fighter_jet', 1840, 360);
+        stepSeconds(slot, 2.4);
+        break;
+      }
+
+      case 'SIM_BIRDS_EYE': {
+        engine.setCameraMode('LOCKED_WIDE');
+        engine.spawnTacticalPreset('armor_column', 'blue');
+        engine.spawnTacticalPreset('armor_column', 'red');
+        engine.spawnTacticalPreset('sam_umbrella', 'blue');
+        engine.spawnTacticalPreset('sam_umbrella', 'red');
+        engine.spawnTacticalPreset('air_assault', 'blue');
+        stepSeconds(slot, 2.2);
+        engine.camera.x = WORLD_W * 0.5;
+        engine.camera.zoom = 0.52;
+        break;
+      }
+
+      case 'SIM_TANK_GIMBAL': {
+        engine.spawnTacticalPreset('armor_column', 'blue');
+        engine.spawnTacticalPreset('armor_column', 'red');
+        stepSeconds(slot, 1.35);
+        engine.setCameraMode('TANK_TURRET_GIMBAL');
+        const focus = engine.units.find(
+          (u) => u.alive && u.id === engine.camera.macroSourceUnitId,
+        );
+        if (focus) focus.fireCooldown = 0.16;
+        stepSeconds(slot, 0.25);
+        break;
+      }
+
+      case 'SIM_SHELL_XRAY': {
+        engine.spawnTacticalPreset('armor_column', 'blue');
+        engine.spawnTacticalPreset('armor_column', 'red');
+        stepSeconds(slot, 1.0);
+        engine.setCameraMode('SHELL_FOLLOW_CAM');
+        const focus = engine.units.find(
+          (u) => u.alive && u.id === engine.camera.macroSourceUnitId,
+        );
+        if (focus) focus.fireCooldown = 0.08;
+        break;
+      }
+
+      case 'SIM_SOLDIER_RELOAD': {
+        engine.spawnTacticalPreset('infantry_wave', 'blue');
+        engine.spawnTacticalPreset('infantry_wave', 'red');
+        stepSeconds(slot, 1.0);
+        engine.setCameraMode('SOLDIER_RUN_RELOAD');
+        const lead = engine.units.find(
+          (u) => u.alive && u.id === engine.camera.soldierFocusUnitId,
+        );
+        if (lead) {
+          lead.reloadProgress = 0.92;
+          lead.magEjectedThisReload = false;
+        }
+        break;
+      }
+
+      case 'SIM_DOGFIGHT_JET_GIMBAL': {
+        engine.setCameraMode('JET_CLOSEUP');
+        const jB2 = engine.spawnUnit('blue', 'fighter_jet', 900, 320);
+        const jR2 = engine.spawnUnit('red', 'fighter_jet', 1520, 360);
+        jB2.flareCooldown = 0.08;
+        jR2.flareCooldown = 0.14;
+        engine.spawnUnit('blue', 'sam_dome', 520);
+        engine.spawnUnit('red', 'sam_dome', 1860);
+        stepSeconds(slot, 0.75);
+        break;
+      }
+
+      case 'SIM_TROOPS_SAM_CHAOS': {
+        engine.setCameraMode('PAN_CLASH');
+        engine.spawnTacticalPreset('sam_umbrella', 'blue');
+        engine.spawnTacticalPreset('sam_umbrella', 'red');
+        engine.spawnTacticalPreset('infantry_wave', 'blue');
+        engine.spawnTacticalPreset('infantry_wave', 'red');
+        engine.spawnTacticalPreset('armor_column', 'blue');
+        engine.spawnTacticalPreset('drone_blitz', 'red');
+        engine.spawnTacticalPreset('air_assault', 'red');
+        stepSeconds(slot, 2.0);
+        break;
+      }
+
+      case 'SIM_CHOPPER_MAYDAY': {
+        const chopper = engine.spawnUnit('blue', 'chopper', 760, 360);
+        stepSeconds(slot, 0.8);
+        engine.triggerChopperMaydayCutscene(chopper, true);
+        break;
+      }
+
+      case 'SIM_SHIP_SINKING': {
+        stepSeconds(slot, 0.8);
+        engine.triggerShipSinkingCutscene(undefined, true);
+        break;
+      }
+
+      case 'SIM_MEDIC_EVAC': {
+        stepSeconds(slot, 0.8);
+        engine.triggerMedicEvacCutscene();
+        break;
+      }
+
+      case 'SIM_TANK_CREW': {
+        stepSeconds(slot, 0.8);
+        engine.triggerTankCrewCutscene();
+        break;
+      }
+
+      case 'SIM_SOLDIER_ADVANCE': {
+        stepSeconds(slot, 0.8);
+        engine.triggerSoldierAdvanceCutscene();
+        break;
+      }
+
+      case 'SIM_SATELLITE_STRIKE': {
+        stepSeconds(slot, 0.8);
+        engine.triggerSatelliteOrbitCutscene();
+        break;
+      }
+
+      case 'SIM_NIGHT_VISION': {
+        engine.setOpticsMode('NVG_GREEN');
+        engine.setCameraMode('PAN_CLASH');
+        engine.spawnTacticalPreset('infantry_wave', 'blue');
+        engine.spawnTacticalPreset('infantry_wave', 'red');
+        engine.spawnTacticalPreset('armor_column', 'blue');
+        engine.spawnTacticalPreset('armor_column', 'red');
+        engine.spawnTacticalPreset('air_assault', 'blue');
+        stepSeconds(slot, 2.2);
+        break;
+      }
+
+      case 'SIM_DRONE_SWARM': {
+        engine.setCameraMode('PAN_CLASH');
+        engine.spawnTacticalPreset('sam_umbrella', 'blue');
+        engine.spawnTacticalPreset('sam_umbrella', 'red');
+        engine.spawnTacticalPreset('drone_blitz', 'blue');
+        engine.spawnTacticalPreset('drone_blitz', 'red');
+        engine.spawnUnit('blue', 'aa_turret', 920);
+        engine.spawnUnit('red', 'aa_turret', 1480);
+        stepSeconds(slot, 1.35);
+        ensureFrontlineChaos(engine, sceneId);
+        break;
+      }
+
+      case 'SIM_NUKE_BUNKER': {
+        stepSeconds(slot, 0.8);
+        engine.setCameraMode('PAN_CLASH');
+        engine.triggerSustainedSequence();
+        break;
+      }
+
+      default:
+        stepSeconds(slot, 1.8);
+        break;
+    }
+  });
+}
+
+function getOrCreateSlot(
+  sceneId: SceneId,
+  scenarioId: ScenarioId,
+  themes: SimThemes,
+  cacheTag: string,
+): LiveSimSlot {
+  const key = [
+    cacheTag,
+    sceneId,
+    scenarioId,
+    themes.blue.id,
+    themes.blue.primary,
+    themes.red.id,
+    themes.red.primary,
+  ].join('|');
+
+  let slot = slotCache.get(key);
+  if (slot) {
+    slot.lastUsed = ++useCounter;
+    return slot;
+  }
+
+  if (slotCache.size >= MAX_CACHE_SLOTS) {
+    let oldestKey: string | null = null;
+    let oldestUse = Infinity;
+    for (const [k, v] of slotCache) {
+      if (v.lastUsed < oldestUse) {
+        oldestUse = v.lastUsed;
+        oldestKey = k;
+      }
+    }
+    if (oldestKey) slotCache.delete(oldestKey);
+  }
+
+  const mutedSound = new SoundEngine({ startMuted: true });
+  const engine = new BattleEngine(mutedSound);
+  const renderer = new BattleRenderer();
+  slot = {
+    key,
+    sceneId,
+    scenarioId,
+    themes: { blue: themes.blue, red: themes.red },
+    engine,
+    renderer,
+    simT: 0,
+    stepCount: 0,
+    rngState: hashKey(key),
+    lastUsed: ++useCounter,
+  };
+  initializeSlot(slot);
+  slotCache.set(key, slot);
+  return slot;
+}
+
+function resolveTargetSimTime(sceneId: SceneId, t: number, effectiveDuration: number): number {
+  const frac = Math.max(0, Math.min(0.995, t / Math.max(0.5, effectiveDuration)));
+  if (sceneId === 'SIM_NUKE_BUNKER') {
+    return frac * 7.95;
+  }
+  if (
+    sceneId === 'SIM_CHOPPER_MAYDAY' ||
+    sceneId === 'SIM_SHIP_SINKING' ||
+    sceneId === 'SIM_MEDIC_EVAC' ||
+    sceneId === 'SIM_TANK_CREW' ||
+    sceneId === 'SIM_SOLDIER_ADVANCE' ||
+    sceneId === 'SIM_SATELLITE_STRIKE'
+  ) {
+    return frac * 4.95;
+  }
+  return Math.max(0, t);
+}
+
+/**
+ * Renders any `SIM_*` scene onto a 1080×1920 context using a cached headless
+ * `BattleEngine` + `BattleRenderer` stepped cleanly in `1/60s` increments.
+ */
+export function renderLiveSimScene(
+  ctx: CanvasRenderingContext2D,
+  sceneId: SceneId,
+  t: number,
+  effectiveDuration: number,
+  themes: SimThemes,
+  opts: { scenarioId?: ScenarioId; theaterLabel?: string; cacheTag?: string } = {},
+): void {
+  const scenarioId = inferScenarioId(sceneId, opts.scenarioId, opts.theaterLabel);
+  const slot = getOrCreateSlot(sceneId, scenarioId, themes, opts.cacheTag ?? 'main');
+  const targetSimT = resolveTargetSimTime(sceneId, t, effectiveDuration);
+
+  // If scrubbed backward or looped back to start, deterministically reset & step forward
+  if (targetSimT + 0.008 < slot.simT) {
+    initializeSlot(slot);
+  }
+
+  const delta = targetSimT - slot.simT;
+  if (delta > 0.004) {
+    const steps = Math.min(600, Math.max(1, Math.round(delta / SIM_STEP_DT)));
+    withSlotRng(slot, () => {
+      for (let i = 0; i < steps; i++) {
+        slot.engine.update(SIM_STEP_DT);
+        slot.stepCount += 1;
+        if (slot.stepCount % 30 === 0) {
+          ensureFrontlineChaos(slot.engine, slot.sceneId);
+        }
+      }
+    });
+    slot.simT = targetSimT;
+  }
+
+  slot.renderer.render(ctx, slot.engine);
+}

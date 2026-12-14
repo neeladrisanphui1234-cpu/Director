@@ -1,10 +1,11 @@
 import { ArrayBufferTarget as Mp4ArrayBufferTarget, Muxer as Mp4Muxer } from 'mp4-muxer';
 import { SoundEngine } from '../audio/SoundEngine';
-import type { Faction, FactionTheme } from '../sim/types';
+import type { Faction, FactionTheme, ScenarioId } from '../sim/types';
 import { drawStaticFlagRect, withAlpha } from '../sim/factionFlags';
 import { getCountryByThemeId } from '../sim/factionThemes';
 import { SCENE_H, SCENE_W, drawArchetype, type SceneRenderOptions } from '../sim/sceneArchetypes';
 import { SCENE_CATALOG, getSceneById, type SceneId } from '../sim/sceneCatalog';
+import { disposeLiveSimCache, isLiveSimScene, renderLiveSimScene } from './LiveSimBridge';
 
 export type ProductionThemes = Record<Faction, FactionTheme>;
 export type { SceneRenderOptions };
@@ -120,6 +121,7 @@ export interface ProductionRenderOptions extends SceneRenderOptions {
   durationOverride?: number;
   pacing?: PacingPresetId;
   voxStyle?: VoxStyleConfig;
+  scenarioId?: ScenarioId;
   /** Play an opening transition bleed-in during the first 0.42s of a single scene preview. */
   showEntryTransition?: boolean;
 }
@@ -154,6 +156,7 @@ export interface Mp4ExportOptions {
   seed?: number;
   pacing?: PacingPresetId;
   voxStyle?: VoxStyleConfig;
+  scenarioId?: ScenarioId;
   signal?: AbortSignal;
   onProgress?: (p: Mp4ExportProgress) => void;
 }
@@ -205,10 +208,11 @@ function getExportCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingCon
   return { canvas: pooledExportCanvas, ctx: pooledExportCtx };
 }
 
-/** Clears pooled offscreen export/transition surfaces between batch clips so mobile RAM stays lean. */
+/** Clears pooled offscreen export/transition surfaces and live sim caches between batch clips so mobile RAM stays lean. */
 export function clearPooledExportCanvases(): void {
   pooledExportCtx?.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
   pooledTransitionCtx?.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+  disposeLiveSimCache();
 }
 
 let pooledThumbCanvas: HTMLCanvasElement | null = null;
@@ -567,6 +571,57 @@ export function activeVoCaptionChunk(voText: string, localT: number, voDuration:
   return chunks[Math.floor(frac * chunks.length)] ?? chunks[0];
 }
 
+function drawShortsVoCaption(
+  ctx: CanvasRenderingContext2D,
+  title: string,
+  subtitle: string,
+  themes: ProductionThemes,
+): void {
+  const cleanTitle = title.trim();
+  const cleanSub = subtitle.trim();
+  if (!cleanTitle && !cleanSub) return;
+
+  const x = 64;
+  const w = 856;
+  const h = cleanSub ? 140 : 104;
+  const y = cleanSub ? 1280 : 1300;
+  ctx.save();
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.66)';
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 10);
+  ctx.fill();
+
+  const bw = w / 2;
+  ctx.fillStyle = themes.blue.primary;
+  ctx.fillRect(x, y, bw, 6);
+  ctx.fillStyle = themes.red.primary;
+  ctx.fillRect(x + bw, y, bw, 6);
+
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.lineJoin = 'round';
+
+  if (cleanTitle) {
+    ctx.font = '800 66px "Barlow Condensed", sans-serif';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = INK;
+    const ty = cleanSub ? y + 68 : y + 74;
+    ctx.strokeText(cleanTitle, x + 24, ty, w - 48);
+    ctx.fillStyle = '#f5c542';
+    ctx.fillText(cleanTitle, x + 24, ty, w - 48);
+  }
+
+  if (cleanSub) {
+    ctx.font = '700 28px "JetBrains Mono", monospace';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = INK;
+    ctx.strokeText(cleanSub, x + 24, y + 116, w - 48);
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillText(cleanSub, x + 24, y + 116, w - 48);
+  }
+  ctx.restore();
+}
+
 function drawBaseSceneWithOverlays(
   ctx: CanvasRenderingContext2D,
   sceneId: SceneId,
@@ -585,23 +640,34 @@ function drawBaseSceneWithOverlays(
   const animT = Math.max(0, t) * preset.motionScale;
   const animDur = effectiveDuration * preset.motionScale;
   const vox = opts.voxStyle ?? DEFAULT_VOX_STYLE;
+  const title = opts.titleOverride ?? def.label.toUpperCase();
+  const subtitle = opts.subtitleOverride ?? def.subtitle;
 
   ctx.save();
   ctx.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
-  drawArchetype(
-    def.archetype,
-    ctx,
-    animT,
-    animDur,
-    themes,
-    {
-      variant: def.id,
-      light: def.light,
-      title: opts.titleOverride ?? def.label.toUpperCase(),
-      subtitle: opts.subtitleOverride ?? def.subtitle,
-    },
-    opts,
-  );
+  if (isLiveSimScene(sceneId)) {
+    renderLiveSimScene(ctx, sceneId, animT, animDur, themes, {
+      scenarioId: opts.scenarioId,
+      theaterLabel: vox.theaterLabel,
+      cacheTag: opts.titleOverride !== undefined ? 'seq' : 'preview',
+    });
+    drawShortsVoCaption(ctx, title, subtitle, themes);
+  } else {
+    drawArchetype(
+      def.archetype,
+      ctx,
+      animT,
+      animDur,
+      themes,
+      {
+        variant: def.id,
+        light: def.light,
+        title,
+        subtitle,
+      },
+      opts,
+    );
+  }
   drawVoxFactionBadges(ctx, vox.badgeStyle, themes, vox.theaterLabel);
   ctx.restore();
 }
@@ -645,20 +711,18 @@ function buildShotRenderOpts(
   isBeatOne: boolean,
   pacing: PacingPresetId,
   voxStyle: VoxStyleConfig,
+  scenarioId?: ScenarioId,
 ): ProductionRenderOptions {
-  const def = getSceneById(shot.sceneId);
   return {
     isBeatOne,
-    hookLabel: isBeatOne ? shot.hookLabel : undefined,
     durationOverride: dur,
     pacing,
     voxStyle,
+    scenarioId,
     titleOverride: shot.voText
       ? activeVoCaptionChunk(shot.voText, localT, shot.voBuffer?.duration ?? dur)
-      : undefined,
-    subtitleOverride: shot.beatNumber
-      ? `BEAT ${String(shot.beatNumber).padStart(2, '0')} · ${def.label.toUpperCase()}`
-      : undefined,
+      : '',
+    subtitleOverride: '',
   };
 }
 
@@ -674,6 +738,7 @@ export function renderShotList(
   themes: ProductionThemes,
   pacing: PacingPresetId = 'standard',
   voxStyle: VoxStyleConfig = DEFAULT_VOX_STYLE,
+  scenarioId?: ScenarioId,
 ): number {
   let start = 0;
   for (let i = 0; i < shots.length; i++) {
@@ -683,7 +748,7 @@ export function renderShotList(
     if (t < start + dur) {
       const local = Math.max(0, t - start);
       const isBeatOne = i === 0;
-      const baseOpts = buildShotRenderOpts(shots[i], local, dur, isBeatOne, pacing, voxStyle);
+      const baseOpts = buildShotRenderOpts(shots[i], local, dur, isBeatOne, pacing, voxStyle, scenarioId);
 
       // Opening entry bleed-in on Beat 1
       renderProductionScene(ctx, shots[i].sceneId, local, themes, {
@@ -709,7 +774,7 @@ export function renderShotList(
             nextShot.sceneId,
             nextLocal,
             themes,
-            buildShotRenderOpts(nextShot, nextLocal, nextDur, false, pacing, voxStyle),
+            buildShotRenderOpts(nextShot, nextLocal, nextDur, false, pacing, voxStyle, scenarioId),
           );
           compositeSceneTransition(
             ctx,
@@ -880,6 +945,7 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     seed = 0x517cc1b7,
     pacing = 'standard',
     voxStyle = DEFAULT_VOX_STYLE,
+    scenarioId,
     signal,
     onProgress,
   } = opts;
@@ -931,7 +997,6 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     offline: true,
   });
 
-  sound.scheduleTensionBed(0, exactDurationSec, 0.14);
   let beatStart = 0;
   for (let i = 0; i < shots.length; i++) {
     const shot = shots[i];
@@ -951,6 +1016,16 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
 
   const renderedAudio = await offlineCtx.startRendering();
   if (signal?.aborted) throw new Error('Export cancelled.');
+
+  // Enforce strict <= -1.0 dBTP true-peak ceiling across all rendered channels
+  const peakCeiling = Math.pow(10, -1 / 20);
+  for (let ch = 0; ch < renderedAudio.numberOfChannels; ch++) {
+    const data = renderedAudio.getChannelData(ch);
+    for (let sIdx = 0; sIdx < data.length; sIdx++) {
+      if (data[sIdx] > peakCeiling) data[sIdx] = peakCeiling;
+      else if (data[sIdx] < -peakCeiling) data[sIdx] = -peakCeiling;
+    }
+  }
 
   onProgress?.({
     phase: 'audio',
@@ -1073,7 +1148,7 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
       if (encoderError) throw encoderError;
 
       const t = frameIdx / fps;
-      renderShotList(exportCanvas.ctx, shots, t, themes, pacing, voxStyle);
+      renderShotList(exportCanvas.ctx, shots, t, themes, pacing, voxStyle, scenarioId);
 
       while (videoEncoder.encodeQueueSize >= 4 && !signal?.aborted && !encoderError) {
         await yielder.yieldNow();
