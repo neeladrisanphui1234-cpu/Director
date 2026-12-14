@@ -1,0 +1,1247 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type React from 'react';
+import {
+  Activity,
+  Anchor,
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  Clapperboard,
+  Crosshair,
+  Eye,
+  EyeOff,
+  Film,
+  Flame,
+  Globe,
+  Pause,
+  Plane,
+  Play,
+  Radio,
+  Shield,
+  ShieldAlert,
+  SkipForward,
+  Square,
+  Target,
+  Video,
+  Volume2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
+import { SoundEngine } from './audio/SoundEngine';
+import {
+  recordDeterministicClip,
+  ScreenWakeLockManager,
+  triggerClipDownload,
+  triggerTelemetryDownload,
+} from './capture/ClipRecorder';
+import { ClipVaultDrawer } from './components/ClipVaultDrawer';
+import { FactionColorPicker } from './components/FactionColorPicker';
+import { BattleEngine, CANVAS_H, CANVAS_W } from './sim/BattleEngine';
+import { DEFAULT_FACTION_THEMES } from './sim/factionThemes';
+import { BattleRenderer } from './sim/Renderer';
+import { SCENARIOS, SCENARIO_ORDER } from './sim/scenarios';
+import type {
+  CameraMode,
+  CapturedClip,
+  DropTool,
+  Faction,
+  FactionTheme,
+  HeroCutsceneMode,
+  OpticsMode,
+  ScenarioId,
+  SimHudSnapshot,
+  TacticalPresetId,
+} from './sim/types';
+
+const FACTION_THEME_STORAGE_KEY = 'compute_iron_faction_themes_v1';
+
+function loadSavedFactionThemes(): Record<Faction, FactionTheme> {
+  try {
+    const raw = window.localStorage.getItem(FACTION_THEME_STORAGE_KEY);
+    if (!raw) return DEFAULT_FACTION_THEMES;
+    const parsed = JSON.parse(raw) as Partial<Record<Faction, FactionTheme>>;
+    if (parsed.blue?.primary && parsed.red?.primary) {
+      return { blue: parsed.blue, red: parsed.red };
+    }
+  } catch {
+    // ignore invalid storage
+  }
+  return DEFAULT_FACTION_THEMES;
+}
+
+const HERO_MODES: Array<{ id: HeroCutsceneMode; label: string }> = [
+  { id: 'COOLDOWN_12S', label: 'COOLDOWN_12S' },
+  { id: 'MANUAL_ONLY', label: 'MANUAL_ONLY' },
+  { id: 'OFF', label: 'OFF' },
+];
+
+const CAMERA_MODES: Array<{ id: CameraMode; label: string }> = [
+  { id: 'PAN_CLASH', label: 'PAN_CLASH' },
+  { id: 'BIRDS_EYE_OVERWATCH', label: 'BIRDS_EYE_OVERWATCH' },
+  { id: 'TANK_TURRET_GIMBAL', label: 'TANK_TURRET_GIMBAL' },
+  { id: 'SHELL_FOLLOW_CAM', label: 'SHELL_FOLLOW_CAM' },
+  { id: 'SOLDIER_RUN_RELOAD', label: 'SOLDIER_RUN_RELOAD' },
+  { id: 'JET_CLOSEUP', label: 'JET_CLOSEUP' },
+  { id: 'TRENCH_POV', label: 'TRENCH_POV' },
+  { id: 'MISSILE_TRACK', label: 'MISSILE_TRACK' },
+  { id: 'LOCKED_WIDE', label: 'LOCKED_WIDE' },
+];
+
+const OPTICS_MODES: Array<{ id: OpticsMode; label: string }> = [
+  { id: 'TAC_COLOR', label: 'TAC_COLOR' },
+  { id: 'FLIR_WHOT', label: 'FLIR_WHOT' },
+  { id: 'NVG_GREEN', label: 'NVG_GREEN' },
+];
+
+interface DirectorShotConfig {
+  mode: CameraMode;
+  opticsMode: OpticsMode;
+  frames: number;
+  tag: string;
+  heroCutscene?: boolean;
+}
+
+const AUTO_DIRECTOR_CYCLE: DirectorShotConfig[] = [
+  { mode: 'BIRDS_EYE_OVERWATCH', opticsMode: 'FLIR_WHOT', frames: 270, tag: 'BIRDS_EYE_FLIR' },
+  { mode: 'TANK_TURRET_GIMBAL', opticsMode: 'TAC_COLOR', frames: 270, tag: 'TANK_TURRET_GIMBAL' },
+  { mode: 'SHELL_FOLLOW_CAM', opticsMode: 'TAC_COLOR', frames: 270, tag: 'SHELL_FOLLOW_CAM' },
+  { mode: 'SOLDIER_RUN_RELOAD', opticsMode: 'NVG_GREEN', frames: 270, tag: 'SOLDIER_NVG' },
+  { mode: 'JET_CLOSEUP', opticsMode: 'TAC_COLOR', frames: 270, tag: 'JET_CLOSEUP' },
+  { mode: 'TRENCH_POV', opticsMode: 'TAC_COLOR', frames: 270, tag: 'TRENCH_POV' },
+  { mode: 'PAN_CLASH', opticsMode: 'TAC_COLOR', frames: 300, tag: 'HERO_CUTSCENE', heroCutscene: true },
+];
+
+const BIOME_SHORT_LABELS: Record<ScenarioId, string> = {
+  city_skyline: 'City',
+  hormuz: 'Hormuz',
+  taiwan: 'Taiwan',
+  antarctica: 'Antarctica',
+  ladakh: 'Ladakh',
+};
+
+const DROP_TOOLS: Array<{ id: DropTool; label: string }> = [
+  { id: 'infantry', label: 'Infantry' },
+  { id: 'tank', label: 'Tank' },
+  { id: 'sam_dome', label: 'SAM Dome' },
+  { id: 'drone_swarm', label: 'Drones' },
+  { id: 'nuclear_silo', label: 'Nuke Silo' },
+  { id: 'tactical_nuke', label: 'Nuke Strike' },
+];
+
+const TACTICAL_PRESETS: Array<{ id: TacticalPresetId; label: string }> = [
+  { id: 'armor_column', label: 'Armor Column' },
+  { id: 'infantry_wave', label: 'Infantry Wave' },
+  { id: 'drone_blitz', label: 'Drone Blitz' },
+  { id: 'air_assault', label: 'Air Assault' },
+  { id: 'sam_umbrella', label: 'SAM Defense' },
+];
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const soundRef = useRef<SoundEngine | null>(null);
+  const engineRef = useRef<BattleEngine | null>(null);
+  const rendererRef = useRef<BattleRenderer | null>(null);
+  const wakeLockRef = useRef<ScreenWakeLockManager | null>(null);
+
+  const pausedRef = useRef(false);
+  const autoCaptureRef = useRef(false);
+  const isRecordingRef = useRef(false);
+  const glitchEnabledRef = useRef(true);
+  const activeCancelRef = useRef<(() => void) | null>(null);
+  const directorStopRef = useRef(false);
+
+  const [hudVisible, setHudVisible] = useState(true);
+  const [sandboxOpen, setSandboxOpen] = useState(false);
+  const [colorPickerOpen, setColorPickerOpen] = useState(false);
+  const [factionThemes, setFactionThemes] = useState<Record<Faction, FactionTheme>>(
+    loadSavedFactionThemes
+  );
+  const [activeDropTool, setActiveDropTool] = useState<DropTool | null>('infantry');
+  const [dropFaction, setDropFaction] = useState<Faction>('blue');
+  const [glitchEnabled, setGlitchEnabled] = useState(true);
+
+  const [paused, setPaused] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [autoCapture, setAutoCapture] = useState(false);
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+  const [recordingMode, setRecordingMode] = useState<'idle' | 'manual' | 'auto' | 'pack'>('idle');
+  const [directorPackActive, setDirectorPackActive] = useState(false);
+  const [directorShotIdx, setDirectorShotIdx] = useState(0);
+  const [recordProgress, setRecordProgress] = useState(0);
+  const [recordFrame, setRecordFrame] = useState(0);
+  const [recordTotalFrames, setRecordTotalFrames] = useState(300);
+  const [clips, setClips] = useState<CapturedClip[]>([]);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [captureNotice, setCaptureNotice] = useState<string | null>(null);
+
+  const initialId = SCENARIO_ORDER[0];
+  const [hud, setHud] = useState<SimHudSnapshot>(() => ({
+    scenarioId: initialId,
+    scenarioName: SCENARIOS[initialId].name,
+    scenarioSubtitle: SCENARIOS[initialId].subtitle,
+    cameraMode: 'PAN_CLASH',
+    opticsMode: 'TAC_COLOR',
+    scenarioElapsed: 0,
+    scenarioDuration: SCENARIOS[initialId].durationSec,
+    blueAlive: 10,
+    redAlive: 10,
+    intensity: 0,
+    sequenceActive: false,
+    sequencePhase: 'IDLE',
+    heroCutsceneMode: 'COOLDOWN_12S',
+    heroCutsceneActive: false,
+    heroCutsceneKind: 'IDLE',
+    heroCutsceneCooldown: 0,
+  }));
+
+  const showNotice = useCallback((msg: string) => {
+    setCaptureNotice(msg);
+    window.setTimeout(() => {
+      setCaptureNotice((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  }, []);
+
+  const startClipCapture = useCallback(
+    async (
+      isAuto: boolean,
+      isSequenceClip = false,
+      customFrames?: number,
+      shotTag?: string,
+      isPackShot = false
+    ): Promise<CapturedClip | null> => {
+      const canvas = canvasRef.current;
+      const engine = engineRef.current;
+      const renderer = rendererRef.current;
+      const sound = soundRef.current;
+      if (!canvas || !engine || !renderer || isRecordingRef.current) return null;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+
+      const capturingSequence = Boolean(isSequenceClip || engine.sequence.active);
+      const targetFrames = customFrames ?? (capturingSequence ? 480 : 300);
+
+      isRecordingRef.current = true;
+      setRecordingMode(isPackShot ? 'pack' : isAuto ? 'auto' : 'manual');
+      setRecordProgress(0);
+      setRecordFrame(0);
+      setRecordTotalFrames(targetFrames);
+
+      const wasMuted = sound?.isMuted() ?? true;
+      if (!wasMuted) {
+        sound?.setMuted(true);
+      }
+
+      const { promise, cancel } = recordDeterministicClip({
+        canvas,
+        scenarioId: engine.scenario.id,
+        scenarioName: capturingSequence
+          ? `${engine.scenario.name} · Nuke Sequence`
+          : engine.scenario.name,
+        cameraMode: engine.cameraMode,
+        opticsMode: engine.opticsMode,
+        shotTag,
+        autoCaptured: isAuto,
+        totalFrames: targetFrames,
+        fps: 60,
+        shouldStop: capturingSequence ? () => !engine.sequence.active : undefined,
+        stepAndRenderFrame: (fixedDt) => {
+          engine.update(fixedDt);
+          renderer.render(ctx, engine, glitchEnabledRef.current);
+          return {
+            camX: Number(engine.camera.x.toFixed(1)),
+            camY: Number(engine.camera.y.toFixed(1)),
+            zoom: Number(engine.camera.zoom.toFixed(3)),
+            blueAlive: engine.units.filter((u) => u.alive && u.faction === 'blue').length,
+            redAlive: engine.units.filter((u) => u.alive && u.faction === 'red').length,
+            projectiles: engine.projectiles.length,
+            explosions: engine.explosionCountThisFrame,
+            sequencePhase: engine.sequence.phase,
+            heroCutscene: engine.heroCutscene.kind,
+            sfxCues: engine.consumeSfxCues(),
+          };
+        },
+        onProgress: (p, frameIdx) => {
+          setRecordProgress(p);
+          setRecordFrame(frameIdx);
+        },
+      });
+
+      activeCancelRef.current = cancel;
+
+      try {
+        const clip = await promise;
+        setClips((prev) => [clip, ...prev]);
+        setHud(engine.getHudSnapshot());
+        if (!isAuto || isPackShot) {
+          triggerClipDownload(clip);
+          triggerTelemetryDownload(clip);
+          showNotice(
+            isPackShot
+              ? `Saved ${shotTag ?? clip.cameraMode} (.${clip.extension} + JSON)`
+              : `Saved ${clip.durationSec.toFixed(1)}s 60fps .${clip.extension} + JSON`
+          );
+        } else {
+          showNotice(
+            `Auto-captured ${clip.durationSec.toFixed(1)}s ${clip.scenarioName} (.${clip.extension})`
+          );
+        }
+        return clip;
+      } catch {
+        return null;
+      } finally {
+        if (!wasMuted) {
+          sound?.setMuted(false);
+        }
+        isRecordingRef.current = false;
+        activeCancelRef.current = null;
+        setRecordingMode('idle');
+        setRecordProgress(0);
+        setRecordFrame(0);
+        setRecordTotalFrames(300);
+      }
+    },
+    [showNotice]
+  );
+
+  const stopDirectorPack = useCallback(() => {
+    directorStopRef.current = true;
+    activeCancelRef.current?.();
+    setDirectorPackActive(false);
+    setDirectorShotIdx(0);
+    showNotice('Auto-Record Pack stopped');
+  }, [showNotice]);
+
+  const startAutoDirectorPack = useCallback(async () => {
+    const engine = engineRef.current;
+    if (!engine || isRecordingRef.current || directorPackActive) return;
+
+    directorStopRef.current = false;
+    setDirectorPackActive(true);
+    setSandboxOpen(false);
+    setColorPickerOpen(false);
+    const prevAutoCycle = engine.autoCycleEnabled;
+    const prevOpticsMode = engine.opticsMode;
+    engine.autoCycleEnabled = false;
+
+    try {
+      for (let i = 0; i < AUTO_DIRECTOR_CYCLE.length; i++) {
+        if (directorStopRef.current) break;
+        const shot = AUTO_DIRECTOR_CYCLE[i];
+        setDirectorShotIdx(i + 1);
+
+        engine.setCameraMode(shot.mode);
+        engine.setOpticsMode(shot.opticsMode);
+        if (shot.heroCutscene) {
+          if (engine.scenario.id === 'hormuz' || engine.scenario.id === 'taiwan') {
+            engine.triggerShipSinkingCutscene(undefined, true);
+          } else {
+            engine.triggerChopperMaydayCutscene(undefined, true);
+          }
+        }
+        setHud(engine.getHudSnapshot());
+
+        const clip = await startClipCapture(false, false, shot.frames, shot.tag, true);
+        if (!clip || directorStopRef.current) break;
+
+        // 300ms pause between shots for mobile RAM garbage collection
+        await new Promise((resolve) => window.setTimeout(resolve, 300));
+      }
+
+      if (!directorStopRef.current) {
+        showNotice(`Auto-Record Pack complete (${AUTO_DIRECTOR_CYCLE.length}/${AUTO_DIRECTOR_CYCLE.length} 60fps MP4 + JSON)`);
+      }
+    } finally {
+      engine.autoCycleEnabled = prevAutoCycle;
+      engine.setOpticsMode(prevOpticsMode);
+      setHud(engine.getHudSnapshot());
+      setDirectorPackActive(false);
+      setDirectorShotIdx(0);
+      directorStopRef.current = false;
+    }
+  }, [directorPackActive, showNotice, startClipCapture]);
+
+  useEffect(() => {
+    const sound = new SoundEngine();
+    const renderer = new BattleRenderer();
+    const wakeLock = new ScreenWakeLockManager();
+    const engine = new BattleEngine(sound, (nextScenario) => {
+      setHud((prev) => ({
+        ...prev,
+        scenarioId: nextScenario.id,
+        scenarioName: nextScenario.name,
+        scenarioSubtitle: nextScenario.subtitle,
+        scenarioDuration: nextScenario.durationSec,
+        scenarioElapsed: 0,
+      }));
+    });
+
+    soundRef.current = sound;
+    rendererRef.current = renderer;
+    engineRef.current = engine;
+    wakeLockRef.current = wakeLock;
+
+    const initialThemes = loadSavedFactionThemes();
+    engine.setFactionTheme('blue', initialThemes.blue);
+    engine.setFactionTheme('red', initialThemes.red);
+
+    const handleVisibility = () => {
+      void wakeLock.handleVisibilityChange();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let hudSyncAccum = 0;
+
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (!isRecordingRef.current) {
+        if (!pausedRef.current) {
+          engine.update(dt);
+        }
+
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            renderer.render(ctx, engine, glitchEnabledRef.current);
+          }
+        }
+
+        if (
+          autoCaptureRef.current &&
+          !pausedRef.current &&
+          !engine.sequence.active &&
+          !engine.peakRecordedThisScenario &&
+          engine.scenarioElapsed >= 2.6 &&
+          engine.scenarioElapsed <= engine.scenario.durationSec - 4.8 &&
+          (engine.intensityScore >= 16 || engine.scenarioElapsed >= 4.2)
+        ) {
+          engine.peakRecordedThisScenario = true;
+          void startClipCapture(true);
+        }
+
+        hudSyncAccum += dt;
+        if (hudSyncAccum >= 0.12) {
+          hudSyncAccum = 0;
+          setHud(engine.getHudSnapshot());
+        }
+      }
+
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      activeCancelRef.current?.();
+      void wakeLock.disable();
+    };
+  }, [startClipCapture]);
+
+  const togglePause = () => {
+    const next = !paused;
+    pausedRef.current = next;
+    setPaused(next);
+  };
+
+  const handleNextScenario = () => {
+    engineRef.current?.nextScenario();
+    if (engineRef.current) {
+      setHud(engineRef.current.getHudSnapshot());
+    }
+  };
+
+  const handleSelectScenario = (id: ScenarioId) => {
+    engineRef.current?.selectScenario(id);
+    if (engineRef.current) {
+      setHud(engineRef.current.getHudSnapshot());
+    }
+  };
+
+  const handleSelectCameraMode = (mode: CameraMode) => {
+    engineRef.current?.setCameraMode(mode);
+    if (engineRef.current) {
+      setHud(engineRef.current.getHudSnapshot());
+    }
+    showNotice(`Camera: ${mode}`);
+  };
+
+  const handleSelectOpticsMode = (mode: OpticsMode) => {
+    engineRef.current?.setOpticsMode(mode);
+    if (engineRef.current) {
+      setHud(engineRef.current.getHudSnapshot());
+    }
+    showNotice(`Optics: ${mode}`);
+  };
+
+  const handleSelectHeroMode = (mode: HeroCutsceneMode) => {
+    engineRef.current?.setHeroCutsceneMode(mode);
+    if (engineRef.current) {
+      setHud(engineRef.current.getHudSnapshot());
+    }
+    showNotice(`HERO_CUTSCENES: ${mode}`);
+  };
+
+  const handleTriggerMaydayCutscene = () => {
+    soundRef.current?.unlock();
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.triggerChopperMaydayCutscene(undefined, true);
+    setHud(engine.getHudSnapshot());
+    showNotice('CHOPPER_MAYDAY (5.0s)');
+  };
+
+  const handleTriggerShipCutscene = () => {
+    soundRef.current?.unlock();
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.triggerShipSinkingCutscene(undefined, true);
+    setHud(engine.getHudSnapshot());
+    showNotice('SHIP_SINKING (5.0s)');
+  };
+
+  const handleTriggerOrbitCutscene = () => {
+    soundRef.current?.unlock();
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.triggerSatelliteOrbitCutscene();
+    setHud(engine.getHudSnapshot());
+    showNotice('SATELLITE_ORBIT_LOCK (5.0s)');
+  };
+
+  const handleTriggerTankCrewCutscene = () => {
+    soundRef.current?.unlock();
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.triggerTankCrewCutscene();
+    setHud(engine.getHudSnapshot());
+    showNotice('TANK_INTERIOR_CREW (5.0s)');
+  };
+
+  const handleTriggerMedicCutscene = () => {
+    soundRef.current?.unlock();
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.triggerMedicEvacCutscene();
+    setHud(engine.getHudSnapshot());
+    showNotice('MEDIC_CPR_EVAC (5.0s)');
+  };
+
+  const handleTriggerSoldierCutscene = () => {
+    soundRef.current?.unlock();
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.triggerSoldierAdvanceCutscene();
+    setHud(engine.getHudSnapshot());
+    showNotice('SOLDIER_ADVANCE_RELOAD (5.0s)');
+  };
+
+  const handleTriggerWarhead = () => {
+    soundRef.current?.unlock();
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.triggerSustainedSequence();
+    setHud(engine.getHudSnapshot());
+    if (autoCaptureRef.current && !isRecordingRef.current) {
+      showNotice('8.0s Nuke Cutaway + Auto-Capture active');
+      void startClipCapture(true, true);
+    } else {
+      showNotice('8.0s 4-Act Nuke Cutaway initiated');
+    }
+  };
+
+  const toggleGlitch = () => {
+    const next = !glitchEnabled;
+    glitchEnabledRef.current = next;
+    setGlitchEnabled(next);
+  };
+
+  const toggleSound = () => {
+    const sound = soundRef.current;
+    if (!sound) return;
+    const nextMuted = !muted;
+    sound.setMuted(nextMuted);
+    if (!nextMuted) {
+      sound.unlock();
+    }
+    setMuted(nextMuted);
+  };
+
+  const toggleAutoCapture = async () => {
+    const next = !autoCapture;
+    autoCaptureRef.current = next;
+    setAutoCapture(next);
+
+    if (next) {
+      const ok = await wakeLockRef.current?.enable();
+      setWakeLockActive(Boolean(ok));
+      showNotice(ok ? 'Auto-Clip & WakeLock ON' : 'Auto-Clip ON');
+    } else {
+      await wakeLockRef.current?.disable();
+      setWakeLockActive(false);
+    }
+  };
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    soundRef.current?.unlock();
+    const canvas = canvasRef.current;
+    const engine = engineRef.current;
+
+    if (
+      hudVisible &&
+      sandboxOpen &&
+      activeDropTool &&
+      recordingMode === 'idle' &&
+      canvas &&
+      engine
+    ) {
+      const rect = canvas.getBoundingClientRect();
+      // Compute object-contain rendered width inside rect
+      const canvasAspect = CANVAS_W / CANVAS_H;
+      const rectAspect = rect.width / rect.height;
+      let renderW = rect.width;
+      let offsetX = 0;
+      if (rectAspect > canvasAspect) {
+        renderW = rect.height * canvasAspect;
+        offsetX = (rect.width - renderW) * 0.5;
+      }
+      const normX = Math.max(0, Math.min(1, (e.clientX - rect.left - offsetX) / renderW));
+      const screenX = normX * CANVAS_W;
+      const worldX = engine.screenToWorldX(screenX);
+      engine.dropUnitAtWorldX(activeDropTool, worldX, dropFaction);
+      setHud(engine.getHudSnapshot());
+      if (activeDropTool === 'tactical_nuke' && autoCaptureRef.current && !isRecordingRef.current) {
+        void startClipCapture(true, true);
+      }
+      return;
+    }
+
+    setHudVisible((v) => !v);
+  };
+
+  const handleQuickLoadPreset = (preset: { id: TacticalPresetId; label: string }) => {
+    soundRef.current?.unlock();
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.spawnTacticalPreset(preset.id, dropFaction);
+    setHud(engine.getHudSnapshot());
+    showNotice(`Deployed ${preset.label} (${factionThemes[dropFaction].name})`);
+  };
+
+  const handleDeleteClip = (id: string) => {
+    setClips((prev) => {
+      const target = prev.find((c) => c.id === id);
+      if (target) URL.revokeObjectURL(target.url);
+      return prev.filter((c) => c.id !== id);
+    });
+  };
+
+  const handleClearAllClips = () => {
+    setClips((prev) => {
+      prev.forEach((c) => URL.revokeObjectURL(c.url));
+      return [];
+    });
+  };
+
+  const handleChangeFactionTheme = (faction: Faction, theme: FactionTheme) => {
+    setFactionThemes((prev) => {
+      const next = { ...prev, [faction]: theme };
+      try {
+        window.localStorage.setItem(FACTION_THEME_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage failure
+      }
+      return next;
+    });
+    engineRef.current?.setFactionTheme(faction, theme);
+  };
+
+  const handleResetFactionThemes = () => {
+    setFactionThemes(DEFAULT_FACTION_THEMES);
+    try {
+      window.localStorage.removeItem(FACTION_THEME_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    engineRef.current?.setFactionTheme('blue', DEFAULT_FACTION_THEMES.blue);
+    engineRef.current?.setFactionTheme('red', DEFAULT_FACTION_THEMES.red);
+    showNotice('Reset colors to Cyan/Gold & Crimson');
+  };
+
+  const scenarioProgressPct = Math.min(100, (hud.scenarioElapsed / hud.scenarioDuration) * 100);
+  const recordPct = Math.round(recordProgress * 100);
+  const showPalette = hudVisible && sandboxOpen && recordingMode === 'idle';
+  const showColorPicker = hudVisible && colorPickerOpen && recordingMode === 'idle';
+
+  return (
+    <main className="relative w-full h-[100dvh] bg-[#06080e] flex items-center justify-center overflow-hidden">
+      {/* 9:16 1080x1920 Battle Canvas Frame */}
+      <div className="relative h-full max-h-[100dvh] aspect-[9/16] max-w-full flex items-center justify-center bg-black shadow-2xl">
+        <canvas
+          ref={canvasRef}
+          width={CANVAS_W}
+          height={CANVAS_H}
+          onClick={handleCanvasClick}
+          className={`w-full h-full object-contain block ${
+            showPalette && activeDropTool ? 'cursor-crosshair' : 'cursor-pointer'
+          }`}
+        />
+
+        {/* Top Theater Header + 5 Biomes + 4 Camera Rig Modes (hidden in HUD-Free Mode) */}
+        {hudVisible && (
+          <header className="pointer-events-none absolute top-0 inset-x-0 px-3 sm:px-4 pt-3 pb-5 bg-gradient-to-b from-black/80 via-black/45 to-transparent flex flex-col gap-2">
+            <div className="flex items-baseline justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="font-display text-lg sm:text-xl font-bold tracking-wide text-white truncate drop-shadow">
+                  {hud.scenarioName}
+                </h1>
+                <p className="text-[11px] text-slate-300/90 truncate">{hud.scenarioSubtitle}</p>
+              </div>
+
+              <div className="text-right font-mono-tabular text-xs text-slate-200 shrink-0">
+                <span className="font-semibold" style={{ color: factionThemes.blue.highlight }}>
+                  {hud.blueAlive}
+                </span>
+                <span className="text-slate-400 mx-1">vs</span>
+                <span className="font-semibold" style={{ color: factionThemes.red.highlight }}>
+                  {hud.redAlive}
+                </span>
+              </div>
+            </div>
+
+            {/* Scenario Timeline & 5 Swappable Biomes */}
+            <div className="pointer-events-auto flex flex-col gap-1.5">
+              <div className="w-full h-1 bg-white/15 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-amber-400 transition-[width] duration-150 ease-linear"
+                  style={{ width: `${scenarioProgressPct}%` }}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-1 shrink-0">
+                  {SCENARIO_ORDER.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleSelectScenario(id)}
+                      className={`h-7 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        hud.scenarioId === id
+                          ? 'bg-amber-400 text-slate-950 font-semibold'
+                          : 'bg-black/55 text-slate-300 hover:bg-black/80 border border-slate-700/60'
+                      }`}
+                    >
+                      {BIOME_SHORT_LABELS[id]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 4 Dynamic Camera Rig Modes */}
+              <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-1 shrink-0">
+                  <Camera className="w-3.5 h-3.5 text-slate-400 mr-0.5 shrink-0" />
+                  {CAMERA_MODES.map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => handleSelectCameraMode(mode.id)}
+                      className={`h-7 px-2 rounded-md text-[10px] font-mono-tabular font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        hud.cameraMode === mode.id
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'bg-black/55 text-slate-300 hover:bg-black/80 border border-slate-700/60'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* OPTICS_MODE & HERO_CUTSCENES Mode Selectors */}
+              <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-1 shrink-0">
+                  <Eye className="w-3.5 h-3.5 text-emerald-400 mr-0.5 shrink-0" />
+                  <span className="text-[10px] font-mono-tabular text-slate-400 mr-0.5 whitespace-nowrap shrink-0">
+                    OPTICS:
+                  </span>
+                  {OPTICS_MODES.map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => handleSelectOpticsMode(mode.id)}
+                      className={`h-6 px-2 rounded-md text-[10px] font-mono-tabular font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        hud.opticsMode === mode.id
+                          ? mode.id === 'NVG_GREEN'
+                            ? 'bg-[#39ff14] text-slate-950'
+                            : mode.id === 'FLIR_WHOT'
+                              ? 'bg-slate-100 text-slate-950'
+                              : 'bg-emerald-400 text-slate-950'
+                          : 'bg-black/55 text-slate-300 hover:bg-black/80 border border-slate-700/60'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <Clapperboard className="w-3.5 h-3.5 text-amber-400 mr-0.5 shrink-0" />
+                  <span className="text-[10px] font-mono-tabular text-slate-400 mr-0.5 whitespace-nowrap shrink-0">
+                    HERO:
+                  </span>
+                  {HERO_MODES.map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => handleSelectHeroMode(mode.id)}
+                      className={`h-6 px-2 rounded-md text-[10px] font-mono-tabular font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        hud.heroCutsceneMode === mode.id
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-black/55 text-slate-300 hover:bg-black/80 border border-slate-700/60'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                  {hud.heroCutsceneMode === 'COOLDOWN_12S' && hud.heroCutsceneCooldown > 0.1 && (
+                    <span className="text-[10px] font-mono-tabular text-amber-300/90 ml-1 whitespace-nowrap shrink-0">
+                      CD {hud.heroCutsceneCooldown.toFixed(0)}s
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </header>
+        )}
+
+        {/* Toast Notification */}
+        {hudVisible && captureNotice && (
+          <div
+            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-lg bg-[#0d121c]/95 border border-slate-700 text-xs font-medium text-slate-100 shadow-lg whitespace-nowrap ${
+              showPalette || showColorPicker ? 'bottom-56' : 'bottom-36'
+            }`}
+          >
+            {captureNotice}
+          </div>
+        )}
+
+        {/* Bottom Sandbox Drop Palette + Main Floating Control Bar (auto-hidden during recording or HUD-Free Mode) */}
+        {hudVisible && (
+          <div className="absolute bottom-3 inset-x-2 sm:inset-x-3 flex flex-col items-center gap-2 pointer-events-none">
+            {/* Collapsible Faction Color Customization Picker */}
+            {showColorPicker && (
+              <FactionColorPicker
+                themes={factionThemes}
+                onChangeTheme={handleChangeFactionTheme}
+                onReset={handleResetFactionThemes}
+                onClose={() => setColorPickerOpen(false)}
+              />
+            )}
+            {/* Collapsible Tap-to-Drop Sandbox Palette (auto-hidden when RECORDING is active) */}
+            {showPalette && (
+              <section
+                aria-label="Tap-to-Drop Sandbox Palette"
+                className="pointer-events-auto w-full max-w-[98%] p-2 rounded-2xl bg-[#0b1019]/92 backdrop-blur-md border border-slate-700/80 shadow-2xl flex flex-col gap-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-300 whitespace-nowrap">
+                    <Crosshair className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Tap canvas to drop unit</span>
+                  </div>
+
+                  {/* Faction Toggle */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setDropFaction('blue')}
+                      className={`h-6 px-2 rounded text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                        dropFaction === 'blue'
+                          ? 'bg-slate-100 text-slate-950'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      <svg viewBox="0 0 12 12" className="w-2.5 h-2.5 rounded-xs shrink-0">
+                        <rect width="12" height="12" fill={factionThemes.blue.primary} />
+                      </svg>
+                      <span>{factionThemes.blue.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDropFaction('red')}
+                      className={`h-6 px-2 rounded text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                        dropFaction === 'red'
+                          ? 'bg-slate-100 text-slate-950'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      <svg viewBox="0 0 12 12" className="w-2.5 h-2.5 rounded-xs shrink-0">
+                        <rect width="12" height="12" fill={factionThemes.red.primary} />
+                      </svg>
+                      <span>{factionThemes.red.name}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                  {DROP_TOOLS.map((tool) => (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      onClick={() => setActiveDropTool(tool.id)}
+                      className={`h-8 px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        activeDropTool === tool.id
+                          ? 'bg-amber-400 text-slate-950 font-semibold'
+                          : 'bg-slate-800/85 hover:bg-slate-700 text-slate-200'
+                      }`}
+                    >
+                      {tool.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Quick-Load Tactical Presets */}
+                <div className="flex items-center gap-1.5 border-t border-slate-800/90 pt-1.5 overflow-x-auto no-scrollbar">
+                  <div className="flex items-center gap-1 text-[10px] font-mono-tabular font-semibold text-slate-400 uppercase tracking-wider shrink-0 pr-0.5">
+                    <Zap className="w-3 h-3 text-amber-400" />
+                    <span>Quick-Load</span>
+                  </div>
+                  {TACTICAL_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleQuickLoadPreset(preset)}
+                      title={`Instant spawn ${preset.label} for ${factionThemes[dropFaction].name}`}
+                      className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-slate-900/90 hover:bg-slate-800 text-slate-100 border transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      style={{ borderColor: `${factionThemes[dropFaction].highlight}66` }}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 7 Sustained Cutaway Triggers Row */}
+            {recordingMode === 'idle' && (
+              <div
+                aria-label="Sustained cutaways"
+                className="pointer-events-auto flex items-center gap-1 px-2 py-1.5 rounded-xl bg-[#0b1019]/90 backdrop-blur-md border border-slate-700/70 shadow-xl max-w-full overflow-x-auto no-scrollbar"
+              >
+                <button
+                  type="button"
+                  onClick={handleTriggerMaydayCutscene}
+                  disabled={hud.sequenceActive || hud.heroCutsceneActive}
+                  title="Trigger 5.0s Chopper Mayday Cockpit Cutaway"
+                  className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    hud.heroCutsceneActive && hud.heroCutsceneKind === 'CHOPPER_MAYDAY'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-800/85 hover:bg-slate-700 disabled:opacity-50 text-amber-300 border border-amber-500/35'
+                  }`}
+                >
+                  <Plane className="w-3.5 h-3.5" />
+                  <span>Mayday</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleTriggerShipCutscene}
+                  disabled={hud.sequenceActive || hud.heroCutsceneActive}
+                  title="Trigger 5.0s Warship Hull Breach & Sinking Cutaway"
+                  className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    hud.heroCutsceneActive && hud.heroCutsceneKind === 'SHIP_SINKING'
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'bg-slate-800/85 hover:bg-slate-700 disabled:opacity-50 text-sky-300 border border-sky-500/35'
+                  }`}
+                >
+                  <Anchor className="w-3.5 h-3.5" />
+                  <span>Ship Hit</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleTriggerOrbitCutscene}
+                  disabled={hud.sequenceActive || hud.heroCutsceneActive}
+                  title="Trigger 5.0s Orbital Satellite Target Lock Cutaway"
+                  className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    hud.heroCutsceneActive && hud.heroCutsceneKind === 'SATELLITE_ORBIT_LOCK'
+                      ? 'bg-emerald-400 text-slate-950'
+                      : 'bg-slate-800/85 hover:bg-slate-700 disabled:opacity-50 text-emerald-300 border border-emerald-500/35'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Orbit Lock</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleTriggerTankCrewCutscene}
+                  disabled={hud.sequenceActive || hud.heroCutsceneActive}
+                  title="Trigger 5.0s Tank Interior Crew & Breech Loader Cutaway"
+                  className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    hud.heroCutsceneActive && hud.heroCutsceneKind === 'TANK_INTERIOR_CREW'
+                      ? 'bg-orange-400 text-slate-950'
+                      : 'bg-slate-800/85 hover:bg-slate-700 disabled:opacity-50 text-orange-300 border border-orange-500/35'
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>Tank Crew</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleTriggerMedicCutscene}
+                  disabled={hud.sequenceActive || hud.heroCutsceneActive}
+                  title="Trigger 5.0s Flare-Lit Medic CPR & Evac Cutaway"
+                  className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    hud.heroCutsceneActive && hud.heroCutsceneKind === 'MEDIC_CPR_EVAC'
+                      ? 'bg-rose-400 text-slate-950'
+                      : 'bg-slate-800/85 hover:bg-slate-700 disabled:opacity-50 text-rose-300 border border-rose-500/35'
+                  }`}
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  <span>Medic CPR</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleTriggerSoldierCutscene}
+                  disabled={hud.sequenceActive || hud.heroCutsceneActive}
+                  title="Trigger 5.0s Soldier Advance & Tactical Reload Cutaway"
+                  className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    hud.heroCutsceneActive && hud.heroCutsceneKind === 'SOLDIER_ADVANCE_RELOAD'
+                      ? 'bg-cyan-400 text-slate-950'
+                      : 'bg-slate-800/85 hover:bg-slate-700 disabled:opacity-50 text-cyan-300 border border-cyan-500/35'
+                  }`}
+                >
+                  <Target className="w-3.5 h-3.5" />
+                  <span>Reload Solo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleTriggerWarhead}
+                  disabled={hud.sequenceActive}
+                  title="Trigger 8.0s 4-Act Cinematic Nuke Cutaway"
+                  className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    hud.sequenceActive
+                      ? 'bg-rose-700 text-white'
+                      : 'bg-rose-600 hover:bg-rose-500 text-white'
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5" />
+                  <span>
+                    {hud.sequenceActive
+                      ? hud.sequencePhase.replace(/_.*$/, '')
+                      : 'Nuke Seq'}
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {/* Main Control Bar */}
+            <nav
+              aria-label="Simulation controls"
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 p-1.5 rounded-2xl bg-[#0b1019]/92 backdrop-blur-md border border-slate-700/70 shadow-2xl max-w-full"
+            >
+              {recordingMode === 'idle' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSandboxOpen((v) => !v);
+                      setColorPickerOpen(false);
+                    }}
+                    className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      sandboxOpen
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-800/85 hover:bg-slate-700 text-slate-100'
+                    }`}
+                  >
+                    {sandboxOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    )}
+                    <span>Drop Units</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setColorPickerOpen((v) => !v);
+                      setSandboxOpen(false);
+                    }}
+                    title="Customize Faction Highlight Colors"
+                    className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      colorPickerOpen
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-800/85 hover:bg-slate-700 text-slate-100'
+                    }`}
+                  >
+                    <svg viewBox="0 0 20 14" className="w-4 h-3 rounded-xs shrink-0 border border-black/40">
+                      <rect x="0" y="0" width="10" height="14" fill={factionThemes.blue.primary} />
+                      <rect x="10" y="0" width="10" height="14" fill={factionThemes.red.primary} />
+                    </svg>
+                    <span>Colors</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={toggleGlitch}
+                title="Toggle Cracked Glass & Signal Lost Glitch Overlay"
+                className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  glitchEnabled
+                    ? 'bg-slate-800/85 hover:bg-slate-700 text-amber-300 border border-amber-500/40'
+                    : 'bg-slate-800/70 hover:bg-slate-700 text-slate-400'
+                }`}
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                <span>{glitchEnabled ? 'Glitch ON' : 'Glitch OFF'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleNextScenario}
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-100 text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+                <span>Next</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={togglePause}
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-100 text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                <span>{paused ? 'Play' : 'Pause'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setHudVisible(false)}
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-100 text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <EyeOff className="w-3.5 h-3.5" />
+                <span>Hide UI</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void startClipCapture(false, hud.sequenceActive)}
+                disabled={recordingMode !== 'idle' || directorPackActive}
+                title={
+                  recordingMode !== 'idle'
+                    ? `Encoding 60.00fps (${recordPct}%)`
+                    : hud.sequenceActive
+                      ? 'Record remaining 4-Act Nuke Sequence (60.00fps MP4 + JSON)'
+                      : 'Record 5s 60.00fps MP4 + telemetry JSON'
+                }
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  recordingMode !== 'idle'
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                }`}
+              >
+                <Video className="w-3.5 h-3.5" />
+                <span className="font-mono-tabular">
+                  {recordingMode !== 'idle'
+                    ? `60fps ${recordFrame}/${recordTotalFrames}`
+                    : hud.sequenceActive
+                      ? 'Rec Nuke'
+                      : 'Rec 5s'}
+                </span>
+              </button>
+
+              {directorPackActive ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/60 text-sky-300 text-xs font-mono-tabular font-semibold flex items-center whitespace-nowrap shrink-0">
+                    Clip {directorShotIdx} / {AUTO_DIRECTOR_CYCLE.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={stopDirectorPack}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span>STOP</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void startAutoDirectorPack()}
+                  disabled={recordingMode !== 'idle'}
+                  title={`Sequentially record ${AUTO_DIRECTOR_CYCLE.length} Arma 3 camera & cutscene MP4 clips + JSON telemetry`}
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Clapperboard className="w-3.5 h-3.5" />
+                  <span>Auto-Record Pack ({AUTO_DIRECTOR_CYCLE.length} Clips)</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={toggleSound}
+                aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  muted
+                    ? 'bg-slate-800/80 hover:bg-slate-700 text-slate-300'
+                    : 'bg-sky-600 hover:bg-sky-500 text-white'
+                }`}
+              >
+                {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{muted ? 'Muted' : 'Audio'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void toggleAutoCapture()}
+                title={
+                  wakeLockActive
+                    ? 'Auto-Capture 5s Clips ON (WakeLock active)'
+                    : 'Auto-Capture 5s peak firefight clips'
+                }
+                className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  autoCapture
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300'
+                }`}
+              >
+                <Radio className="w-3.5 h-3.5" />
+                <span>{autoCapture ? 'Auto ON' : 'Auto 5s'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setVaultOpen(true)}
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-100 text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Film className="w-3.5 h-3.5" />
+                <span className="font-mono-tabular">Vault ({clips.length})</span>
+              </button>
+            </nav>
+          </div>
+        )}
+      </div>
+
+      {/* Clip Vault Drawer */}
+      <ClipVaultDrawer
+        open={vaultOpen}
+        clips={clips}
+        onClose={() => setVaultOpen(false)}
+        onDeleteClip={handleDeleteClip}
+        onClearAll={handleClearAllClips}
+      />
+    </main>
+  );
+}
