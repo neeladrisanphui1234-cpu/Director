@@ -1,4 +1,9 @@
-import type { Faction, FactionTheme, StylePreset } from './types';
+import type { Faction, FactionTheme, SceneSpec, StylePreset } from './types';
+import {
+  drawCountryRoundel,
+  resolveCountryHardware,
+  type CountryHardwareProfile,
+} from './countryHardware';
 import {
   drawMastFlag,
   drawMountedFlag,
@@ -56,6 +61,8 @@ export interface SceneRenderOptions {
   burnInCaptions?: boolean;
   /** Visual Style Pack applied natively to terrain, units, outlines, and post-FX. */
   stylePreset?: StylePreset;
+  /** Optional dynamic 2.5D composition spec for self-built custom scenes. */
+  sceneSpec?: SceneSpec;
 }
 
 type C = CanvasRenderingContext2D;
@@ -860,8 +867,19 @@ function parallaxMidground25D(
   c.restore();
 }
 
+function isStrayTracerSuppressedVariant(variant: string): boolean {
+  return (
+    variant === 'AWACS_SWEEP' ||
+    variant === 'SAM_DISH_LOCK' ||
+    variant === 'DOGFIGHT_FLARES' ||
+    variant === 'SILO_HATCH_UNSEAL' ||
+    variant.startsWith('LIFE_')
+  );
+}
+
 function chaosTracersAndDebris25D(s: S, groundY: number, intensity = 0.85, seed = 1) {
-  const { c, t, stylePreset } = s;
+  const { c, t, stylePreset, p } = s;
+  if (isStrayTracerSuppressedVariant(p.variant)) return;
   const sb = styleTheme(s, s.b);
   const sr = styleTheme(s, s.r);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
@@ -943,8 +961,8 @@ function foregroundChaos25D(s: S, intensity = 0.72, isNightOptics = false) {
     c.fill();
   }
 
-  // Occasional close-foreground fast tracer streak (1.3x speed)
-  if (intensity >= 0.65) {
+  // Occasional close-foreground fast tracer streak (1.3x speed) — suppressed for radar/silo/dogfight/SAM/life scenes
+  if (intensity >= 0.65 && !isStrayTracerSuppressedVariant(p.variant)) {
     for (let i = 0; i < 2; i++) {
       const f = (t * 1.65 + i * 0.51) % 1;
       if (f < 0.35) {
@@ -996,6 +1014,10 @@ function isQuietOrInteriorVariant(variant: string): boolean {
     variant.startsWith('LNG_VALVE') ||
     variant.startsWith('CYBER_OPS') ||
     variant.startsWith('LIFE_') ||
+    variant === 'AWACS_SWEEP' ||
+    variant === 'SAM_DISH_LOCK' ||
+    variant === 'DOGFIGHT_FLARES' ||
+    variant === 'SILO_HATCH_UNSEAL' ||
     variant === 'CUTSCENE_HOME_FRONT_WAIT' ||
     variant === 'CUTSCENE_LAST_TRANSMISSION' ||
     variant === 'CUTSCENE_WAR_ROOM_SATIRE' ||
@@ -1005,15 +1027,20 @@ function isQuietOrInteriorVariant(variant: string): boolean {
 
 // ───────────────────────── unit silhouettes (faction-skinned) ─────────────────────────
 
-/** Pass 1-grade 5th-gen delta-wing fighter: vapor trails, dual Mach shock diamonds, gold canopy glint, missile hardpoints & flare pod. */
+/** Country-accurate 2.5D fighter silhouette: Tejas/Rafale delta-canard, J-20 canard-stealth, F-35/F-22 stealth-chine, Su-35/Su-30MKI twin-flanker, or JF-17/F-16 multirole. */
 function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false, burn = 1) {
   const { c, t, stylePreset } = s;
   const side = sideOf(s, rawTh);
   const th = styleTheme(s, rawTh);
+  const hw = resolveCountryHardware(rawTh);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
   const flicker = 0.85 + 0.25 * Math.sin(t * 28);
   const tremor = Math.sin(t * 52 + x * 0.05) * 0.7;
+  const isDeltaCanard = hw.fighter === 'delta_canard' || hw.fighter === 'canard_stealth';
+  const isStealthChine = hw.fighter === 'stealth_chine' || hw.fighter === 'canard_stealth';
+  const isTwinFlanker = hw.fighter === 'twin_flanker';
+
   c.save();
   c.translate(x, y + tremor);
   c.scale(flip ? -k : k, k);
@@ -1033,11 +1060,12 @@ function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = 
     c.stroke();
   }
 
-  // 2. Dual afterburner plumes + light spill + Mach shock diamonds
+  // 2. Afterburner plumes + Mach shock diamonds
   if (burn > 0) {
     const burnGlow = isNeon ? th.primary : isFlir ? '#fff3c4' : '#fb923c';
     glowAt(c, -60, 0, (isFlir ? 74 : 56) * burn, burnGlow, isFlir ? 0.62 : 0.36 * Math.min(1.2, burn));
-    for (const nozzleY of [-4.5, 4.5]) {
+    const nozzles = hw.fighter === 'light_multirole' ? [0] : [-4.5, 4.5];
+    for (const nozzleY of nozzles) {
       const plumeLen = 58 * burn * flicker;
       const g = c.createLinearGradient(-46, nozzleY, -46 - plumeLen, nozzleY);
       g.addColorStop(0, isNeon ? '#ffffff' : isFlir ? '#ffffff' : '#fff9d6');
@@ -1075,35 +1103,80 @@ function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = 
     }
   }
 
-  // 3. Far swept delta wing (forward-cranked plasma wing in Blood Dragon Neon)
+  // 3. Far wing (country-accurate planform)
   if (isNeon) {
     poly(c, [[-28, -4], [-54, -34], [-18, -32], [22, -5]], th.armorShadow, 2.5);
+  } else if (isDeltaCanard) {
+    // Broad cropped delta wing + forward canard foreplane
+    poly(c, [[-34, -4], [-40, -34], [-12, -32], [18, -5]], th.armorShadow, 2.5);
+    poly(c, [[20, -6], [10, -19], [24, -18], [34, -6]], th.armorShadow, 2.2);
+  } else if (isStealthChine) {
+    poly(c, [[-26, -4], [-38, -32], [-10, -32], [22, -5]], th.armorShadow, 2.5);
   } else {
     poly(c, [[-22, -4], [-44, -30], [-28, -30], [16, -5]], th.armorShadow, 2.5);
   }
 
-  // 4. Vertical tail fin with faction flag livery
+  // 4. Vertical tail fin(s) with faction flag livery
+  if (isTwinFlanker || isStealthChine) {
+    // Far canted/twin stabilizer
+    poly(c, [[-30, -8], [-48, -38], [-58, -38], [-48, -8]], th.armorShadow, 2.1);
+  }
   const fin = new Path2D();
-  fin.moveTo(-24, -8);
-  fin.lineTo(-48, -44);
-  fin.lineTo(-60, -44);
-  fin.lineTo(-52, -8);
+  if (isStealthChine) {
+    // Outward-canted F-35/F-22/J-20 stealth tail
+    fin.moveTo(-22, -8);
+    fin.lineTo(-42, -36);
+    fin.lineTo(-56, -34);
+    fin.lineTo(-46, -8);
+  } else if (isTwinFlanker) {
+    // Tall swept Flanker fin + rear tailboom sting
+    fin.moveTo(-22, -8);
+    fin.lineTo(-44, -46);
+    fin.lineTo(-56, -46);
+    fin.lineTo(-48, -8);
+  } else {
+    // Single swept fin (Tejas / Rafale / JF-17 / F-16)
+    fin.moveTo(-24, -8);
+    fin.lineTo(-48, -44);
+    fin.lineTo(-60, -44);
+    fin.lineTo(-52, -8);
+  }
   fin.closePath();
-  fillPathWithFlag(c, rawTh, fin, -60, -44, 36, 36, side);
+  fillPathWithFlag(c, rawTh, fin, -60, -46, 38, 38, side);
   c.strokeStyle = isNeon ? th.primary : styleInk();
   c.lineWidth = 2.4 * styleLwScale();
   c.stroke(fin);
 
-  // 5. 5th-gen stealth / plasma interceptor fuselage
+  // 5. Country-accurate fuselage (stealth chine vs Flanker LERX + tail sting vs delta)
   const body = new Path2D();
-  body.moveTo(76, 1.5);
-  body.lineTo(36, -6.5);
-  body.lineTo(14, -9);
-  body.lineTo(-28, -9.5);
-  body.lineTo(-46, -6);
-  body.lineTo(-46, 6);
-  body.lineTo(-26, 8);
-  body.lineTo(28, 7.5);
+  if (isStealthChine) {
+    body.moveTo(78, 1);
+    body.lineTo(42, -6);
+    body.lineTo(14, -9.5);
+    body.lineTo(-30, -10);
+    body.lineTo(-48, -6.5);
+    body.lineTo(-44, 6);
+    body.lineTo(-24, 8);
+    body.lineTo(36, 7);
+  } else if (isTwinFlanker) {
+    body.moveTo(80, 3);
+    body.lineTo(44, -7.5);
+    body.lineTo(12, -10);
+    body.lineTo(-32, -9.5);
+    body.lineTo(-58, -4);
+    body.lineTo(-58, 3);
+    body.lineTo(-34, 8);
+    body.lineTo(32, 7.5);
+  } else {
+    body.moveTo(74, 1.5);
+    body.lineTo(36, -6.5);
+    body.lineTo(14, -9);
+    body.lineTo(-28, -9.5);
+    body.lineTo(-46, -6);
+    body.lineTo(-46, 6);
+    body.lineTo(-26, 8);
+    body.lineTo(28, 7.5);
+  }
   body.closePath();
   c.fillStyle = th.armor;
   c.fill(body);
@@ -1129,7 +1202,7 @@ function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = 
   c.fillStyle = th.primary;
   c.fillRect(-24, 0, 24, 3.8);
 
-  // 6. Near swept delta wing + missiles/plasma emitters
+  // 6. Near wing + canards + country roundel + missiles/plasma emitters
   if (isNeon) {
     poly(c, [[-26, 4], [-52, 34], [-14, 32], [22, 5]], th.armorHighlight, 2.6);
     c.strokeStyle = th.primary;
@@ -1138,9 +1211,16 @@ function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = 
     c.moveTo(-48, 32);
     c.lineTo(16, 6);
     c.stroke();
-    // Plasma wingtip emitter pod
     c.fillStyle = th.visor;
     c.fillRect(-38, 29, 22, 4);
+  } else if (isDeltaCanard) {
+    poly(c, [[-34, 4], [-40, 34], [-8, 32], [18, 5]], th.armorHighlight, 2.8);
+    // Forward delta canard foreplane (Tejas/Rafale/J-20)
+    poly(c, [[20, 4], [10, 18], [24, 17], [34, 5]], th.armorHighlight, 2.4);
+    c.fillStyle = '#f8fafc';
+    c.fillRect(-16, 16, 26, 3.6);
+    c.fillStyle = th.tracer;
+    c.fillRect(5, 16, 5, 3.6);
   } else {
     poly(c, [[-20, 4], [-42, 30], [-26, 30], [16, 5]], th.armorHighlight, 2.8);
     c.strokeStyle = 'rgba(9,13,22,0.45)';
@@ -1153,6 +1233,11 @@ function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = 
     c.fillRect(-16, 13.5, 28, 3.6);
     c.fillStyle = th.tracer;
     c.fillRect(7, 13.5, 5, 3.6);
+  }
+
+  // Country Roundel / National Insignia on fuselage & wing
+  if (!isNeon && !isFlir) {
+    drawCountryRoundel(c, hw, -20, 17, 5.2);
   }
 
   // 7. Canopy
@@ -1186,10 +1271,13 @@ function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = 
 function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false, gun = 0, flag = true) {
   const { c, t, stylePreset } = s;
   const th = styleTheme(s, rawTh);
+  const hw = resolveCountryHardware(rawTh);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
   const vibe = isNeon ? Math.sin(t * 5.2 + x * 0.05) * 2.4 : Math.sin(t * 28 + x * 0.1) * 0.9;
   const wheelAng = t * 8.5;
+  const isAbrams = hw.tank === 'abrams_angular';
+  const isWedge = hw.tank === 'ztz_wedge' || hw.tank === 'alkhalid_wedge';
   c.save();
   c.translate(x, y);
   c.scale(flip ? -k : k, k);
@@ -1200,14 +1288,12 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
     glowAt(c, -48, 32, 42, th.primary, 0.5);
     glowAt(c, 48, 32, 42, th.primary, 0.5);
   } else if (isFlir) {
-    // Thermal rear engine heat bloom
     glowAt(c, -62, 6, 48, '#ffb020', 0.55);
   }
 
   c.translate(0, vibe);
 
   if (isNeon) {
-    // Hover-repulsor cyber-tank pods instead of steel treads
     for (const px of [-54, 48]) {
       rrect(c, px - 34, 8, 68, 22, 10, '#120a2c', 2.8);
       c.fillStyle = th.primary;
@@ -1222,7 +1308,6 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
     c.lineTo(96, 4);
     c.stroke();
 
-    // Twin magnetic plasma railgun barrel
     c.save();
     c.translate(14, -32);
     c.rotate(gun);
@@ -1246,7 +1331,6 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
     c.lineTo(40, -48);
     c.stroke();
   } else {
-    // Armored track housing with animated tread link ticks
     rrect(c, -88, 6, 176, 34, 17, '#1b2028', 3.5);
     const treadShift = (t * 48) % 14;
     c.strokeStyle = '#3a4250';
@@ -1260,7 +1344,6 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
       c.stroke();
     }
 
-    // Spinning spoked roadwheels + drive sprockets
     for (let i = -66; i <= 66; i += 22) {
       c.beginPath();
       c.arc(i, 24, 10, 0, Math.PI * 2);
@@ -1279,7 +1362,6 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
       c.fill();
     }
 
-    // Sloped composite lower/upper glacis hull + reactive side skirts
     poly(c, [[-86, 8], [-74, -18], [76, -18], [92, 6], [82, 12], [-84, 12]], th.armor, 3.5);
     c.fillStyle = shadeHex(th.armor, -0.18);
     c.fillRect(-76, -1, 148, 12);
@@ -1297,7 +1379,6 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
     c.fillStyle = '#fff5cc';
     c.fillRect(80, -8, 8, 5);
 
-    // Main barrel with thermal barrel bloom in FLIR mode
     c.save();
     c.translate(14, -32);
     c.rotate(gun);
@@ -1313,8 +1394,20 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
     c.stroke();
     c.restore();
 
-    poly(c, [[-46, -18], [-34, -46], [36, -46], [52, -26], [46, -18]], th.armorHighlight, 3.5);
-    poly(c, [[24, -44], [36, -46], [52, -26], [46, -18], [26, -18]], shadeHex(th.armor, -0.22), 2);
+    // Country-accurate MBT turret silhouette (Abrams long angular bustle vs Wedge ERA vs T-90M/Arjun dome)
+    if (isAbrams) {
+      poly(c, [[-62, -18], [-58, -46], [34, -46], [58, -24], [46, -18]], th.armorHighlight, 3.5);
+      poly(c, [[24, -44], [34, -46], [58, -24], [46, -18], [26, -18]], shadeHex(th.armor, -0.22), 2);
+    } else if (isWedge) {
+      poly(c, [[-48, -18], [-40, -45], [32, -45], [64, -30], [48, -18]], th.armorHighlight, 3.5);
+      poly(c, [[30, -44], [64, -30], [48, -18], [28, -18]], shadeHex(th.armor, -0.2), 2.2);
+    } else {
+      // Arjun / T-90M: low dome/Relikt ERA cheeks + Shtora/snorkel
+      poly(c, [[-46, -18], [-34, -46], [36, -46], [54, -26], [46, -18]], th.armorHighlight, 3.5);
+      poly(c, [[24, -44], [36, -46], [54, -26], [46, -18], [26, -18]], shadeHex(th.armor, -0.22), 2);
+      // IR dazzler / active protection pods
+      rrect(c, 34, -36, 9, 8, 2, '#ef4444', 1.5);
+    }
     rrect(c, -62, -39, 20, 16, 3, '#252c38', 2.4);
     rrect(c, -18, -54, 24, 9, 3, shadeHex(th.armor, -0.15), 2.4);
     c.fillStyle = th.visor;
@@ -1322,6 +1415,7 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
     c.strokeStyle = styleInk();
     c.lineWidth = 1.6 * styleLwScale();
     c.strokeRect(-10, -40, 22, 6);
+    if (!isFlir) drawCountryRoundel(c, hw, -28, -32, 4.6);
     c.strokeStyle = isFlir ? '#ffb020' : 'rgba(255,255,255,0.68)';
     c.lineWidth = 2.2;
     c.beginPath();
@@ -1333,7 +1427,6 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
   }
 
   c.restore();
-  // Turret flag drawn in upright world/screen coordinates after c.restore() to avoid double-flip distortion
   if (flag) {
     const dir = flip ? -1 : 1;
     drawTurretFlag(c, rawTh, x - dir * 26 * k, y - 46 * k + vibe * k, k, t, flip, sideOf(s, rawTh));
@@ -1343,16 +1436,20 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
 function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false) {
   const { c, t, stylePreset } = s;
   const th = styleTheme(s, rawTh);
+  const hw = resolveCountryHardware(rawTh);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
   const bob = Math.sin(t * 2.4 + x * 0.01) * 3;
   const pitch = Math.cos(t * 2.1 + x * 0.01) * 0.012;
+  const isCarrier = hw.ship === 'vikrant_ski_carrier' || hw.ship === 'ford_flat_carrier';
+  const isSkiCarrier = hw.ship === 'vikrant_ski_carrier';
+  const isStealthDDG = hw.ship === 'type055_stealth_ddg';
+
   c.save();
   c.translate(x, y + bob);
   c.rotate(pitch);
   c.scale(flip ? -k : k, k);
 
-  // Waterline hull shadow & stern wake foam
   contactShadow(c, 10, 26, 178, 12, 0.42);
   for (let w = 0; w < 5; w++) {
     const wf = (t * 0.9 + w * 0.2) % 1;
@@ -1365,48 +1462,75 @@ function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
     c.ellipse(-168 - wf * 115, 19 + (w % 2) * 4, 24 + wf * 26, 5 + wf * 4, 0, 0, Math.PI * 2);
     c.fill();
   }
-  // Bow splash foam spray
   c.fillStyle = isNeon ? withAlpha(th.visor, 0.72) : isFlir ? 'rgba(255,176,32,0.52)' : 'rgba(240,250,255,0.72)';
   c.beginPath();
   c.ellipse(174, 14, 22 + Math.sin(t * 9) * 4, 7, -0.25, 0, Math.PI * 2);
   c.fill();
 
-  // Armored destroyer hull with dark anti-fouling lower boot & hull panels
-  poly(c, [[-174, -22], [156, -22], [202, -52], [182, -6], [130, 22], [-156, 22]], th.armor, 3.8);
-  poly(c, [[-160, 12], [146, 12], [130, 22], [-156, 22]], isNeon ? '#1a0b38' : isFlir ? '#1e293b' : '#4b1f24', 2.4);
-  c.fillStyle = th.primary;
-  c.fillRect(-162, -9, 312, 6);
+  if (isCarrier) {
+    // INS Vikrant (STOBAR ski-jump ramp) OR USS Ford (flush EMALS deck)
+    const bowY = isSkiCarrier ? -46 : -26;
+    poly(c, [[-184, -24], [150, -24], [212, bowY], [186, -4], [140, 22], [-164, 22]], th.armor, 3.8);
+    poly(c, [[-170, 12], [154, 12], [140, 22], [-164, 22]], isNeon ? '#1a0b38' : isFlir ? '#1e293b' : '#4b1f24', 2.4);
+    // Flight deck top line + yellow catapult stripe
+    c.strokeStyle = '#facc15';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(-176, -24);
+    c.lineTo(150, -24);
+    c.lineTo(208, bowY + 2);
+    c.stroke();
+    // Carrier Island (aft-shifted on Ford, mid-aft on Vikrant)
+    const ix = isSkiCarrier ? -36 : -88;
+    poly(c, [[ix - 38, -24], [ix - 28, -86], [ix + 34, -86], [ix + 48, -24]], th.armorHighlight, 3.2);
+    rrect(c, ix - 16, -74, 34, 14, 3, th.visor, 2);
+    c.strokeStyle = styleInk();
+    c.lineWidth = 3.5;
+    c.beginPath();
+    c.moveTo(ix + 6, -86);
+    c.lineTo(ix + 6, -120);
+    c.stroke();
+    if (!isNeon && !isFlir) drawCountryRoundel(c, hw, 84, -10, 6.2);
+  } else {
+    poly(c, [[-174, -22], [156, -22], [202, -52], [182, -6], [130, 22], [-156, 22]], th.armor, 3.8);
+    poly(c, [[-160, 12], [146, 12], [130, 22], [-156, 22]], isNeon ? '#1a0b38' : isFlir ? '#1e293b' : '#4b1f24', 2.4);
+    c.fillStyle = th.primary;
+    c.fillRect(-162, -9, 312, 6);
 
-  // Forward naval deck gun / neon railgun turret
-  rrect(c, 82, -34, 34, 14, 4, th.armorHighlight, 2.5);
-  c.strokeStyle = isNeon ? th.visor : styleInk();
-  c.lineWidth = (isNeon ? 3.5 : 4.5) * styleLwScale();
-  c.beginPath();
-  c.moveTo(114, -28);
-  c.lineTo(isNeon ? 158 : 148, -36);
-  c.stroke();
+    rrect(c, 82, -34, 34, 14, 4, th.armorHighlight, 2.5);
+    c.strokeStyle = isNeon ? th.visor : styleInk();
+    c.lineWidth = (isNeon ? 3.5 : 4.5) * styleLwScale();
+    c.beginPath();
+    c.moveTo(114, -28);
+    c.lineTo(isNeon ? 158 : 148, -36);
+    c.stroke();
 
-  // Multi-tier stealth superstructure with panel seams & phased-array radar panels
-  poly(c, [[-82, -22], [-64, -70], [46, -70], [72, -22]], th.armorHighlight, 3.2);
-  poly(c, [[-34, -70], [-22, -100], [28, -100], [40, -70]], th.armor, 3);
-  rrect(c, -8, -62, 22, 16, 3, isNeon ? th.shadow : isFlir ? '#f59e0b' : '#3c495c', 2);
-  // Smoke funnel + radar mast (hot thermal bloom in FLIR)
-  poly(c, [[-64, -70], [-58, -94], [-38, -94], [-36, -70]], isFlir ? '#fde047' : '#202733', 2.5);
-  if (isFlir) glowAt(c, -48, -90, 46, '#ffb020', 0.65);
-  c.strokeStyle = styleInk();
-  c.lineWidth = 4 * styleLwScale();
-  c.beginPath();
-  c.moveTo(2, -100);
-  c.lineTo(2, -126);
-  c.moveTo(-16, -114);
-  c.lineTo(20, -114);
-  c.stroke();
+    if (isStealthDDG) {
+      // Type 055 Renhai enclosed faceted stealth mast & pyramidal bridge
+      poly(c, [[-94, -22], [-70, -76], [54, -76], [76, -22]], th.armorHighlight, 3.2);
+      poly(c, [[-26, -76], [-8, -118], [16, -118], [32, -76]], th.armor, 3);
+      c.fillStyle = th.visor;
+      for (let i = -46; i < 48; i += 18) c.fillRect(i, -62, 11, 6);
+    } else {
+      poly(c, [[-82, -22], [-64, -70], [46, -70], [72, -22]], th.armorHighlight, 3.2);
+      poly(c, [[-34, -70], [-22, -100], [28, -100], [40, -70]], th.armor, 3);
+      rrect(c, -8, -62, 22, 16, 3, isNeon ? th.shadow : isFlir ? '#f59e0b' : '#3c495c', 2);
+      poly(c, [[-64, -70], [-58, -94], [-38, -94], [-36, -70]], isFlir ? '#fde047' : '#202733', 2.5);
+      if (isFlir) glowAt(c, -48, -90, 46, '#ffb020', 0.65);
+      c.strokeStyle = styleInk();
+      c.lineWidth = 4 * styleLwScale();
+      c.beginPath();
+      c.moveTo(2, -100);
+      c.lineTo(2, -126);
+      c.moveTo(-16, -114);
+      c.lineTo(20, -114);
+      c.stroke();
+      c.fillStyle = th.visor;
+      for (let i = -54; i < 48; i += 17) c.fillRect(i, -58, 10, 6);
+    }
+    if (!isNeon && !isFlir) drawCountryRoundel(c, hw, -115, -6, 5.5);
+  }
 
-  // Illuminated bridge windows
-  c.fillStyle = th.visor;
-  for (let i = -54; i < 48; i += 17) c.fillRect(i, -58, 10, 6);
-
-  // Directional top rim lighting
   c.strokeStyle = isNeon ? th.visor : isFlir ? '#fef08a' : 'rgba(255,255,255,0.62)';
   c.lineWidth = 2.2;
   c.beginPath();
@@ -1417,8 +1541,7 @@ function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
   c.stroke();
 
   c.restore();
-  // mast flag drawn upright in screen space so the cloth never mirrors
-  const mx = x + (flip ? -1 : 1) * 4 * k;
+  const mx = x + (flip ? -1 : 1) * (isCarrier ? -36 : 4) * k;
   drawMastFlag(c, rawTh, mx, y + bob - 102 * k, k, t, flip, sideOf(s, rawTh));
 }
 
@@ -1786,9 +1909,26 @@ function civilian(
   c.restore();
 }
 
-function missile(c: C, x: number, y: number, ang: number, k: number, body: string, t: number, flame = true) {
+function missile(
+  c: C,
+  x: number,
+  y: number,
+  ang: number,
+  k: number,
+  body: string,
+  t: number,
+  flame = true,
+  rawThOrHw?: FactionTheme | CountryHardwareProfile,
+) {
   const isNeon = _activeStyle === 'BLOOD_DRAGON_NEON';
   const isFlir = _activeStyle === 'FLIR_RECON';
+  const hw =
+    rawThOrHw && 'missile' in rawThOrHw
+      ? rawThOrHw
+      : rawThOrHw
+        ? resolveCountryHardware(rawThOrHw)
+        : undefined;
+  const mShape = hw?.missile ?? 'kalibr_slender';
   c.save();
   c.translate(x, y);
   c.rotate(ang);
@@ -1818,10 +1958,35 @@ function missile(c: C, x: number, y: number, ang: number, k: number, body: strin
   }
   poly(c, [[-30, -9], [-16, -9], [-24, -24], [-35, -24]], isNeon ? '#00f5ff' : '#cfd5df', 2.4);
   poly(c, [[-30, 9], [-16, 9], [-24, 24], [-35, 24]], isNeon ? '#00f5ff' : '#cfd5df', 2.4);
-  c.beginPath();
-  c.roundRect(-34, -8.5, 62, 17, 5);
-  fs(c, isNeon ? '#1e0b48' : isFlir ? '#f59e0b' : body, 2.8);
-  poly(c, [[28, -8.5], [54, 0], [28, 8.5]], isNeon ? '#ff2a85' : isFlir ? '#fef08a' : '#e8edf5', 2.6);
+
+  if (mShape === 'brahmos_ramjet') {
+    // BrahMos: annular ramjet nose cowl + protruding shock cone + saffron/emerald stripe
+    c.beginPath();
+    c.roundRect(-34, -9.5, 62, 19, 4);
+    fs(c, isNeon ? '#1e0b48' : isFlir ? '#f59e0b' : body, 2.8);
+    poly(c, [[28, -9.5], [40, -5], [40, 5], [28, 9.5]], '#1e293b', 2.2);
+    poly(c, [[38, -4.5], [58, 0], [38, 4.5]], isNeon ? '#ff2a85' : '#ff9933', 2.2);
+    c.fillStyle = '#138808';
+    c.fillRect(-10, -8, 12, 16);
+  } else if (mShape === 'df21_biconic') {
+    // DF-21/DF-26: elongated biconic MaRV nose + mid-body control fins
+    poly(c, [[-4, -10], [8, -22], [14, -10]], '#cfd5df', 2.1);
+    poly(c, [[-4, 10], [8, 22], [14, 10]], '#cfd5df', 2.1);
+    c.beginPath();
+    c.roundRect(-34, -9, 54, 18, 4);
+    fs(c, isNeon ? '#1e0b48' : isFlir ? '#f59e0b' : body, 2.8);
+    poly(c, [[20, -9], [40, -5], [64, 0], [40, 5], [20, 9]], isNeon ? '#ff2a85' : '#de2910', 2.6);
+  } else if (mShape === 'jassm_stealth') {
+    // Faceted chined stealth JASSM / Storm Shadow
+    poly(c, [[-34, -7], [26, -8], [54, 0], [26, 8], [-34, 7]], isNeon ? '#1e0b48' : isFlir ? '#f59e0b' : '#334155', 2.8);
+    poly(c, [[-8, -7], [-22, -26], [-12, -26], [4, -7]], '#475569', 2);
+  } else {
+    c.beginPath();
+    c.roundRect(-34, -8.5, 62, 17, 5);
+    fs(c, isNeon ? '#1e0b48' : isFlir ? '#f59e0b' : body, 2.8);
+    poly(c, [[28, -8.5], [54, 0], [28, 8.5]], isNeon ? '#ff2a85' : isFlir ? '#fef08a' : '#e8edf5', 2.6);
+  }
+
   c.strokeStyle = isNeon ? '#00f5ff' : 'rgba(255,255,255,0.72)';
   c.lineWidth = 1.8;
   c.beginPath();
@@ -2135,28 +2300,35 @@ function airOrbital(s: S) {
         c.stroke();
       }
 
-      // Faceted B-2 / stealth flying wing silhouette with sawtooth trailing edge
-      const wing = new Path2D();
-      wing.moveTo(0, -340);
-      wing.lineTo(395, 168);
-      wing.lineTo(295, 142);
-      wing.lineTo(215, 198);
-      wing.lineTo(120, 162);
-      wing.lineTo(0, 236);
-      wing.lineTo(-120, 162);
-      wing.lineTo(-215, 198);
-      wing.lineTo(-295, 142);
-      wing.lineTo(-395, 168);
-      wing.closePath();
-      const wingG = c.createLinearGradient(0, -340, 0, 236);
-      wingG.addColorStop(0, shadeHex(b.armor, -0.22));
-      wingG.addColorStop(0.5, shadeHex(b.armor, -0.48));
-      wingG.addColorStop(1, shadeHex(b.armor, -0.68));
-      c.fillStyle = wingG;
-      c.fill(wing);
-      c.strokeStyle = INK;
-      c.lineWidth = 4.5;
-      c.stroke(wing);
+      // Country-accurate bomber airframe (USA B-2 flying wing vs Russia Tu-160 variable-sweep vs stealth delta)
+      const bomberHw = resolveCountryHardware(b);
+      if (bomberHw.bomber === 'tu160_variable') {
+        poly(c, [[0, -350], [26, -150], [34, 150], [0, 250], [-34, 150], [-26, -150]], shadeHex(b.armor, -0.15), 4.2);
+        poly(c, [[-26, -80], [-370, 120], [-345, 165], [-26, 45]], shadeHex(b.armor, -0.35), 3.8);
+        poly(c, [[26, -80], [370, 120], [345, 165], [26, 45]], shadeHex(b.armor, -0.35), 3.8);
+      } else {
+        const wing = new Path2D();
+        wing.moveTo(0, -340);
+        wing.lineTo(395, 168);
+        wing.lineTo(295, 142);
+        wing.lineTo(215, 198);
+        wing.lineTo(120, 162);
+        wing.lineTo(0, 236);
+        wing.lineTo(-120, 162);
+        wing.lineTo(-215, 198);
+        wing.lineTo(-295, 142);
+        wing.lineTo(-395, 168);
+        wing.closePath();
+        const wingG = c.createLinearGradient(0, -340, 0, 236);
+        wingG.addColorStop(0, shadeHex(b.armor, -0.22));
+        wingG.addColorStop(0.5, shadeHex(b.armor, -0.48));
+        wingG.addColorStop(1, shadeHex(b.armor, -0.68));
+        c.fillStyle = wingG;
+        c.fill(wing);
+        c.strokeStyle = INK;
+        c.lineWidth = 4.5;
+        c.stroke(wing);
+      }
 
       // Stealth RAM panel seams & leading-edge rim highlights
       c.strokeStyle = withAlpha(b.highlight, 0.55);
@@ -2181,20 +2353,18 @@ function airOrbital(s: S) {
       if (open > 0.04) {
         glowAt(c, 0, 48, 250 * open + 10, '#ff9c3b', 0.62 * open);
         rrect(c, -bayW + 8, -46, (bayW - 8) * 2, 190, 4, '#2d1a10', 2);
-        // Orange interior bay floodlight ribs
         c.fillStyle = withAlpha('#ffb24a', 0.45 * open);
         for (let ry = -30; ry <= 120; ry += 36) c.fillRect(-bayW + 14, ry, (bayW - 14) * 2, 8);
       }
-      // Swinging left & right bay doors
       const doorW = bayW * (1 - open * 0.78);
       rrect(c, -bayW - open * 28, -54, doorW + 16, 206, 4, shadeHex(b.armor, -0.35), 3);
       rrect(c, bayW + open * 28 - (doorW + 16), -54, doorW + 16, 206, 4, shadeHex(b.armor, -0.35), 3);
 
-      // Released precision cruise missile igniting below bay
+      // Released precision cruise missile igniting below bay (country-accurate missile)
       if (drop > 0.02) {
         const my = 40 + ease(drop) * 430;
         const ignited = drop > 0.35;
-        missile(c, 0, my, Math.PI / 2, 1.15, r.primary, t, ignited);
+        missile(c, 0, my, Math.PI / 2, 1.15, b.primary, t, ignited, b);
         if (ignited) sparks(c, 0, my - 56, t, 8, '#ffd478', 48);
       }
       c.restore();
@@ -2332,7 +2502,7 @@ function airOrbital(s: S) {
         c.fill();
       }
 
-      missile(c, mx, my, -0.66, 0.96, '#e8edf5', t, true);
+      missile(c, mx, my, -0.66, 0.96, '#e8edf5', t, true, b);
       c.restore();
       break;
     }
@@ -2586,7 +2756,7 @@ function airOrbital(s: S) {
         c.moveTo(jx + 82, jy + 26);
         c.lineTo(mx, my);
         c.stroke();
-        missile(c, mx, my, Math.atan2(dy - 64 - jy, dx - jx - 100), 0.96, '#f5c542', t, true);
+        missile(c, mx, my, Math.atan2(dy - 64 - jy, dx - jx - 100), 0.96, '#f5c542', t, true, b);
         if (m < 0.22) muzzleFlash(c, jx + 86, jy + 26, 0.55, 0.95, t, '#ffd066');
       }
       if (impact > 0) {
@@ -3281,15 +3451,16 @@ function naval(s: S) {
 function sub(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip: boolean, alpha = 1) {
   const { c, t, stylePreset } = s;
   const th = styleTheme(s, rawTh);
+  const hw = resolveCountryHardware(rawTh);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
+  const isBorei = hw.sub === 'borei_humpback';
   const bob = Math.sin(t * 1.8 + x * 0.01) * 4;
   c.save();
   c.globalAlpha = alpha;
   c.translate(x, y + bob);
   c.scale(flip ? -k : k, k);
 
-  // Cavitation bubble trail behind stern propeller
   for (let i = 0; i < 7; i++) {
     const bf = (t * 0.8 + i / 7) % 1;
     c.fillStyle = isNeon
@@ -3303,11 +3474,14 @@ function sub(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip: b
   }
   if (isFlir) glowAt(c, -210, 0, 62, '#ffb020', 0.55);
 
-  // Stern hydroplanes & rudder
   poly(c, [[-190, 0], [-234, -36], [-216, -36], [-170, -6]], th.armor, 3.2);
   poly(c, [[-190, 0], [-234, 36], [-216, 36], [-170, 6]], th.armor, 3.2);
 
-  // Teardrop pressure hull with shaded lower belly
+  // Borei-class SSBN raised SLBM missile turtleback deck aft of sail
+  if (isBorei) {
+    poly(c, [[-155, -26], [-125, -48], [-12, -48], [6, -26]], shadeHex(th.armor, -0.14), 3);
+  }
+
   c.beginPath();
   c.ellipse(0, 0, 212, 42, 0, 0, Math.PI * 2);
   fs(c, th.armor, 3.8);
@@ -3315,7 +3489,6 @@ function sub(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip: b
   c.clip();
   c.fillStyle = 'rgba(0,0,0,0.32)';
   c.fillRect(-220, 6, 440, 44);
-  // Ballast panel seam lines
   c.strokeStyle = isNeon ? withAlpha(th.primary, 0.55) : 'rgba(9,13,22,0.45)';
   c.lineWidth = 2;
   for (let px = -120; px <= 120; px += 60) {
@@ -3326,22 +3499,20 @@ function sub(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip: b
   }
   c.restore();
 
-  // Sail / conning tower with dive plane & scope masts
-  rrect(c, -32, -68, 84, 52, 12, th.armorHighlight, 3.5);
-  rrect(c, 8, -48, 36, 8, 3, isNeon ? th.visor : '#1e2736', 2);
+  rrect(c, isBorei ? 14 : -32, -68, 84, 52, 12, th.armorHighlight, 3.5);
+  rrect(c, isBorei ? 54 : 8, -48, 36, 8, 3, isNeon ? th.visor : '#1e2736', 2);
   c.strokeStyle = styleInk();
   c.lineWidth = 4 * styleLwScale();
   c.beginPath();
-  c.moveTo(-4, -68);
-  c.lineTo(-4, -92);
-  c.moveTo(14, -68);
-  c.lineTo(14, -84);
+  c.moveTo(isBorei ? 42 : -4, -68);
+  c.lineTo(isBorei ? 42 : -4, -92);
+  c.moveTo(isBorei ? 60 : 14, -68);
+  c.lineTo(isBorei ? 60 : 14, -84);
   c.stroke();
 
   c.fillStyle = th.primary;
   c.fillRect(-150, -6, 286, 9);
 
-  // Directional top ocean rim highlight
   c.strokeStyle = isNeon ? th.visor : isFlir ? '#fef08a' : 'rgba(140,225,255,0.68)';
   c.lineWidth = 2.6;
   c.beginPath();
@@ -3656,20 +3827,49 @@ function armor(s: S) {
       ground(s, 1205, -0.05);
 
       const elev = ease(clamp01(u * 1.55));
+      const samHw = resolveCountryHardware(r);
       c.save();
       c.translate(CX + 50, 1190 + (fireK > 0 && fireK < 0.25 ? 6 : 0));
       c.scale(1.75, 1.75);
       angledShadow25D(c, 0, 38, 174, 14, 24, 0.52);
-      rrect(c, -150, 0, 300, 30, 12, '#1e232c', 3.4);
-      rrect(c, -132, -34, 264, 36, 8, r.armor, 3.4);
-      c.save();
-      c.translate(-22, -34);
-      c.rotate(-elev * 1.05);
-      for (let i = 0; i < 2; i++) {
-        rrect(c, 0, -24 + i * 26, 174, 20, 6, '#dce2eb', 3);
-        poly(c, [[174, -24 + i * 26], [200, -14 + i * 26], [174, -4 + i * 26]], r.primary, 2.6);
+      if (samHw.sam === 'akash_tri_rail') {
+        // Tracked Akash SAM triple-rail launcher
+        rrect(c, -142, 0, 284, 32, 14, '#1e232c', 3.4);
+        rrect(c, -124, -30, 248, 32, 8, r.armor, 3.4);
+        c.save();
+        c.translate(-12, -32);
+        c.rotate(-elev * 0.92);
+        for (let i = 0; i < 3; i++) {
+          rrect(c, -10, -34 + i * 18, 168, 12, 4, '#f1f5f9', 2.4);
+          poly(c, [[158, -34 + i * 18], [182, -28 + i * 18], [158, -22 + i * 18]], '#ff9933', 2.2);
+        }
+        c.restore();
+      } else if (samHw.sam === 'patriot_box_array') {
+        // Patriot PAC-3 angled rectangular 4-cell box canisters
+        rrect(c, -150, 0, 300, 28, 10, '#1e232c', 3.4);
+        rrect(c, -132, -32, 264, 34, 8, r.armor, 3.4);
+        c.save();
+        c.translate(-22, -34);
+        c.rotate(-elev * 0.85);
+        rrect(c, -8, -42, 182, 54, 4, r.armorHighlight, 3.2);
+        for (let j = 0; j < 2; j++) {
+          c.fillStyle = '#0f172a';
+          c.fillRect(160, -34 + j * 24, 14, 18);
+        }
+        c.restore();
+      } else {
+        // S-400 / HQ-9 cold-launch cylindrical quad canisters
+        rrect(c, -150, 0, 300, 30, 12, '#1e232c', 3.4);
+        rrect(c, -132, -34, 264, 36, 8, r.armor, 3.4);
+        c.save();
+        c.translate(-22, -34);
+        c.rotate(-elev * 1.18);
+        for (let i = 0; i < 2; i++) {
+          rrect(c, 0, -24 + i * 26, 174, 20, 6, '#dce2eb', 3);
+          poly(c, [[174, -24 + i * 26], [200, -14 + i * 26], [174, -4 + i * 26]], r.primary, 2.6);
+        }
+        c.restore();
       }
-      c.restore();
       rrect(c, 72, -76, 62, 42, 8, r.armorHighlight, 3.4);
       c.fillStyle = r.visor;
       c.fillRect(102, -68, 24, 12);
@@ -3688,7 +3888,7 @@ function armor(s: S) {
         c.moveTo(CX + 65, 1065);
         c.lineTo(mx, my);
         c.stroke();
-        missile(c, mx, my, Math.atan2(my - 1065, mx - (CX + 65)), 0.98, r.primary, t, true);
+        missile(c, mx, my, Math.atan2(my - 1065, mx - (CX + 65)), 0.98, r.primary, t, true, r);
       }
 
       const rx = 250;
@@ -5845,6 +6045,245 @@ export const ARCHETYPE_DRAWERS: Record<ArchetypeKind, (s: S) => void> = {
  * Draw one archetype frame. `t` = seconds since scene start, `duration` = scene
  * length (used to derive normalized progress `u`).
  */
+function easeOutBack(v: number): number {
+  const x = clamp01(v);
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+function samLauncher25D(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false) {
+  const { c, t, u } = s;
+  const th = styleTheme(s, rawTh);
+  const hw = resolveCountryHardware(rawTh);
+  const elev = ease(clamp01(u * 1.4));
+  c.save();
+  c.translate(x, y);
+  c.scale(flip ? -k : k, k);
+  angledShadow25D(c, 0, 34, 120, 11, 20, 0.48);
+  rrect(c, -110, 0, 220, 24, 10, '#1e232c', 3);
+  rrect(c, -96, -26, 192, 28, 7, th.armor, 3);
+  c.save();
+  c.translate(-12, -26);
+  c.rotate(-elev * (hw.sam === 's400_quad_tel' || hw.sam === 'hq9_quad_canister' ? 1.15 : 0.88));
+  if (hw.sam === 'akash_tri_rail') {
+    for (let i = 0; i < 3; i++) {
+      rrect(c, 0, -26 + i * 14, 132, 10, 3, '#f1f5f9', 2.2);
+      poly(c, [[132, -26 + i * 14], [150, -21 + i * 14], [132, -16 + i * 14]], '#ff9933', 2);
+    }
+  } else if (hw.sam === 'patriot_box_array') {
+    rrect(c, 0, -34, 138, 42, 4, th.armorHighlight, 2.8);
+    c.fillStyle = '#0f172a';
+    c.fillRect(122, -28, 12, 12);
+    c.fillRect(122, -10, 12, 12);
+  } else {
+    for (let i = 0; i < 2; i++) {
+      rrect(c, 0, -20 + i * 22, 140, 16, 5, '#dce2eb', 2.6);
+      poly(c, [[140, -20 + i * 22], [160, -12 + i * 22], [140, -4 + i * 22]], th.primary, 2.2);
+    }
+  }
+  c.restore();
+  rrect(c, 52, -58, 48, 34, 6, th.armorHighlight, 3);
+  c.fillStyle = th.visor;
+  c.fillRect(74, -52, 18, 10);
+  c.restore();
+  drawMountedFlag(c, rawTh, x - (flip ? -1 : 1) * 70 * k, y, 36 * k, t, {
+    mount: 'pole',
+    staffHeight: 120 * k,
+    flip,
+    side: sideOf(s, rawTh),
+  });
+}
+
+/**
+ * Dynamic 2.5D scene composer for self-built custom scenes (`sceneSpec` / keyword synthesis).
+ * Renders 3-plane parallax (far 0.35x, mid 1.0x with countryHardware + 3-joint articulated rigs,
+ * fore 1.28x FX) with easeOutBack pop-in easing.
+ */
+function drawCustomSceneSpec25D(s: S, spec: SceneSpec): void {
+  const { c, t, u, b, r } = s;
+  const env = spec.environment ?? 'mountain';
+  const parShift = Math.sin(u * Math.PI) * 28;
+
+  // Plane 1 (Far, 0.35x parallax)
+  if (env === 'war_room' || env === 'bunker') {
+    warBase(s);
+  } else if (env === 'domestic') {
+    backdrop(s, 0.56);
+    rrect(c, 80, 310, SCENE_W - 160, 1020, 18, '#231d19', 4);
+    rrect(c, 180, 390, 320, 290, 8, '#fde68a', 3.5);
+    c.fillStyle = 'rgba(253, 224, 71, 0.14)';
+    poly(c, [[180, 680], [500, 680], [640, 1260], [110, 1260]], 'rgba(253,224,71,0.12)', 0);
+  } else if (env === 'space') {
+    backdrop(s, 0.65);
+    glowAt(c, CX, 1580, 920, '#38bdf8', 0.38);
+    c.beginPath();
+    c.arc(CX, 2140, 1020, 0, Math.PI * 2);
+    fs(c, '#0f294a', 6);
+  } else if (env === 'ocean') {
+    backdrop(s, 0.56);
+    clouds(s, 360, 4, 0.18);
+    c.save();
+    c.translate(-parShift * 0.35, 0);
+    mountains(s, 1040, shadeHex(b.shadow, -0.3), 180, 2.2);
+    c.restore();
+    sea(s, 1040, shadeHex(b.shadow, -0.2), '#041222', 8);
+  } else if (env === 'air') {
+    backdrop(s, 0.68);
+    c.save();
+    c.translate(-parShift * 0.35, 0);
+    clouds(s, 420, 5, 0.16);
+    clouds(s, 1060, 5, 0.22);
+    mountains(s, 1340, '#2a3444', 180, 1.9);
+    c.restore();
+  } else if (env === 'urban') {
+    backdrop(s, 0.58);
+    c.save();
+    c.translate(-parShift * 0.35, 0);
+    clouds(s, 380, 4, 0.14);
+    skyline(s, 1220, 0.48, b.primary);
+    c.restore();
+    ground(s, 1210, -0.05);
+  } else {
+    backdrop(s, 0.56);
+    c.save();
+    c.translate(-parShift * 0.35, 0);
+    clouds(s, 360, 4, 0.16);
+    mountains(s, 1185, env === 'desert' ? '#6e523a' : '#3a4654', 280, 2.4, env === 'mountain');
+    c.restore();
+    ground(s, 1200, 0.04);
+  }
+
+  // Plane 2 (Mid, 1.0x actors with easeOutBack pop-in)
+  const actors = spec.actors?.length ? spec.actors : [{ kind: 'tank' as const, faction: 'blue', xNorm: 0.36, yNorm: 0.63 }];
+  const popK = Math.max(0.15, easeOutBack(Math.min(1, u * 3.8)));
+
+  for (let i = 0; i < actors.length; i++) {
+    const a = actors[i];
+    const sideStr = String(a.faction ?? (i % 2 === 0 ? 'blue' : 'red')).toLowerCase();
+    const th = sideStr === 'red' || sideStr === 'b' || sideStr === '2' ? r : b;
+    const ax = (a.xNorm ?? 0.32 + i * 0.28) * SCENE_W;
+    const ay = (a.yNorm ?? (a.kind === 'jet' || a.kind === 'missile' || a.kind === 'chopper' ? 0.42 : 0.63)) * SCENE_H;
+    const sc = (a.scale ?? 1.0) * (0.85 + 0.15 * popK);
+    const flip = Boolean(a.flip);
+
+    if (a.kind === 'jet') {
+      const flyX = ax + Math.sin(t * 1.3 + i) * 28;
+      const flyY = ay + Math.cos(t * 1.6 + i) * 14;
+      jet(s, th, flyX, flyY, sc * 1.28, flip, 1.25);
+    } else if (a.kind === 'tank') {
+      const rec = a.action === 'fire' ? recoilOffset(t + i * 0.5, 1.3, 10) : 0;
+      tank(s, th, ax + (flip ? -rec : rec) * 0.35, ay, sc * 1.15, flip, -0.06, true);
+      if (rec < -3.5) {
+        muzzleFlash(c, ax + (flip ? -125 : 125) * sc, ay - 36 * sc, flip ? Math.PI : 0, 0.85 * sc, t, '#ffad42');
+      }
+    } else if (a.kind === 'sam') {
+      samLauncher25D(s, th, ax, ay, sc * 1.15, flip);
+    } else if (a.kind === 'missile') {
+      const launchProg = ease(clamp01(u * 1.25));
+      const mx = ax + (flip ? -1 : 1) * launchProg * 360;
+      const my = ay + 140 - launchProg * 380;
+      c.strokeStyle = 'rgba(240,245,255,0.52)';
+      c.lineWidth = 6;
+      c.beginPath();
+      c.moveTo(ax, ay + 140);
+      c.lineTo(mx, my);
+      c.stroke();
+      missile(c, mx, my, flip ? -2.45 : -0.7, sc * 1.05, th.primary, t, true, th);
+    } else if (a.kind === 'ship') {
+      ship(s, th, ax, ay, sc * 1.1, flip);
+    } else if (a.kind === 'sub') {
+      sub(s, th, ax, ay, sc * 1.05, flip, 0.96);
+    } else if (a.kind === 'chopper') {
+      heli(s, th, ax + Math.sin(t * 1.4) * 22, ay + Math.cos(t * 2) * 10, sc * 1.15, flip);
+    } else if (a.kind === 'radar') {
+      angledShadow25D(c, ax, ay + 64, 54, 11, 16, 0.46);
+      rrect(c, ax - 12, ay - 6, 24, 72, 4, '#363f4e', 3);
+      c.save();
+      c.translate(ax, ay - 8);
+      c.rotate(-0.35 + Math.sin(t * 2.5) * 0.4);
+      c.beginPath();
+      c.ellipse(0, -48, 20, 70, 0, 0, Math.PI * 2);
+      fs(c, th.armorHighlight, 3.2);
+      c.restore();
+    } else if (a.kind === 'soldier') {
+      const walkX = a.action === 'march' || a.action === 'walk' ? Math.sin(t * 0.8 + i) * 26 : 0;
+      soldier(s, th, ax + walkX, ay, sc * 1.35, i * 1.2, a.carry ?? (i === 0 ? 'flag' : 'rifle'), flip);
+    } else {
+      const stirOffset = a.action === 'stir' ? Math.sin(t * 4.5 + i) * 12 : 0;
+      articulatedPerson25D(s, {
+        x: ax,
+        y: ay,
+        scale: sc * 1.42,
+        phase: i * 1.3,
+        flip,
+        walkSpeed: a.action === 'walk' || a.action === 'march' ? 5.2 : 0,
+        torsoColor: th.primary,
+        pantsColor: '#1e293b',
+        frontArmTarget: a.action === 'stir' ? [22 + stirOffset, -16] : undefined,
+      });
+    }
+  }
+
+  // Plane 3 (Fore, 1.28x parallax FX)
+  const fxList = spec.fx ?? [];
+  c.save();
+  c.translate(parShift * 0.35, 0);
+  if (fxList.includes('explosion') || fxList.includes('shockwave')) {
+    const expK = clamp01((u - 0.3) * 2.4);
+    if (expK > 0) {
+      explosionLightSpill25D(c, CX + 90, 1140, 220, 1220, '#ff862c', 0.88 * (1 - expK * 0.4));
+      ring(c, CX + 90, 1140, 32 + expK * 210, '#fde047', 0.85 * (1 - expK), 4.5);
+      sparks(c, CX + 90, 1140, t, 18, '#ffd066', 150);
+    }
+  }
+  if (fxList.includes('smoke')) {
+    for (let sm = 0; sm < 5; sm++) {
+      const rise = (t * 45 + sm * 80) % 320;
+      c.fillStyle = `rgba(148,163,184,${0.26 * (1 - rise / 320)})`;
+      c.beginPath();
+      c.arc(240 + sm * 150 + Math.sin(t + sm) * 18, 1180 - rise, 26 + (rise / 320) * 44, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+  if (fxList.includes('steam')) {
+    for (let st = 0; st < 8; st++) {
+      const rise = (t * 55 + st * 45) % 240;
+      c.fillStyle = `rgba(241,245,249,${0.32 * (1 - rise / 240)})`;
+      c.beginPath();
+      c.arc(460 + Math.sin(t * 2 + st) * 22, 1140 - rise, 14 + (rise / 240) * 28, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+  if (fxList.includes('flares')) {
+    for (let fl = 0; fl < 6; fl++) {
+      const k = (t * 0.9 + fl * 0.15) % 1;
+      const fx = 620 + k * 140;
+      const fy = 780 + k * 240;
+      glowAt(c, fx, fy, 36 * (1 - k) + 8, '#ffb838', 0.85 * (1 - k));
+    }
+  }
+  if (fxList.includes('radar_sweep')) {
+    for (let rk = 0; rk < 3; rk++) {
+      const pulse = (t * 0.8 + rk / 3) % 1;
+      ring(c, CX, 1060, 48 + pulse * 360, b.tracer, 0.55 * (1 - pulse), 3);
+    }
+  }
+  if (fxList.includes('tracers')) {
+    chaosTracersAndDebris25D(s, 1200, 0.72, 9);
+  }
+  if (fxList.includes('searchlight')) {
+    const beamX = CX + Math.sin(t * 1.2) * 240;
+    const beamG = c.createLinearGradient(beamX, 1280, beamX + 120, 440);
+    beamG.addColorStop(0, 'rgba(255,250,210,0.28)');
+    beamG.addColorStop(1, 'rgba(255,250,210,0)');
+    c.fillStyle = beamG;
+    poly(c, [[beamX - 24, 1280], [beamX + 24, 1280], [beamX + 160, 440], [beamX - 80, 440]], 'rgba(0,0,0,0)', 0);
+    c.fill();
+  }
+  c.restore();
+}
+
 export function drawArchetype(
   kind: ArchetypeKind,
   c: CanvasRenderingContext2D,
@@ -5876,6 +6315,15 @@ export function drawArchetype(
     const hhFloatY = Math.cos(effT * 1.15) * 3.5 + Math.sin(effT * 2.3) * 1.4;
     const hhFloatRot = Math.sin(effT * 0.9) * 0.0038;
 
+    const renderSceneBody = () => {
+      if (opts.sceneSpec) {
+        drawCustomSceneSpec25D(s, opts.sceneSpec);
+        return;
+      }
+      const drawer = PASS3[p.variant] ?? ARCHETYPE_DRAWERS[kind];
+      drawer(s);
+    };
+
     if (isBeatOne) {
       const pushK = clamp01(t / 1.8);
       const zoom = 1.015 + springEase(pushK) * 0.065;
@@ -5884,8 +6332,7 @@ export function drawArchetype(
       c.rotate(hhFloatRot);
       c.scale(zoom, zoom);
       c.translate(-CX, -CY);
-      const drawer = PASS3[p.variant] ?? ARCHETYPE_DRAWERS[kind];
-      drawer(s);
+      renderSceneBody();
       c.restore();
     } else {
       c.save();
@@ -5893,8 +6340,7 @@ export function drawArchetype(
       c.rotate(hhFloatRot);
       c.scale(1.015, 1.015);
       c.translate(-CX, -CY);
-      const drawer = PASS3[p.variant] ?? ARCHETYPE_DRAWERS[kind];
-      drawer(s);
+      renderSceneBody();
       c.restore();
     }
 

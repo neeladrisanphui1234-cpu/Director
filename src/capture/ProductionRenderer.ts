@@ -1,10 +1,20 @@
 import { ArrayBufferTarget as Mp4ArrayBufferTarget, Muxer as Mp4Muxer } from 'mp4-muxer';
 import { SoundEngine, type AudioPresetId } from '../audio/SoundEngine';
-import type { BeatGrade, CameraMode, Faction, FactionTheme, ScenarioId, StylePreset } from '../sim/types';
+import type {
+  BeatGrade,
+  CameraMode,
+  Faction,
+  FactionTheme,
+  MapSpec,
+  ScenarioId,
+  SceneSpec,
+  StylePreset,
+} from '../sim/types';
 import { drawStaticFlagRect, withAlpha } from '../sim/factionFlags';
-import { getCountryByThemeId } from '../sim/factionThemes';
+import { getCountryByThemeId, resolveFactionTheme } from '../sim/factionThemes';
 import { SCENE_H, SCENE_W, drawArchetype, type SceneRenderOptions } from '../sim/sceneArchetypes';
 import { SCENE_CATALOG, getSceneById, type SceneId } from '../sim/sceneCatalog';
+import { computeVoxGlobeCamera, renderVoxGlobeMapBeat } from '../sim/worldMapData';
 import { disposeLiveSimCache, isLiveSimScene, renderLiveSimScene } from './LiveSimBridge';
 
 export type ProductionThemes = Record<Faction, FactionTheme>;
@@ -107,6 +117,7 @@ export type SceneTransitionStyle =
   | 'ink_bleed'
   | 'diagonal_wipe'
   | 'zoom_punch'
+  | 'match_cut_zoom'
   | 'glitch_cut'
   | 'crossfade';
 
@@ -138,6 +149,8 @@ export interface ProductionRenderOptions extends SceneRenderOptions {
   cameraMode?: CameraMode | string;
   grade?: BeatGrade;
   stylePreset?: StylePreset;
+  sceneSpec?: SceneSpec;
+  mapSpec?: MapSpec;
 }
 
 export interface ShotCue {
@@ -152,12 +165,34 @@ export interface ShotCue {
   cameraMode?: CameraMode | string;
   /** Optional per-beat color/optics grade. */
   grade?: BeatGrade;
+  /** Optional per-beat country/faction override pair (e.g. ["INDIA", "PAKISTAN"]). */
+  flags?: string[];
+  /** Optional explicit SFX hint from JSON manifest (e.g. "tank_cannon", "jet_flyby", "radar_ping"). */
+  sfx?: string;
+  /** Optional structured 2.5D self-built scene specification. */
+  sceneSpec?: SceneSpec;
+  /** Optional Vox-style animated globe map beat specification. */
+  mapSpec?: MapSpec;
   /** Optional custom hook label shown during Beat 1. */
   hookLabel?: string;
   /** Documentary voiceover line synchronized with this beat. */
   voText?: string;
   /** Decoded Orus TTS AudioBuffer backing this beat's VO. */
   voBuffer?: AudioBuffer;
+}
+
+export function resolveShotThemes(
+  shot: ShotCue | undefined,
+  fallback: ProductionThemes,
+): ProductionThemes {
+  if (!shot?.flags?.length) return fallback;
+  const blue = shot.flags[0] ? resolveFactionTheme(String(shot.flags[0])) : undefined;
+  const red = shot.flags[1] ? resolveFactionTheme(String(shot.flags[1])) : undefined;
+  if (!blue && !red) return fallback;
+  return {
+    blue: blue ?? fallback.blue,
+    red: red ?? fallback.red,
+  };
 }
 
 export interface Mp4ExportProgress {
@@ -197,6 +232,7 @@ export interface Mp4ExportResult {
 export const PRODUCTION_W = SCENE_W;
 export const PRODUCTION_H = SCENE_H;
 const TRANSITION_SEC = 0.42;
+const MATCH_CUT_SEC = 0.30;
 const INK = '#090d16';
 
 let pooledTransitionCanvas: HTMLCanvasElement | null = null;
@@ -213,6 +249,22 @@ function getPooledCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingCon
   if (!pooledTransitionCtx) return null;
   pooledTransitionCtx.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
   return { canvas: pooledTransitionCanvas, ctx: pooledTransitionCtx };
+}
+
+let pooledOutgoingCanvas: HTMLCanvasElement | null = null;
+let pooledOutgoingCtx: CanvasRenderingContext2D | null = null;
+
+function getOutgoingCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (typeof document === 'undefined') return null;
+  if (!pooledOutgoingCanvas) {
+    pooledOutgoingCanvas = document.createElement('canvas');
+    pooledOutgoingCanvas.width = PRODUCTION_W;
+    pooledOutgoingCanvas.height = PRODUCTION_H;
+    pooledOutgoingCtx = pooledOutgoingCanvas.getContext('2d');
+  }
+  if (!pooledOutgoingCtx) return null;
+  pooledOutgoingCtx.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+  return { canvas: pooledOutgoingCanvas, ctx: pooledOutgoingCtx };
 }
 
 let pooledExportCanvas: HTMLCanvasElement | null = null;
@@ -235,6 +287,7 @@ function getExportCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingCon
 export function clearPooledExportCanvases(): void {
   pooledExportCtx?.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
   pooledTransitionCtx?.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+  pooledOutgoingCtx?.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
   disposeLiveSimCache();
 }
 
@@ -273,6 +326,11 @@ function clamp01(v: number): number {
 function easeOutCubic(v: number): number {
   const x = clamp01(v);
   return 1 - (1 - x) * (1 - x) * (1 - x);
+}
+
+function easeInOutCubic(v: number): number {
+  const x = clamp01(v);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
 function drawRoundedRect(
@@ -457,12 +515,40 @@ function compositeSceneTransition(
   p: number,
   style: SceneTransitionStyle,
   themes: ProductionThemes,
+  matchCutAnchor?: { x: number; y: number },
+  outgoingCanvas?: HTMLCanvasElement,
 ): void {
   const u = clamp01(p);
   const ease = easeOutCubic(u);
 
   ctx.save();
   switch (style) {
+    case 'match_cut_zoom': {
+      // 0.30s Ease-in-out match-cut zoom anchored at target map pin -> 2.5D scene settle
+      const io = easeInOutCubic(u);
+      const ax = matchCutAnchor?.x ?? PRODUCTION_W * 0.5;
+      const ay = matchCutAnchor?.y ?? PRODUCTION_H * 0.46;
+
+      if (outgoingCanvas) {
+        const outScale = 1 + io * 2.4;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - io * 1.15);
+        ctx.translate(ax, ay);
+        ctx.scale(outScale, outScale);
+        ctx.drawImage(outgoingCanvas, -ax, -ay);
+        ctx.restore();
+      }
+
+      const inScale = 0.72 + io * 0.28;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, io * 1.25);
+      ctx.translate(PRODUCTION_W * 0.5, PRODUCTION_H * 0.5);
+      ctx.scale(inScale, inScale);
+      ctx.drawImage(incomingCanvas, -PRODUCTION_W * 0.5, -PRODUCTION_H * 0.5);
+      ctx.restore();
+      break;
+    }
+
     case 'ink_bleed': {
       // Multi-lobe organic black ink blotch bleed expanding from center + corners to reveal incoming frame
       const lobes: Array<[number, number, number]> = [
@@ -844,7 +930,7 @@ function drawBaseSceneWithOverlays(
   themes: ProductionThemes,
   opts: ProductionRenderOptions,
 ): void {
-  const def = getSceneById(sceneId);
+  const def = getSceneById(sceneId, opts.sceneSpec);
   const pacing = opts.pacing ?? 'standard';
   const preset = PACING_PRESETS[pacing] ?? PACING_PRESETS.standard;
   const effectiveDuration = Math.max(
@@ -858,13 +944,29 @@ function drawBaseSceneWithOverlays(
   const activeStyle = opts.stylePreset ?? vox.stylePreset ?? 'BORDERLANDS_INK';
   const title = opts.titleOverride ?? def.label.toUpperCase();
   const subtitle = opts.subtitleOverride ?? def.subtitle;
-  const isSim = isLiveSimScene(sceneId);
+  const isSim = !opts.mapSpec && isLiveSimScene(sceneId);
   const resolvedCam = resolveCameraMode(opts.cameraMode);
 
   ctx.save();
   ctx.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
   const burnInCaptions = opts.burnInCaptions ?? false;
-  if (isSim) {
+  if (opts.mapSpec) {
+    renderVoxGlobeMapBeat(
+      ctx,
+      PRODUCTION_W,
+      PRODUCTION_H,
+      opts.mapSpec,
+      animT,
+      animDur,
+      themes,
+      activeStyle,
+    );
+    applyStylePresetArchetypePostPass(ctx, activeStyle);
+    applyBeatGradePostPass(ctx, opts.grade, animT, false);
+    if (burnInCaptions && (title || subtitle)) {
+      drawShortsVoCaption(ctx, title, subtitle, themes);
+    }
+  } else if (isSim) {
     renderLiveSimScene(ctx, sceneId, animT, animDur, themes, {
       scenarioId: opts.scenarioId,
       theaterLabel: vox.theaterLabel,
@@ -892,7 +994,7 @@ function drawBaseSceneWithOverlays(
         title,
         subtitle,
       },
-      { ...opts, stylePreset: activeStyle },
+      { ...opts, stylePreset: activeStyle, sceneSpec: opts.sceneSpec ?? def.sceneSpec },
     );
     ctx.restore();
     applyStylePresetArchetypePostPass(ctx, activeStyle);
@@ -953,6 +1055,8 @@ function buildShotRenderOpts(
     burnInCaptions,
     cameraMode: shot.cameraMode,
     grade: shot.grade,
+    sceneSpec: shot.sceneSpec,
+    mapSpec: shot.mapSpec,
     titleOverride: shot.voText
       ? activeVoCaptionChunk(shot.voText, localT, shot.voBuffer?.duration ?? dur)
       : '',
@@ -962,7 +1066,7 @@ function buildShotRenderOpts(
 
 /**
  * Render a sequenced shot list at global time `t`, applying the selected Vox
- * bleed-in transition between shots using a pooled offscreen canvas (zero per-frame allocations).
+ * bleed-in or 0.30s ease-in-out match-cut zoom transition between shots using pooled offscreen canvases.
  * Returns the active shot index (or -1 when past the end).
  */
 export function renderShotList(
@@ -983,19 +1087,24 @@ export function renderShotList(
     if (t < start + dur) {
       const local = Math.max(0, t - start);
       const isBeatOne = i === 0;
+      const shotThemes = resolveShotThemes(shots[i], themes);
       const baseOpts = buildShotRenderOpts(shots[i], local, dur, isBeatOne, pacing, voxStyle, scenarioId, burnInCaptions);
 
       // Opening entry bleed-in on Beat 1
-      renderProductionScene(ctx, shots[i].sceneId, local, themes, {
+      renderProductionScene(ctx, shots[i].sceneId, local, shotThemes, {
         ...baseOpts,
         showEntryTransition: isBeatOne,
       });
 
+      const useMatchCut =
+        voxStyle.transitionStyle === 'match_cut_zoom' || Boolean(shots[i].mapSpec);
+      const transSec = useMatchCut ? MATCH_CUT_SEC : TRANSITION_SEC;
       const remain = dur - local;
-      if (remain < TRANSITION_SEC && i + 1 < shots.length) {
+      if (remain < transSec && i + 1 < shots.length) {
         const pooled = getPooledCanvas();
         if (pooled) {
           const nextShot = shots[i + 1];
+          const nextThemes = resolveShotThemes(nextShot, themes);
           const nextDur =
             nextShot.durationSec ??
             resolvePacedDuration(
@@ -1003,20 +1112,44 @@ export function renderShotList(
               pacing,
               nextShot.voBuffer?.duration,
             );
-          const nextLocal = Math.max(0, TRANSITION_SEC - remain) * 0.5;
+          const nextLocal = Math.max(0, transSec - remain) * 0.5;
           drawBaseSceneWithOverlays(
             pooled.ctx,
             nextShot.sceneId,
             nextLocal,
-            themes,
+            nextThemes,
             buildShotRenderOpts(nextShot, nextLocal, nextDur, false, pacing, voxStyle, scenarioId, burnInCaptions),
           );
+
+          let matchCutAnchor: { x: number; y: number } | undefined;
+          let outgoingCanvas: HTMLCanvasElement | undefined;
+          if (useMatchCut) {
+            const outPool = getOutgoingCanvas();
+            if (outPool) {
+              drawBaseSceneWithOverlays(outPool.ctx, shots[i].sceneId, local, shotThemes, baseOpts);
+              outgoingCanvas = outPool.canvas;
+            }
+            if (shots[i].mapSpec) {
+              const cam = computeVoxGlobeCamera(
+                PRODUCTION_W,
+                PRODUCTION_H,
+                shots[i].mapSpec!,
+                clamp01(local / Math.max(0.5, dur)),
+              );
+              matchCutAnchor = { x: cam.toScreen.x, y: cam.toScreen.y };
+            } else {
+              matchCutAnchor = { x: PRODUCTION_W * 0.5, y: PRODUCTION_H * 0.46 };
+            }
+          }
+
           compositeSceneTransition(
             ctx,
             pooled.canvas,
-            1 - remain / TRANSITION_SEC,
-            voxStyle.transitionStyle,
-            themes,
+            1 - remain / transSec,
+            useMatchCut ? 'match_cut_zoom' : voxStyle.transitionStyle,
+            nextThemes,
+            matchCutAnchor,
+            outgoingCanvas,
           );
         }
       }
@@ -1236,6 +1369,7 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
 
     // 1) Offline 48 kHz stereo mix
     const offlineCtx = new OfflineAudioContext(2, totalAudioSamples, sampleRate);
+    const hasVoTrack = shots.some((s) => Boolean(s.voBuffer));
     const sound = new SoundEngine({
       context: offlineCtx,
       seed,
@@ -1243,14 +1377,25 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
       offline: true,
       audioPreset,
     });
+    sound.setNoVoSfxBoost(!hasVoTrack);
 
     let beatStart = 0;
     for (let i = 0; i < shots.length; i++) {
       const shot = shots[i];
-      const def = getSceneById(shot.sceneId);
+      const def = getSceneById(shot.sceneId, shot.sceneSpec);
       const beatDur =
         shot.durationSec ?? resolvePacedDuration(def.durationSec, pacing, shot.voBuffer?.duration);
-      sound.scheduleSceneSfx(def.archetype, def.id, beatStart, beatDur, i === 0);
+      const mapSfx =
+        !shot.sfx && shot.mapSpec
+          ? shot.mapSpec.unit === 'missile'
+            ? 'missile_launch'
+            : shot.mapSpec.unit === 'carrier'
+              ? 'naval_horn'
+              : shot.mapSpec.unit === 'radar_sweep'
+                ? 'radar_ping'
+                : 'jet_flyby'
+          : shot.sfx;
+      sound.scheduleSceneSfx(def.archetype, def.id, beatStart, beatDur, i === 0, mapSfx);
       if (shot.voBuffer) {
         sound.scheduleVoiceover(shot.voBuffer, beatStart + 0.08, {
           gain: 1.0,

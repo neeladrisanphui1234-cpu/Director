@@ -1,5 +1,17 @@
 import type { ArchetypeKind, LightPreset } from './sceneArchetypes';
-import { FORGE_MAPS, FORGE_UNITS, type ForgeMapId, type ForgeUnitPreset, type ScenarioId } from './types';
+import { resolveCountryHardware } from './countryHardware';
+import {
+  FORGE_MAPS,
+  FORGE_UNITS,
+  type ForgeMapId,
+  type ForgeUnitPreset,
+  type MapSpec,
+  type ScenarioId,
+  type SceneEnvironmentKind,
+  type SceneFxKind,
+  type SceneSpec,
+  type SceneSpecActor,
+} from './types';
 
 export type SceneGroup =
   | 'AIR_ORBITAL'
@@ -91,6 +103,8 @@ export interface SceneDef {
   subtitle: string;
   /** Short description fed to the Director AI so it can pick scenes by intent. */
   aiHint: string;
+  /** Optional structured 2.5D composition spec for self-built / custom scenes. */
+  sceneSpec?: SceneSpec;
   /** True when synthesized dynamically because sceneId was missing from SCENE_CATALOG. */
   isFallback?: boolean;
 }
@@ -311,6 +325,7 @@ export const SCENE_GROUP_ORDER: SceneGroup[] = [
 ];
 
 const BY_ID = new Map<SceneId, SceneDef>(SCENE_CATALOG.map((d) => [d.id, d]));
+const CUSTOM_SCENES: SceneDef[] = [];
 
 if (typeof localStorage !== 'undefined') {
   try {
@@ -320,12 +335,17 @@ if (typeof localStorage !== 'undefined') {
       for (const s of parsed) {
         if (!BY_ID.has(s.id)) {
           BY_ID.set(s.id, s);
+          CUSTOM_SCENES.push(s);
         }
       }
     }
   } catch {
     // ignore
   }
+}
+
+export function getAllCatalogScenes(): SceneDef[] {
+  return [...SCENE_CATALOG, ...CUSTOM_SCENES];
 }
 
 export interface ParsedForgeSceneId {
@@ -395,9 +415,325 @@ export function parseForgeSceneId(id: string): ParsedForgeSceneId | null {
   };
 }
 
-export function getSceneById(id: string): SceneDef {
-  const existing = BY_ID.get(id as SceneId);
-  if (existing) return existing;
+const STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'into', 'over', 'onto', 'under', 'near',
+  'across', 'that', 'this', 'they', 'their', 'while', 'above', 'below', 'scene',
+  'custom', 'beat', 'strike', 'force', 'forces', 'unit', 'units', 'are', 'was',
+]);
+
+function tokenizeSceneText(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !STOPWORDS.has(w));
+}
+
+export function scoreSceneMatch(scene: SceneDef, queryId?: string, narration?: string): number {
+  const normId = (queryId ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (normId && scene.id === normId) {
+    if (!narration?.trim()) return 1.0;
+    const narTokens = tokenizeSceneText(narration);
+    if (narTokens.length === 0) return 1.0;
+    const sceneTokens = new Set(
+      tokenizeSceneText(`${scene.id} ${scene.label} ${scene.subtitle} ${scene.aiHint}`),
+    );
+    const hits = narTokens.filter((t) => sceneTokens.has(t)).length;
+    // Exact ID stays >= 0.65 unless narration clearly contradicts with 0 hits and >3 tokens
+    return hits > 0 ? Math.min(1, 0.72 + (hits / narTokens.length) * 0.28) : narTokens.length <= 3 ? 0.7 : 0.45;
+  }
+
+  const queryTokens = tokenizeSceneText(`${queryId ?? ''} ${narration ?? ''}`);
+  if (queryTokens.length === 0) return 0;
+
+  const sceneTokens = new Set(
+    tokenizeSceneText(`${scene.id} ${scene.label} ${scene.subtitle} ${scene.aiHint}`),
+  );
+  let overlap = 0;
+  for (const tok of queryTokens) {
+    if (sceneTokens.has(tok)) {
+      overlap += 1;
+    } else {
+      for (const st of sceneTokens) {
+        if (st.includes(tok) || tok.includes(st)) {
+          overlap += 0.65;
+          break;
+        }
+      }
+    }
+  }
+  const unionSize = Math.max(1, new Set([...queryTokens, ...sceneTokens]).size);
+  const coverage = overlap / queryTokens.length;
+  const jaccard = overlap / unionSize;
+  return Math.min(0.95, coverage * 0.74 + jaccard * 0.55);
+}
+
+function inferEnvironmentFromKeywords(text: string, spec?: SceneSpec): SceneEnvironmentKind {
+  if (spec?.environment) return spec.environment;
+  const u = text.toUpperCase();
+  if (u.includes('ORBIT') || u.includes('SATELLITE') || u.includes('SPACE') || u.includes('EXO')) return 'space';
+  if (u.includes('SEA') || u.includes('NAVAL') || u.includes('CARRIER') || u.includes('SUB') || u.includes('SHIP') || u.includes('TORPEDO') || u.includes('HORMUZ') || u.includes('STRAIT')) return 'ocean';
+  if (u.includes('JET') || u.includes('AIR') || u.includes('DOGFIGHT') || u.includes('BOMBER') || u.includes('AWACS') || u.includes('FLIGHT')) return 'air';
+  if (u.includes('WAR ROOM') || u.includes('BUNKER') || u.includes('CABINET') || u.includes('COMMAND') || u.includes('SILO')) return 'war_room';
+  if (u.includes('KITCHEN') || u.includes('COOK') || u.includes('CHAI') || u.includes('HOME') || u.includes('APARTMENT') || u.includes('LAUNDRY') || u.includes('HOUSE')) return 'domestic';
+  if (u.includes('DESERT') || u.includes('SAND') || u.includes('CONVOY')) return 'desert';
+  if (u.includes('CITY') || u.includes('URBAN') || u.includes('STREET') || u.includes('DELHI') || u.includes('METRO')) return 'urban';
+  return 'mountain';
+}
+
+function inferLightFromKeywords(text: string, env: SceneEnvironmentKind, spec?: SceneSpec): LightPreset {
+  if (spec?.light) return spec.light;
+  const u = text.toUpperCase();
+  if (u.includes('NIGHT') || u.includes('BLACKOUT') || u.includes('HALO') || env === 'space' || env === 'war_room') return 'night';
+  if (u.includes('THERMAL') || u.includes('FLIR') || u.includes('LASER')) return 'thermal';
+  if (u.includes('STORM') || u.includes('BLIZZARD') || u.includes('AMBUSH')) return 'storm';
+  if (u.includes('SUB') || u.includes('UNDERSEA') || u.includes('SONAR') || env === 'ocean') return 'deep';
+  if (u.includes('DAWN') || u.includes('MORNING') || u.includes('CHAI')) return 'dawn';
+  if (u.includes('DUSK') || u.includes('SUNSET') || u.includes('EVAC')) return 'dusk';
+  return 'day';
+}
+
+function inferActorsFromKeywords(text: string, env: SceneEnvironmentKind, flags?: string[]): SceneSpecActor[] {
+  const u = text.toUpperCase();
+  const actors: SceneSpecActor[] = [];
+  const fA = flags?.[0] ?? 'blue';
+  const fB = flags?.[1] ?? 'red';
+
+  if (u.includes('JET') || u.includes('RAFALE') || u.includes('TEJAS') || u.includes('F-35') || u.includes('F35') || u.includes('J-20') || u.includes('SU-35') || u.includes('SU-30') || u.includes('JF-17') || u.includes('FIGHTER') || u.includes('DOGFIGHT')) {
+    actors.push({ kind: 'jet', faction: fA, xNorm: 0.3, yNorm: 0.36, scale: 1.08, action: 'aim' });
+    actors.push({ kind: 'jet', faction: fB, xNorm: 0.74, yNorm: 0.43, scale: 0.94, flip: true, action: 'aim' });
+  }
+  if (u.includes('SAM') || u.includes('AKASH') || u.includes('PATRIOT') || u.includes('S-400') || u.includes('HQ-9') || u.includes('RADAR') || u.includes('AIR DEFENSE')) {
+    actors.push({ kind: 'sam', faction: fB, xNorm: 0.64, yNorm: 0.62, scale: 1.05, flip: true, action: 'launch' });
+    actors.push({ kind: 'radar', faction: fB, xNorm: 0.24, yNorm: 0.61, scale: 0.95, action: 'sweep' });
+  }
+  if (u.includes('TANK') || u.includes('ARMOR') || u.includes('ABRAMS') || u.includes('ARJUN') || u.includes('T-90') || u.includes('AL-KHALID')) {
+    actors.push({ kind: 'tank', faction: fA, xNorm: 0.28, yNorm: 0.63, scale: 1.02, action: 'fire' });
+    actors.push({ kind: 'tank', faction: fB, xNorm: 0.72, yNorm: 0.63, scale: 0.98, flip: true, action: 'fire' });
+  }
+  if (u.includes('MISSILE') || u.includes('BRAHMOS') || u.includes('BABUR') || u.includes('HYPERSONIC') || u.includes('DF-21') || u.includes('KALIBR')) {
+    actors.push({ kind: 'missile', faction: fA, xNorm: 0.45, yNorm: 0.32, scale: 1.15, action: 'launch' });
+  }
+  if (u.includes('SHIP') || u.includes('CARRIER') || u.includes('VIKRANT') || u.includes('FORD') || u.includes('TYPE 055') || u.includes('FLEET') || u.includes('DESTROYER')) {
+    actors.push({ kind: 'ship', faction: fA, xNorm: 0.36, yNorm: 0.56, scale: 0.95, action: 'idle' });
+    actors.push({ kind: 'ship', faction: fB, xNorm: 0.72, yNorm: 0.54, scale: 0.72, flip: true, action: 'idle' });
+  }
+  if (u.includes('SUB') || u.includes('BOREI') || u.includes('TORPEDO')) {
+    actors.push({ kind: 'sub', faction: fA, xNorm: 0.46, yNorm: 0.62, scale: 1.05, action: 'launch' });
+  }
+  if (u.includes('CHOPPER') || u.includes('HELO') || u.includes('HELICOPTER') || u.includes('EVAC')) {
+    actors.push({ kind: 'chopper', faction: fA, xNorm: 0.48, yNorm: 0.44, scale: 1.05, action: 'idle' });
+  }
+  if (u.includes('SOLDIER') || u.includes('TROOP') || u.includes('PATROL') || u.includes('INFANTRY') || u.includes('MARCH')) {
+    actors.push({ kind: 'soldier', faction: fA, xNorm: 0.32, yNorm: 0.64, scale: 1.1, action: 'march', carry: 'flag' });
+    actors.push({ kind: 'soldier', faction: fA, xNorm: 0.43, yNorm: 0.65, scale: 1.05, action: 'march', carry: 'rifle' });
+  }
+  if (u.includes('CIVILIAN') || u.includes('COOK') || u.includes('CHAI') || u.includes('FAMILY') || u.includes('MINISTER') || u.includes('GENERAL') || u.includes('COMMANDER') || env === 'domestic' || env === 'war_room') {
+    actors.push({ kind: 'person', faction: fA, xNorm: 0.38, yNorm: 0.64, scale: 1.35, action: env === 'domestic' ? 'stir' : 'idle' });
+    actors.push({ kind: 'person', faction: fB, xNorm: 0.64, yNorm: 0.64, scale: 1.32, flip: true, action: 'idle' });
+  }
+
+  if (actors.length === 0) {
+    if (env === 'ocean') {
+      actors.push({ kind: 'ship', faction: fA, xNorm: 0.48, yNorm: 0.56, scale: 1.0, action: 'idle' });
+    } else if (env === 'air') {
+      actors.push({ kind: 'jet', faction: fA, xNorm: 0.46, yNorm: 0.42, scale: 1.12, action: 'aim' });
+    } else {
+      actors.push({ kind: 'tank', faction: fA, xNorm: 0.34, yNorm: 0.63, scale: 1.0, action: 'fire' });
+      actors.push({ kind: 'soldier', faction: fA, xNorm: 0.56, yNorm: 0.65, scale: 1.08, action: 'march', carry: 'flag' });
+    }
+  }
+  return actors;
+}
+
+function inferFxFromKeywords(text: string, env: SceneEnvironmentKind, spec?: SceneSpec): SceneFxKind[] {
+  if (spec?.fx?.length) return spec.fx;
+  const u = text.toUpperCase();
+  const fx: SceneFxKind[] = [];
+  if (u.includes('EXPLOSION') || u.includes('IMPACT') || u.includes('STRIKE') || u.includes('BLAST') || u.includes('FIRE')) {
+    fx.push('explosion', 'smoke');
+  }
+  if (u.includes('RADAR') || u.includes('AWACS') || u.includes('SAM') || u.includes('SWEEP')) {
+    fx.push('radar_sweep');
+  }
+  if (u.includes('STEAM') || u.includes('COOK') || u.includes('CHAI') || env === 'domestic') {
+    fx.push('steam');
+  }
+  if (u.includes('FLARE') || u.includes('DOGFIGHT')) {
+    fx.push('flares');
+  }
+  if (u.includes('TRACER') || u.includes('CLASH') || u.includes('SKIRMISH')) {
+    fx.push('tracers');
+  }
+  if (u.includes('SEARCHLIGHT') || u.includes('BLACKOUT') || u.includes('CURFEW')) {
+    fx.push('searchlight');
+  }
+  if (fx.length === 0 && env !== 'domestic' && env !== 'war_room') {
+    fx.push('smoke');
+  }
+  return Array.from(new Set(fx));
+}
+
+function environmentToArchetype(env: SceneEnvironmentKind): ArchetypeKind {
+  switch (env) {
+    case 'air':
+    case 'space':
+      return 'air_orbital';
+    case 'ocean':
+      return 'naval_chokepoint';
+    case 'urban':
+      return 'spec_ops_urban';
+    case 'bunker':
+    case 'war_room':
+      return 'war_room_palace';
+    case 'domestic':
+      return 'industry_civilian';
+    default:
+      return 'armor_mountain';
+  }
+}
+
+function slugCustomSceneId(rawId: string | undefined, narration: string | undefined, idxHint = 0): SceneId {
+  const cleanRaw = (rawId ?? '').trim().toUpperCase().replace(/[^A-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+  if (cleanRaw && cleanRaw !== 'CUSTOM' && !SCENE_CATALOG.some((s) => s.id === cleanRaw)) {
+    return cleanRaw as SceneId;
+  }
+  const tokens = tokenizeSceneText(narration || rawId || 'CUSTOM_SCENE').slice(0, 3);
+  const base = tokens.length ? tokens.join('_').toUpperCase() : `CUSTOM_BEAT_${idxHint + 1}`;
+  return `CUSTOM_${base}` as SceneId;
+}
+
+export function composeCustomSceneDef(input: {
+  sceneId?: string;
+  narration?: string;
+  sceneSpec?: SceneSpec;
+  flags?: string[];
+  cameraMode?: string;
+  beatIndex?: number;
+}): SceneDef {
+  const combined = `${input.sceneId ?? ''} ${input.narration ?? ''} ${input.sceneSpec?.label ?? ''}`;
+  const env = inferEnvironmentFromKeywords(combined, input.sceneSpec);
+  const light = inferLightFromKeywords(combined, env, input.sceneSpec);
+  const actors = input.sceneSpec?.actors?.length
+    ? input.sceneSpec.actors
+    : inferActorsFromKeywords(combined, env, input.flags);
+  const fx = inferFxFromKeywords(combined, env, input.sceneSpec);
+
+  const hwA = input.flags?.[0] ? resolveCountryHardware(input.flags[0]) : undefined;
+  const hardwareNote = hwA && hwA.key !== 'GENERIC' ? ` · ${hwA.labels.fighter}` : '';
+  const finalId = slugCustomSceneId(input.sceneId, input.narration, input.beatIndex ?? CUSTOM_SCENES.length);
+  const label =
+    input.sceneSpec?.label?.trim() ||
+    finalId
+      .replace(/^CUSTOM_/, '')
+      .replace(/_/g, ' ')
+      .toLowerCase()
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+
+  const composedSpec: SceneSpec = {
+    environment: env,
+    light,
+    actors,
+    fx,
+    camera: input.sceneSpec?.camera ?? input.cameraMode,
+    label,
+    subtitle: input.sceneSpec?.subtitle,
+  };
+
+  return {
+    id: finalId,
+    index: 900 + CUSTOM_SCENES.length + 1,
+    group: env === 'domestic' ? 'SLICE_OF_LIFE' : 'MODERN_ESCALATION',
+    label,
+    archetype: environmentToArchetype(env),
+    light,
+    durationSec: 5.5,
+    subtitle: (input.sceneSpec?.subtitle || `${env.toUpperCase()} · COMPOSED 2.5D SCENE${hardwareNote}`).slice(0, 64),
+    aiHint: input.narration?.trim() || `Self-composed 2.5D scene: ${label}`,
+    sceneSpec: composedSpec,
+    isFallback: false,
+  };
+}
+
+/**
+ * Self-building scene resolver:
+ * - Exact Forge ID -> Forge vignette
+ * - Score beat sceneId + narration against `sceneCatalog.ts` (including saved custom scenes)
+ * - Reuse an existing scene if match >= 60% AND no custom `sceneSpec` override
+ * - Otherwise compose a rich 2.5D animated scene from `sceneSpec` / keywords + `countryHardware.ts`
+ *   and persist it permanently via `saveCustomSceneToLibrary` (`sustain_custom_scenes_v1`).
+ */
+export function resolveOrComposeBeatScene(input: {
+  sceneId?: string;
+  narration?: string;
+  sceneSpec?: SceneSpec;
+  mapSpec?: MapSpec;
+  flags?: string[];
+  cameraMode?: string;
+  beatIndex?: number;
+}): { def: SceneDef; score: number; composedNew: boolean } {
+  const normId = (input.sceneId ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+
+  if (input.mapSpec) {
+    const mapDef = getSceneById('VICTORY_OR_STALEMATE_MAP');
+    return { def: mapDef, score: 1, composedNew: false };
+  }
+
+  if (normId && isForgeSceneId(normId)) {
+    return { def: getSceneById(normId), score: 1, composedNew: false };
+  }
+
+  const hasExplicitSpec = Boolean(
+    input.sceneSpec &&
+      (input.sceneSpec.actors?.length || input.sceneSpec.environment || input.sceneSpec.fx?.length),
+  );
+
+  // If caller provided an exact sceneId without a custom sceneSpec, check exact match + narration alignment
+  if (normId && BY_ID.has(normId as SceneId) && !hasExplicitSpec) {
+    const exact = BY_ID.get(normId as SceneId)!;
+    const score = scoreSceneMatch(exact, normId, input.narration);
+    if (score >= 0.6) {
+      return { def: exact, score, composedNew: false };
+    }
+  }
+
+  // Score entire library against sceneId + narration when no exact reuse happened
+  if (!hasExplicitSpec) {
+    let best: SceneDef | null = null;
+    let bestScore = 0;
+    for (const candidate of getAllCatalogScenes()) {
+      const s = scoreSceneMatch(candidate, normId, input.narration);
+      if (s > bestScore) {
+        bestScore = s;
+        best = candidate;
+      }
+    }
+    if (best && bestScore >= 0.6) {
+      return { def: best, score: bestScore, composedNew: false };
+    }
+  }
+
+  // >= 40% mismatch OR new sceneId OR explicit sceneSpec -> compose 2.5D scene & persist permanently
+  const composed = composeCustomSceneDef({
+    sceneId: normId && !BY_ID.has(normId as SceneId) ? normId : undefined,
+    narration: input.narration,
+    sceneSpec: input.sceneSpec,
+    flags: input.flags,
+    cameraMode: input.cameraMode,
+    beatIndex: input.beatIndex,
+  });
+  saveCustomSceneToLibrary(composed);
+  return { def: composed, score: 0, composedNew: true };
+}
+
+export function getSceneById(id: string, narrationOrSpec?: string | SceneSpec): SceneDef {
+  const normId = id.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const existing = BY_ID.get(id as SceneId) ?? BY_ID.get(normId as SceneId);
+  if (existing && typeof narrationOrSpec !== 'object') {
+    if (!narrationOrSpec || scoreSceneMatch(existing, normId, narrationOrSpec) >= 0.6) {
+      return existing;
+    }
+  }
 
   const forgeParsed = parseForgeSceneId(id);
   if (forgeParsed) {
@@ -420,24 +756,24 @@ export function getSceneById(id: string): SceneDef {
     return forgeDef;
   }
 
-  const fallback: SceneDef = {
-    id: id as SceneId,
-    index: 999,
-    group: 'LIVE_SIM',
-    label: id.replace(/_/g, ' ').toUpperCase(),
-    archetype: 'armor_mountain',
-    light: 'night',
-    durationSec: 5.5,
-    subtitle: 'CUSTOM TACTICAL SCENE · SUSTAINED LIBRARY',
-    aiHint: `Custom sustained scene: ${id}`,
-    isFallback: true,
-  };
-  BY_ID.set(id as SceneId, fallback);
-  return fallback;
+  // Self-compose unknown ID / mismatched narration into a permanent 2.5D animated scene
+  const composed = composeCustomSceneDef({
+    sceneId: normId || id,
+    narration: typeof narrationOrSpec === 'string' ? narrationOrSpec : undefined,
+    sceneSpec: typeof narrationOrSpec === 'object' ? narrationOrSpec : undefined,
+  });
+  saveCustomSceneToLibrary(composed);
+  return composed;
 }
 
 export function saveCustomSceneToLibrary(def: SceneDef): void {
   BY_ID.set(def.id, def);
+  const existingIdx = CUSTOM_SCENES.findIndex((x) => x.id === def.id);
+  if (existingIdx >= 0) {
+    CUSTOM_SCENES[existingIdx] = def;
+  } else {
+    CUSTOM_SCENES.push(def);
+  }
   if (typeof localStorage !== 'undefined') {
     try {
       const existing = localStorage.getItem('sustain_custom_scenes_v1');
@@ -453,10 +789,11 @@ export function saveCustomSceneToLibrary(def: SceneDef): void {
 
 export function isSceneId(v: string): v is SceneId {
   if (isForgeSceneId(v)) return true;
-  const entry = BY_ID.get(v as SceneId);
+  const norm = v.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const entry = BY_ID.get(v as SceneId) ?? BY_ID.get(norm as SceneId);
   return Boolean(entry && !entry.isFallback);
 }
 
 export function scenesInGroup(g: SceneGroup): SceneDef[] {
-  return SCENE_CATALOG.filter((d) => d.group === g);
+  return getAllCatalogScenes().filter((d) => d.group === g);
 }

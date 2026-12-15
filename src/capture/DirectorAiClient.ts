@@ -32,6 +32,7 @@ export interface DirectorPlan {
   scenarioId?: ScenarioId;
   validationNotes: string[];
   note?: string;
+  ttsError?: string;
 }
 
 export interface PlanOptions {
@@ -757,5 +758,6 @@ export async function generateScriptAndVoiceover(
     ttsSource,
     totalDurationSec,
     note: noteParts.join(' · ') || undefined,
+    ttsError: synthSuccess === 0 && ttsFailures.length ? ttsFailures[0] : undefined,
   };
 }

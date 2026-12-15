@@ -215,6 +215,7 @@ export class BattleEngine {
   public intensityScore = 0;
   public peakRecordedThisScenario = false;
   public autoCycleEnabled = true;
+  public suppressStrayTracers = false;
 
   private nextId = 1;
   private groundSamples: number[] = [];
@@ -321,6 +322,25 @@ export class BattleEngine {
 
   public setStylePreset(preset: StylePreset): void {
     this.stylePreset = preset;
+  }
+
+  public setSuppressStrayTracers(suppress: boolean): void {
+    this.suppressStrayTracers = suppress;
+    if (suppress) {
+      this.projectiles = this.projectiles.filter(
+        (p) => p.kind !== 'bullet' && p.kind !== 'tracer_red' && p.kind !== 'tracer_cyan',
+      );
+    }
+  }
+
+  private isStrayBulletSuppressed(): boolean {
+    return (
+      this.suppressStrayTracers ||
+      this.cameraMode === 'TACTICAL_MAP' ||
+      this.heroCutscene.active ||
+      this.sequence.active ||
+      (this.isCloseUpCamera() && this.cameraMode !== 'SOLDIER_RUN_RELOAD')
+    );
   }
 
   private ensureCameraSubjectExists(mode: CameraMode): void {
@@ -2973,6 +2993,7 @@ export class BattleEngine {
     this.intensityScore += 2.2;
 
     if (u.kind === 'rifleman' || u.kind === 'paratrooper') {
+      if (this.isStrayBulletSuppressed()) return;
       const mx = u.x + dirX * 28;
       const my = muzzleY + dirY * 28;
       const a = u.aimAngle + (Math.random() - 0.5) * 0.08;
@@ -3007,6 +3028,7 @@ export class BattleEngine {
         this.emitSfxCue('gun_burst');
       }
     } else if (u.kind === 'bunker' || u.kind === 'aa_turret') {
+      if (this.isStrayBulletSuppressed()) return;
       const mx = u.x + dirX * 36;
       const my = muzzleY + dirY * 36;
       const a = u.aimAngle + (Math.random() - 0.5) * 0.08;
@@ -3269,6 +3291,7 @@ export class BattleEngine {
       this.sound.playMissileLaunch(pan);
       this.emitSfxCue('jet_missile');
     } else if (u.kind === 'chopper') {
+      if (this.isStrayBulletSuppressed()) return;
       const mx = u.x + u.facing * 32;
       const my = u.y + 14;
       const a = u.aimAngle + (Math.random() - 0.5) * 0.08;

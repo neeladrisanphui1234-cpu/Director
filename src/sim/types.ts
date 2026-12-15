@@ -113,6 +113,70 @@ export type CameraMode =
   | 'JET_CLOSEUP'
   | 'SOLDIER_RUN_RELOAD';
 
+export type SceneEnvironmentKind =
+  | 'air'
+  | 'mountain'
+  | 'desert'
+  | 'ocean'
+  | 'urban'
+  | 'bunker'
+  | 'war_room'
+  | 'domestic'
+  | 'space';
+
+export type SceneActorKind =
+  | 'person'
+  | 'soldier'
+  | 'civilian'
+  | 'jet'
+  | 'tank'
+  | 'sam'
+  | 'missile'
+  | 'ship'
+  | 'sub'
+  | 'radar'
+  | 'chopper';
+
+export interface SceneSpecActor {
+  kind: SceneActorKind;
+  faction?: 'blue' | 'red' | string;
+  xNorm?: number;
+  yNorm?: number;
+  scale?: number;
+  flip?: boolean;
+  action?: 'idle' | 'walk' | 'march' | 'fire' | 'launch' | 'stir' | 'sweep' | 'wave' | 'aim';
+  carry?: 'rifle' | 'flag' | 'none';
+}
+
+export type SceneFxKind =
+  | 'explosion'
+  | 'smoke'
+  | 'radar_sweep'
+  | 'steam'
+  | 'tracers'
+  | 'shockwave'
+  | 'flares'
+  | 'searchlight';
+
+export interface SceneSpec {
+  environment?: SceneEnvironmentKind;
+  light?: 'day' | 'dawn' | 'dusk' | 'night' | 'thermal' | 'storm' | 'deep';
+  actors?: SceneSpecActor[];
+  fx?: SceneFxKind[];
+  camera?: CameraMode | string;
+  label?: string;
+  subtitle?: string;
+}
+
+export type MapUnitKind = 'troop_jet' | 'missile' | 'carrier' | 'radar_sweep';
+
+export interface MapSpec {
+  from: string;
+  to: string;
+  unit?: MapUnitKind;
+  label?: string;
+}
+
 export type DropTool =
   | 'infantry'
   | 'tank'

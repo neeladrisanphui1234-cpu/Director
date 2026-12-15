@@ -29,7 +29,9 @@ export class SoundEngine {
   private compressor: DynamicsCompressorNode | null = null;
   private softClipper: WaveShaperNode | null = null;
   private sfxDropGain: GainNode | null = null;
+  private sfxNoVoBoostGain: GainNode | null = null;
   private sfxDuckGain: GainNode | null = null;
+  private noVoSfxBoost = false;
 
   private voInput: BiquadFilterNode | null = null;
   private voPresence: BiquadFilterNode | null = null;
@@ -126,6 +128,7 @@ export class SoundEngine {
       this.compressor,
       this.softClipper,
       this.sfxDropGain,
+      this.sfxNoVoBoostGain,
       this.sfxDuckGain,
       this.voInput,
       this.voPresence,
@@ -242,6 +245,19 @@ export class SoundEngine {
     this.masterGain.gain.setValueAtTime(Math.max(0, Math.min(2, vol)), now);
   }
 
+  /** Applies +4 dB SFX boost when no VO track is active (live preview or offline render). */
+  public setNoVoSfxBoost(enabled: boolean): void {
+    this.noVoSfxBoost = enabled;
+    if (!this.sfxNoVoBoostGain) return;
+    const target = enabled ? Math.pow(10, 4 / 20) : 1.0;
+    const now = this.ctx ? Math.max(0, this.ctx.currentTime) : 0;
+    if (this.isOffline || typeof this.sfxNoVoBoostGain.gain.setTargetAtTime !== 'function') {
+      this.sfxNoVoBoostGain.gain.setValueAtTime(target, now);
+    } else {
+      this.sfxNoVoBoostGain.gain.setTargetAtTime(target, now, 0.02);
+    }
+  }
+
   private createSoftClipperCurve(drive = 1.65): Float32Array<ArrayBuffer> {
     const samples = 2049;
     const buffer = new ArrayBuffer(samples * Float32Array.BYTES_PER_ELEMENT);
@@ -314,6 +330,9 @@ export class SoundEngine {
     this.sfxDropGain = ctx.createGain();
     this.sfxDropGain.gain.value = 1.0;
 
+    this.sfxNoVoBoostGain = ctx.createGain();
+    this.sfxNoVoBoostGain.gain.value = this.noVoSfxBoost ? Math.pow(10, 4 / 20) : 1.0;
+
     this.sfxDuckGain = ctx.createGain();
     this.sfxDuckGain.gain.value = 1.0;
 
@@ -362,7 +381,8 @@ export class SoundEngine {
     this.lowShelf.connect(this.compressor);
     this.compressor.connect(this.softClipper);
     this.softClipper.connect(this.sfxDropGain);
-    this.sfxDropGain.connect(this.sfxDuckGain);
+    this.sfxDropGain.connect(this.sfxNoVoBoostGain);
+    this.sfxNoVoBoostGain.connect(this.sfxDuckGain);
     this.sfxDuckGain.connect(this.masterGain);
 
     this.voInput.connect(this.voPresence);
@@ -688,8 +708,31 @@ export class SoundEngine {
   }
 
   /**
+   * Plays an immediate audition SFX cue when tapping or scrolling through Sustain Scenes.
+   * Properly awaits suspended AudioContext resumption on user gesture.
+   */
+  public playSceneTapCue(archetype: string, variant: string, customSfx?: string): void {
+    if (this.muted || this.isOffline) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const trigger = () => {
+      if (this.muted) return;
+      this.stopAllSfx();
+      const baseT = Math.max(0, ctx.currentTime + 0.015);
+      this.scheduleSceneSfx(archetype, variant, baseT, 1.45, false, customSfx);
+    };
+
+    if ('state' in ctx && ctx.state === 'suspended' && 'resume' in ctx && typeof ctx.resume === 'function') {
+      void ctx.resume().then(trigger).catch(() => {});
+    } else {
+      trigger();
+    }
+  }
+
+  /**
    * Deterministic SFX cue planner for a documentary shot beat on OfflineAudioContext or live AudioContext.
-   * Schedules a full-duration sound bed + looping rhythmic cues tailored to every scene so zero scenes suffer silence.
+   * Supports explicit `customSfx` cues from JSON manifests alongside full scene/variant mappings.
    */
   public scheduleSceneSfx(
     archetype: string,
@@ -697,39 +740,174 @@ export class SoundEngine {
     startTime: number,
     durationSec: number,
     isBeatOne = false,
+    customSfx?: string,
   ): void {
     if (this.muted || durationSec <= 0.1) return;
     const t0 = Math.max(0, startTime);
     const dur = Math.max(0.5, durationSec);
-    const maxOffset = Math.max(0.2, dur - 0.15);
+    const maxOffset = Math.max(0.2, dur - 0.12);
+    const sfxTag = (customSfx ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
     const v = variant.toUpperCase();
+    const arch = archetype.toUpperCase();
+    const matchKey = sfxTag ? `${sfxTag} ${v}` : v;
 
-    // Event-locked arcade & tactical game SFX (Mini Militia, IGI, Max Payne, Halo)
-    // Zero background whooshes, wind beds, or continuous drones.
     if (isBeatOne) {
-      this.playOrbitLaserPing(true, t0 + 0.05);
-      this.playKeyTurnClick(0, t0 + Math.min(0.2, maxOffset));
+      this.playOrbitLaserPing(true, t0 + 0.04);
+      this.playKeyTurnClick(0, t0 + Math.min(0.18, maxOffset));
     }
 
-    if (v.includes('TANK') || v.includes('ARTILLERY') || v.includes('ARMOR')) {
-      this.playTankFire(0, t0 + Math.min(dur * 0.35, maxOffset));
-      this.playExplosion(1.2, 0.1, t0 + Math.min(dur * 0.75, maxOffset));
-    } else if (v.includes('DOGFIGHT') || v.includes('JET') || v.includes('MISSILE') || v.includes('SAM')) {
-      this.playMissileLaunch(0.1, t0 + Math.min(dur * 0.3, maxOffset));
-      this.playExplosion(1.0, -0.1, t0 + Math.min(dur * 0.7, maxOffset));
-    } else if (v.includes('SOLDIER') || v.includes('PATROL') || v.includes('CLASH') || v.includes('SNIPER')) {
-      this.playRifle(0, t0 + Math.min(dur * 0.25, maxOffset));
-      this.playHeavyGun(0.1, t0 + Math.min(dur * 0.5, maxOffset));
-      this.playReloadClick(0, t0 + Math.min(dur * 0.75, maxOffset));
-    } else if (v.includes('CYBER') || v.includes('SAT') || v.includes('RADAR') || v.includes('EW')) {
-      this.playTelemetryTicks(4, t0 + Math.min(dur * 0.3, maxOffset));
-      this.playOrbitLaserPing(false, t0 + Math.min(dur * 0.6, maxOffset));
-    } else if (v.includes('SHIP') || v.includes('NAVAL') || v.includes('CARRIER') || v.includes('BLOCKADE')) {
-      this.playNavalKlaxon(t0 + Math.min(0.15, maxOffset));
-      this.playShipHullCrunch(t0 + Math.min(dur * 0.5, maxOffset));
-    } else {
-      this.playTelemetryTicks(3, t0 + Math.min(dur * 0.4, maxOffset));
+    if (
+      /BOOM|EXPLOSION|BLAST|DETONAT|OBLIT|NUKE_IMPACT|IMPACT|BREACH_COUNTDOWN/.test(matchKey) ||
+      v.includes('NUKE') ||
+      v.includes('WRECKAGE')
+    ) {
+      this.playLaunchSlam(t0 + Math.min(0.08, maxOffset));
+      this.playExplosion(1.35, 0, t0 + Math.min(dur * 0.32, maxOffset));
+      if (dur >= 1.8) {
+        this.playMuffledDistantRumble(Math.min(1.6, dur * 0.45), t0 + Math.min(dur * 0.45, maxOffset));
+      }
+      return;
     }
+
+    if (
+      /TANK|ARMOR|CANNON|ARTILLERY|HOWITZER|SHELL|GIMBAL|BARRAGE|XRAY/.test(matchKey) ||
+      arch === 'ARMOR_MOUNTAIN'
+    ) {
+      this.playTankFire(0, t0 + Math.min(dur * 0.22, maxOffset));
+      this.playArmorBreachSpark(t0 + Math.min(dur * 0.45, maxOffset));
+      this.playExplosion(1.18, 0.1, t0 + Math.min(dur * 0.68, maxOffset));
+      return;
+    }
+
+    if (
+      /MISSILE|ROCKET|MLRS|SAM|HYPERSONIC|SILO|ICBM|LAUNCH|LAUNCHPAD/.test(matchKey)
+    ) {
+      this.playKeyTurnClick(0, t0 + Math.min(0.06, maxOffset));
+      this.playMissileLaunch(0.08, t0 + Math.min(dur * 0.2, maxOffset));
+      this.playRocketRoar(Math.min(1.5, dur * 0.55), t0 + Math.min(dur * 0.26, maxOffset));
+      if (v.includes('SAM') || v.includes('HYPERSONIC') || sfxTag.includes('INTERCEPT')) {
+        this.playExplosion(1.05, -0.08, t0 + Math.min(dur * 0.72, maxOffset));
+      }
+      return;
+    }
+
+    if (
+      /DOGFIGHT|FLARE|JET|FIGHTER|FLYPAST|CATAPULT|STEALTH_BAY|REFUEL|AFTERBURNER/.test(matchKey)
+    ) {
+      this.playJetFlybyWhoosh(Math.min(1.45, dur * 0.58), t0 + Math.min(0.06, maxOffset));
+      if (v.includes('FLARE') || sfxTag.includes('FLARE')) {
+        this.playFlareHiss(Math.min(1.2, dur * 0.48), t0 + Math.min(dur * 0.24, maxOffset));
+      }
+      this.playJetMissile(-0.1, t0 + Math.min(dur * 0.38, maxOffset));
+      if (dur >= 1.6 && !v.includes('REFUEL')) {
+        this.playCockpitWarningBeep(t0 + Math.min(dur * 0.62, maxOffset));
+      }
+      return;
+    }
+
+    if (/CHOPPER|HELO|BLACKHAWK|FAST_ROPE|ROTOR|MAYDAY|EVAC_LAST/.test(matchKey)) {
+      this.playDistantRotorMurmur(Math.min(1.8, dur * 0.72), t0 + Math.min(0.05, maxOffset));
+      this.playRadioPTT(0, t0 + Math.min(dur * 0.28, maxOffset));
+      if (v.includes('MAYDAY') || sfxTag.includes('ALARM')) {
+        this.playCockpitWarningBeep(t0 + Math.min(dur * 0.52, maxOffset));
+      }
+      return;
+    }
+
+    if (/AWACS|RADAR|SWEEP|SAT|ORBIT|CYBER|EW|DRONE|GPS|SPOOF|DEFCON|GPS|SONAR|PING/.test(matchKey)) {
+      this.playOrbitLaserPing(true, t0 + Math.min(0.1, maxOffset));
+      this.playTelemetryTicks(5, t0 + Math.min(dur * 0.28, maxOffset));
+      if (v.includes('DRONE') || sfxTag.includes('DRONE')) {
+        this.playDroneBuzzImpact(false, Math.min(1.6, dur * 0.58), t0 + Math.min(dur * 0.24, maxOffset));
+      } else {
+        this.playDigitalDataBed(Math.min(1.6, dur * 0.6), t0 + Math.min(dur * 0.35, maxOffset));
+      }
+      return;
+    }
+
+    if (/SIREN|KLAXON|ALARM|AIR_RAID|BLACKOUT|CURFEW/.test(matchKey)) {
+      this.playAlarmKlaxon(false, t0 + Math.min(0.08, maxOffset));
+      if (dur >= 1.2) {
+        this.playAlarmKlaxon(false, t0 + Math.min(0.52, maxOffset));
+      }
+      this.playTensionHeartbeat(2, t0 + Math.min(dur * 0.55, maxOffset));
+      return;
+    }
+
+    if (/SHIP|NAVAL|CARRIER|BLOCKADE|SUB|TORPEDO|FLEET|AMPHIB|PORT|MARITIME|OIL_TANKER/.test(matchKey)) {
+      this.playNavalKlaxon(t0 + Math.min(0.1, maxOffset));
+      if (v.includes('SUB') || v.includes('TORPEDO')) {
+        this.playOrbitLaserPing(true, t0 + Math.min(dur * 0.35, maxOffset));
+        this.playShipHullGroan(Math.min(1.6, dur * 0.55), t0 + Math.min(dur * 0.45, maxOffset));
+      } else {
+        this.playShipHullCrunch(t0 + Math.min(dur * 0.48, maxOffset));
+      }
+      return;
+    }
+
+    if (/SOLDIER|PATROL|CLASH|SNIPER|INFANTRY|AMBUSH|TRENCH|GUN|RIFLE|SPECOPS|BORDER_PATROL|FROZEN_RIDGE|CHECKPOINT/.test(matchKey)) {
+      this.playRifle(-0.08, t0 + Math.min(dur * 0.16, maxOffset));
+      this.playHeavyGun(0.12, t0 + Math.min(dur * 0.38, maxOffset));
+      this.playRifle(0.05, t0 + Math.min(dur * 0.58, maxOffset));
+      this.playReloadClick(0, t0 + Math.min(dur * 0.74, maxOffset));
+      return;
+    }
+
+    if (/MARCH|COLUMN|CONVOY|PARADE|RESERVIST|TRACTOR/.test(matchKey)) {
+      this.playDieselConvoyRumble(Math.min(1.8, dur * 0.7), t0 + Math.min(0.06, maxOffset));
+      this.playFootstep(t0 + Math.min(dur * 0.35, maxOffset));
+      this.playFootstep(t0 + Math.min(dur * 0.62, maxOffset));
+      return;
+    }
+
+    if (/LIFE_|COOKING|KITCHEN|STEAM|CHAI|TEA|LAUNDRY|CLEANING|SWEEP_MOP|STREET|GROCERY|MORNING|NIGHT_QUIET/.test(matchKey)) {
+      if (matchKey.includes('LAUNDRY') || matchKey.includes('WASH') || matchKey.includes('WATER')) {
+        this.playRushingWater(Math.min(1.6, dur * 0.65), t0 + Math.min(0.06, maxOffset));
+        this.playUrbanWindBed(Math.min(1.6, dur * 0.65), t0 + Math.min(0.25, maxOffset));
+      } else if (matchKey.includes('COOK') || matchKey.includes('KITCHEN') || matchKey.includes('CHAI')) {
+        this.playFireCrackleBed(Math.min(1.6, dur * 0.65), t0 + Math.min(0.06, maxOffset));
+        this.playKeyTurnClick(0, t0 + Math.min(dur * 0.45, maxOffset));
+      } else if (matchKey.includes('CLEAN')) {
+        this.playRoomTone(Math.min(1.6, dur * 0.65), t0 + Math.min(0.06, maxOffset));
+        this.playFootstep(t0 + Math.min(dur * 0.32, maxOffset));
+        this.playPaperRustle(t0 + Math.min(dur * 0.6, maxOffset));
+      } else {
+        this.playUrbanWindBed(Math.min(1.6, dur * 0.65), t0 + Math.min(0.06, maxOffset));
+        this.playFootstep(t0 + Math.min(dur * 0.4, maxOffset));
+      }
+      return;
+    }
+
+    if (/WAR_ROOM|CABINET|RED_PHONE|UN_COUNCIL|CEASEFIRE|SANCTION|MAP_PIN|SWIFT|COMMAND_BUNKER|FALLEN|HOME_FRONT|LAST_TRANS|EMPTY_OUTPOST/.test(matchKey)) {
+      this.playCommandBunkerBed(Math.min(1.6, dur * 0.65), t0 + Math.min(0.06, maxOffset));
+      if (v.includes('PHONE')) {
+        this.playPhoneRing(t0 + Math.min(dur * 0.25, maxOffset));
+      } else if (v.includes('TABLE_SLAM') || v.includes('STAMP')) {
+        this.playTableSlam(t0 + Math.min(dur * 0.38, maxOffset));
+      } else if (v.includes('CEASEFIRE') || v.includes('PAPER') || v.includes('UN_COUNCIL')) {
+        this.playPaperRustle(t0 + Math.min(dur * 0.3, maxOffset));
+        this.playPenScratchChime(t0 + Math.min(dur * 0.55, maxOffset));
+      } else {
+        this.playRadioSquelch(t0 + Math.min(dur * 0.4, maxOffset));
+      }
+      return;
+    }
+
+    if (/TICKER|BREAKING_NEWS|TIMELINE|BROADCAST/.test(matchKey)) {
+      this.playBroadcastChime(t0 + Math.min(0.08, maxOffset));
+      this.playBoardFlipClicks(4, Math.min(1.4, dur * 0.6), t0 + Math.min(dur * 0.3, maxOffset));
+      return;
+    }
+
+    if (/MEDIC|HOSPITAL|EVAC|CPR/.test(matchKey)) {
+      this.playTensionHeartbeat(3, t0 + Math.min(0.1, maxOffset));
+      this.playCprThump(t0 + Math.min(dur * 0.45, maxOffset));
+      return;
+    }
+
+    // Balanced tactical fallback
+    this.playTelemetryTicks(4, t0 + Math.min(0.15, maxOffset));
+    this.playKeyTurnClick(0, t0 + Math.min(dur * 0.52, maxOffset));
   }
 
 

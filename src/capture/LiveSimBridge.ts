@@ -146,6 +146,16 @@ function ensureFrontlineChaos(engine: BattleEngine, sceneId: SceneId): void {
   }
 }
 
+function shouldSuppressStrayTracers(sceneId: SceneId): boolean {
+  return (
+    sceneId !== 'SIM_PAN_CLASH' &&
+    sceneId !== 'SIM_SOLDIER_RELOAD' &&
+    sceneId !== 'SIM_SOLDIER_ADVANCE' &&
+    sceneId !== 'SIM_TROOPS_SAM_CHAOS' &&
+    sceneId !== 'SIM_NIGHT_VISION'
+  );
+}
+
 function initializeSlot(slot: LiveSimSlot): void {
   slot.rngState = hashKey(slot.key);
   slot.simT = 0;
@@ -160,6 +170,7 @@ function initializeSlot(slot: LiveSimSlot): void {
     engine.setOpticsMode('TAC_COLOR');
     engine.setStylePreset(slot.stylePreset);
     engine.setCameraMode('PAN_CLASH');
+    engine.setSuppressStrayTracers(shouldSuppressStrayTracers(sceneId));
 
     const forgeParsed = parseForgeSceneId(sceneId);
     if (forgeParsed) {
@@ -169,6 +180,9 @@ function initializeSlot(slot: LiveSimSlot): void {
       });
       engine.autoCycleEnabled = false;
       engine.setHeroCutsceneMode('MANUAL_ONLY');
+      engine.setSuppressStrayTracers(
+        forgeParsed.unitA === 'JET_STRIKE_FLIGHT' || forgeParsed.unitB === 'JET_STRIKE_FLIGHT',
+      );
       if (slot.grade === 'NVG_GREEN') engine.setOpticsMode('NVG_GREEN');
       else if (slot.grade === 'FLIR_WHOT') engine.setOpticsMode('FLIR_WHOT');
       return;
@@ -177,6 +191,7 @@ function initializeSlot(slot: LiveSimSlot): void {
     engine.selectScenario(scenarioId);
     engine.autoCycleEnabled = false;
     engine.setHeroCutsceneMode('MANUAL_ONLY');
+    engine.setSuppressStrayTracers(shouldSuppressStrayTracers(sceneId));
 
     switch (sceneId) {
       case 'SIM_PAN_CLASH': {

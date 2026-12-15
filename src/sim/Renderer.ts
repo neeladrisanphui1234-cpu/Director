@@ -1,4 +1,5 @@
 import { BattleEngine, CAMERA_PIVOT_Y, CANVAS_H, CANVAS_W, WORLD_W } from './BattleEngine';
+import { drawCountryRoundel, resolveCountryHardware } from './countryHardware';
 import { drawMastFlag, drawMountedFlag, drawTurretFlag } from './factionFlags';
 import type {
   CalloutBubble,
@@ -446,8 +447,21 @@ export class BattleRenderer {
 
     ctx.restore();
 
-    // Layer 4 (1.3x speed): Foreground drifting dust, ember sparks, foreground tracer streaks & subtle optical vignette
-    this.drawForegroundParallaxLayer(ctx, s, cam.x, cam.zoom, engine.scenarioElapsed, engine.opticsMode, engine.stylePreset);
+    const suppressForegroundTracers =
+      engine.suppressStrayTracers ||
+      (engine.isCloseUpCamera() && engine.cameraMode !== 'SOLDIER_RUN_RELOAD');
+
+    // Layer 4 (1.3x speed): Foreground drifting dust, ember sparks & subtle optical vignette
+    this.drawForegroundParallaxLayer(
+      ctx,
+      s,
+      cam.x,
+      cam.zoom,
+      engine.scenarioElapsed,
+      engine.opticsMode,
+      engine.stylePreset,
+      suppressForegroundTracers,
+    );
 
     // Style Pack Look & Post-Pass (BORDERLANDS_INK | WAR_DOC_MUTED | BLOOD_DRAGON_NEON | FLIR_RECON)
     this.applyStylePresetPostPass(ctx, engine, false);
@@ -847,6 +861,7 @@ export class BattleRenderer {
     time: number,
     opticsMode: BattleEngine['opticsMode'],
     stylePreset: StylePreset = 'BORDERLANDS_INK',
+    suppressTracers = false,
   ): void {
     const fgOffset = -(camX - WORLD_W * 0.5) * 1.3;
     const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
@@ -870,24 +885,22 @@ export class BattleRenderer {
       ctx.fill();
     }
 
-    // Occasional fast diagonal foreground ember / tracer pass
-    for (let i = 0; i < 4; i++) {
-      const cycle = (time * 0.55 + i * 0.25) % 1;
-      if (cycle < 0.28) {
-        const k = cycle / 0.28;
-        const dir = i % 2 === 0 ? 1 : -1;
-        const x0 = dir > 0 ? -120 + k * (CANVAS_W + 240) : CANVAS_W + 120 - k * (CANVAS_W + 240);
-        const y0 = 620 + i * 145 - k * 90;
-        ctx.strokeStyle = isNeon
-          ? i % 2 === 0 ? 'rgba(0, 245, 255, 0.55)' : 'rgba(255, 42, 133, 0.55)'
-          : isWarDoc
-            ? 'rgba(245, 158, 11, 0.4)'
-            : i % 2 === 0 ? 'rgba(253, 224, 71, 0.42)' : 'rgba(251, 146, 60, 0.38)';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x0 - dir * 75, y0 + 22);
-        ctx.stroke();
+    // Foreground diagonal streaks suppressed when tracer suppression is active (real gunfire tracers render via projectiles)
+    if (!suppressTracers && stylePreset === 'BLOOD_DRAGON_NEON') {
+      for (let i = 0; i < 2; i++) {
+        const cycle = (time * 0.55 + i * 0.45) % 1;
+        if (cycle < 0.22) {
+          const k = cycle / 0.22;
+          const dir = i % 2 === 0 ? 1 : -1;
+          const x0 = dir > 0 ? -120 + k * (CANVAS_W + 240) : CANVAS_W + 120 - k * (CANVAS_W + 240);
+          const y0 = 640 + i * 220 - k * 80;
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(0, 245, 255, 0.36)' : 'rgba(255, 42, 133, 0.36)';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x0 - dir * 58, y0 + 18);
+          ctx.stroke();
+        }
       }
     }
 
@@ -2068,6 +2081,7 @@ export class BattleRenderer {
     }
     ctx.restore();
 
+    const hw = resolveCountryHardware(pal);
     ctx.scale(u.facing, 1);
     if (u.hitFlash > 0.2) {
       ctx.fillStyle = '#ffffff';
@@ -2080,11 +2094,28 @@ export class BattleRenderer {
     }
     ctx.strokeStyle = isNeon ? pal.primary : this.getStyleInk(preset);
     ctx.beginPath();
-    ctx.moveTo(-28, 2);
-    ctx.lineTo(-22, -17);
-    ctx.lineTo(15, -17);
-    ctx.lineTo(30, -4);
-    ctx.lineTo(25, 2);
+    if (hw.tank === 'abrams_angular') {
+      // M1A2 Abrams long rear bustle + sharp composite cheek
+      ctx.moveTo(-36, 2);
+      ctx.lineTo(-34, -15);
+      ctx.lineTo(14, -17);
+      ctx.lineTo(31, -6);
+      ctx.lineTo(25, 2);
+    } else if (hw.tank === 'alkhalid_wedge' || hw.tank === 'ztz_wedge') {
+      // ZTZ-99A / Al-Khalid arrowhead wedge ERA turret
+      ctx.moveTo(-29, 2);
+      ctx.lineTo(-24, -16);
+      ctx.lineTo(10, -17);
+      ctx.lineTo(34, -6);
+      ctx.lineTo(22, 2);
+    } else {
+      // T-90M / Arjun cast-rounded dome with Kontakt-5 / Relikt ERA blocks
+      ctx.moveTo(-28, 2);
+      ctx.lineTo(-22, -17);
+      ctx.lineTo(15, -17);
+      ctx.lineTo(30, -4);
+      ctx.lineTo(25, 2);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -2107,6 +2138,12 @@ export class BattleRenderer {
     ctx.closePath();
     ctx.fill();
 
+    // T-90M / Arjun Shtora IR dazzlers on turret cheeks
+    if (hw.tank === 'arjun_t90' || hw.tank === 't90m_relikt') {
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(19, -11, 4, 4);
+    }
+
     if (u.reloadProgress > 0.05) {
       ctx.fillStyle = '#090d16';
       ctx.fillRect(-16, -24, 24, 4);
@@ -2123,6 +2160,7 @@ export class BattleRenderer {
     ctx.fillRect(-2, -21.5, 4, 2.5);
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(2, -26, 12, 3);
+    drawCountryRoundel(ctx, hw, -8, -8, 4.5);
 
     ctx.restore();
     ctx.restore();
@@ -2222,8 +2260,9 @@ export class BattleRenderer {
     ctx.restore();
   }
 
-  /** Layered Radar SAM Dome with elevated interceptor canister pod */
+  /** Layered Radar SAM Dome with country-accurate interceptor launcher (Akash / Patriot / S-400 / HQ-9) */
   private drawSamDome(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme): void {
+    const hw = resolveCountryHardware(pal);
     // Concrete base bunker
     ctx.fillStyle = u.hitFlash > 0.2 ? '#ffffff' : '#1e293b';
     ctx.beginPath();
@@ -2250,22 +2289,42 @@ export class BattleRenderer {
     ctx.arc(-10, -18, 15, Math.PI, 0);
     ctx.stroke();
 
-    // Quad SAM Canister Pod on right shoulder
+    // Country-specific SAM Launcher Pod on right shoulder
     ctx.strokeStyle = INK;
     ctx.lineWidth = 3;
     ctx.save();
     ctx.translate(16, -24);
-    const elevation = u.facing === 1 ? -0.68 : -Math.PI + 0.68;
+    const isVerticalTel = hw.sam === 's400_quad_tel' || hw.sam === 'hq9_quad_canister';
+    const elevation = isVerticalTel
+      ? -Math.PI * 0.48
+      : u.facing === 1
+        ? -0.68
+        : -Math.PI + 0.68;
     ctx.rotate(elevation);
-    ctx.fillStyle = pal.armor;
-    ctx.beginPath();
-    ctx.roundRect(-6, -12, 34, 22, 4);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = pal.armorHighlight;
-    ctx.fillRect(0, -8, 24, 5);
-    ctx.fillRect(0, 1, 24, 5);
+    if (hw.sam === 'akash_tri_rail') {
+      // Akash triple-rail exposed missiles
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-4, -8, 22, 16);
+      ctx.strokeRect(-4, -8, 22, 16);
+      ctx.fillStyle = '#f8fafc';
+      for (const my of [-7, 0, 7]) {
+        ctx.fillRect(0, my - 2, 32, 4);
+        ctx.fillStyle = '#ff9933';
+        ctx.fillRect(26, my - 2, 6, 4);
+        ctx.fillStyle = '#f8fafc';
+      }
+    } else {
+      ctx.fillStyle = pal.armor;
+      ctx.beginPath();
+      ctx.roundRect(-6, -12, isVerticalTel ? 42 : 34, isVerticalTel ? 24 : 22, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.armorHighlight;
+      ctx.fillRect(0, -8, isVerticalTel ? 32 : 24, 5);
+      ctx.fillRect(0, 1, isVerticalTel ? 32 : 24, 5);
+    }
     ctx.restore();
+    drawCountryRoundel(ctx, hw, -10, -26, 4.5);
   }
 
   /** Underground Nuclear Silo with animated sliding blast hatches & rising warhead */
@@ -2338,7 +2397,7 @@ export class BattleRenderer {
     ctx.stroke();
   }
 
-  /** Side-view stealth warship / escort destroyer OR sleek submarine on ocean channel */
+  /** Side-view country-authentic warship (Vikrant ski-jump / Ford CVN / Type 055 DDG / Borei SSBN) */
   private drawWarship(
     ctx: CanvasRenderingContext2D,
     u: Unit,
@@ -2346,6 +2405,7 @@ export class BattleRenderer {
     time = 0,
     drawLocalWaterBasin = false,
   ): void {
+    const hw = resolveCountryHardware(pal);
     ctx.save();
     ctx.scale(u.facing, 1);
 
@@ -2361,12 +2421,19 @@ export class BattleRenderer {
     ctx.fillRect(-74, -2, 148, 5);
 
     if (u.isSubmarine) {
-      // Sleek submarine hull + conning tower + VLS cells
+      const isBorei = hw.sub === 'borei_humpback';
+      // Sleek submarine hull + conning tower + Borei SLBM humpback when Russia/China
       ctx.fillStyle = u.hitFlash > 0.2 ? '#ffffff' : '#1e293b';
       ctx.beginPath();
       ctx.moveTo(-76, 1);
-      ctx.quadraticCurveTo(-72, -13, -44, -13);
-      ctx.lineTo(48, -13);
+      if (isBorei) {
+        ctx.quadraticCurveTo(-70, -14, -46, -16);
+        ctx.lineTo(-10, -18);
+        ctx.lineTo(48, -13);
+      } else {
+        ctx.quadraticCurveTo(-72, -13, -44, -13);
+        ctx.lineTo(48, -13);
+      }
       ctx.quadraticCurveTo(78, -10, 78, 1);
       ctx.closePath();
       ctx.fill();
@@ -2392,45 +2459,59 @@ export class BattleRenderer {
       return;
     }
 
-    // Hull
+    const isSkiCarrier = hw.ship === 'vikrant_ski_carrier';
+    const isFlatCarrier = hw.ship === 'ford_flat_carrier';
+
+    // Hull (Ski-jump INS Vikrant bow, Ford flat deck, or Type 055 / Frigate)
     ctx.fillStyle = u.hitFlash > 0.2 ? '#ffffff' : pal.armor;
     ctx.beginPath();
     ctx.moveTo(-68, 0);
     ctx.lineTo(-64, -18);
-    ctx.lineTo(50, -18);
-    ctx.lineTo(74, -22);
+    if (isSkiCarrier) {
+      ctx.lineTo(40, -18);
+      ctx.quadraticCurveTo(64, -22, 76, -30);
+    } else if (isFlatCarrier) {
+      ctx.lineTo(74, -20);
+    } else {
+      ctx.lineTo(50, -18);
+      ctx.lineTo(74, -22);
+    }
     ctx.lineTo(62, 0);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
     // Superstructure & radar mast
+    const islandX = isSkiCarrier || isFlatCarrier ? -42 : -36;
     ctx.fillStyle = '#1e293b';
     ctx.beginPath();
-    ctx.moveTo(-36, -18);
-    ctx.lineTo(-28, -36);
-    ctx.lineTo(14, -36);
-    ctx.lineTo(24, -18);
+    ctx.moveTo(islandX, -18);
+    ctx.lineTo(islandX + 8, -36);
+    ctx.lineTo(islandX + 44, -36);
+    ctx.lineTo(islandX + 52, -18);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = pal.primary;
-    ctx.fillRect(-16, -32, 22, 5);
+    ctx.fillRect(islandX + 16, -32, 22, 5);
     ctx.fillStyle = '#475569';
-    ctx.fillRect(-10, -52, 6, 16);
-    ctx.strokeRect(-10, -52, 6, 16);
+    ctx.fillRect(islandX + 22, -52, 6, 16);
+    ctx.strokeRect(islandX + 22, -52, 6, 16);
 
-    // Forward deck turret
-    ctx.fillStyle = pal.armorHighlight;
-    ctx.beginPath();
-    ctx.roundRect(30, -26, 16, 8, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(46, -24, 16, 3.5);
-    ctx.strokeRect(46, -24, 16, 3.5);
+    if (!isSkiCarrier && !isFlatCarrier) {
+      // Forward deck turret
+      ctx.fillStyle = pal.armorHighlight;
+      ctx.beginPath();
+      ctx.roundRect(30, -26, 16, 8, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(46, -24, 16, 3.5);
+      ctx.strokeRect(46, -24, 16, 3.5);
+    }
 
+    drawCountryRoundel(ctx, hw, -4, -9, 5);
     ctx.restore();
 
     if (u.alive) {
@@ -2631,6 +2712,7 @@ export class BattleRenderer {
   }
 
   private drawFighterJet(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme, preset: StylePreset = 'BORDERLANDS_INK'): void {
+    const hw = resolveCountryHardware(pal);
     const isNeon = preset === 'BLOOD_DRAGON_NEON';
     const isFlir = preset === 'FLIR_RECON';
     const ink = this.getStyleInk(preset);
@@ -2661,7 +2743,7 @@ export class BattleRenderer {
     }
     ctx.restore();
 
-    // 2. Dual Afterburner Plumes (Plasma jets in Neon, white-hot thermal core in FLIR)
+    // 2. Dual Afterburner Plumes
     for (const nozzleY of [-4.2, 4.2]) {
       const plumeLen = (isNeon || isFlir ? 54 : 44) * flicker;
       ctx.fillStyle = isNeon ? pal.primary : isFlir ? '#ffb020' : 'rgba(251, 146, 60, 0.88)';
@@ -2695,18 +2777,25 @@ export class BattleRenderer {
       }
     }
 
-    // 3. Swept Delta Wings (Forward-Cranked Plasma Interceptor geometry under BLOOD_DRAGON_NEON)
+    // 3. Country-Accurate Swept Wings + Optional Fore-Canards (Tejas/Rafale, J-20, Su-35/Su-57, F-35)
     ctx.save();
     ctx.scale(1, bankSquash);
     ctx.fillStyle = pal.armorShadow;
     ctx.strokeStyle = isNeon ? pal.primary : ink;
     ctx.lineWidth = 2.6;
+    const isCanard = hw.fighter === 'delta_canard' || hw.fighter === 'canard_stealth';
     ctx.beginPath();
     if (isNeon) {
       ctx.moveTo(-36, -5);
       ctx.lineTo(-46, -38);
       ctx.lineTo(-14, -34);
       ctx.lineTo(22, -6);
+    } else if (isCanard) {
+      // Wide compound delta wing
+      ctx.moveTo(-36, -4);
+      ctx.lineTo(-40, -35);
+      ctx.lineTo(-18, -32);
+      ctx.lineTo(14, -5);
     } else {
       ctx.moveTo(-22, -4);
       ctx.lineTo(-44, -33);
@@ -2724,6 +2813,11 @@ export class BattleRenderer {
       ctx.lineTo(-44, 38);
       ctx.lineTo(-10, 34);
       ctx.lineTo(22, 6);
+    } else if (isCanard) {
+      ctx.moveTo(-34, 4);
+      ctx.lineTo(-38, 35);
+      ctx.lineTo(-16, 32);
+      ctx.lineTo(14, 5);
     } else {
       ctx.moveTo(-20, 4);
       ctx.lineTo(-42, 32);
@@ -2734,8 +2828,22 @@ export class BattleRenderer {
     ctx.fill();
     ctx.stroke();
 
+    // Forward close-coupled canards for Tejas/Rafale (India/NATO) and J-20 (China)
+    if (isCanard && !isNeon) {
+      ctx.fillStyle = pal.armorHighlight;
+      for (const cy of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(14, cy * 5);
+        ctx.lineTo(8, cy * 16);
+        ctx.lineTo(19, cy * 14);
+        ctx.lineTo(24, cy * 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
     if (isNeon) {
-      // Glowing neon leading-edge wing trim
       ctx.strokeStyle = pal.tracer;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
@@ -2760,7 +2868,7 @@ export class BattleRenderer {
     }
     ctx.restore();
 
-    // 4. Stealth Chine Fuselage
+    // 4. Country Fuselage
     ctx.strokeStyle = isNeon ? pal.primary : ink;
     ctx.lineWidth = 2.8;
     ctx.fillStyle = u.hitFlash > 0.2 ? '#ffffff' : pal.armor;
@@ -2806,6 +2914,9 @@ export class BattleRenderer {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    // National roundel on fuselage & tail fin
+    drawCountryRoundel(ctx, hw, -14, -1, 4.2);
 
     // 6. Stealth Cockpit Canopy (Cyber Neon Visor in Blood Dragon)
     const canopyGrad = ctx.createLinearGradient(8, -16, 32, -4);
@@ -2972,11 +3083,22 @@ export class BattleRenderer {
     }
   }
 
+  private isProjectileSuppressed(p: Projectile, engine: BattleEngine): boolean {
+    if (p.kind !== 'bullet' && p.kind !== 'tracer_red' && p.kind !== 'tracer_cyan') {
+      return false;
+    }
+    return (
+      engine.suppressStrayTracers ||
+      (engine.isCloseUpCamera() && engine.cameraMode !== 'SOLDIER_RUN_RELOAD')
+    );
+  }
+
   private drawProjectile(
     ctx: CanvasRenderingContext2D,
     p: Projectile,
     engine: BattleEngine
   ): void {
+    if (this.isProjectileSuppressed(p, engine)) return;
     const angle = Math.atan2(p.vy, p.vx);
     const preset = engine.stylePreset;
     const isNeon = preset === 'BLOOD_DRAGON_NEON';
@@ -7783,7 +7905,7 @@ export class BattleRenderer {
 
     // Projectiles & Tracers in top-down space
     for (const p of engine.projectiles) {
-      if (!p.alive) continue;
+      if (!p.alive || this.isProjectileSuppressed(p, engine)) continue;
       const py = CAMERA_PIVOT_Y + (((p.id * 53) % 240) - 120);
       const theme = engine.factionThemes[p.faction];
       const ang = Math.atan2(p.vy * 0.25, p.vx);
@@ -8409,7 +8531,7 @@ export class BattleRenderer {
       }
 
       for (const p of engine.projectiles) {
-        if (!p.alive) continue;
+        if (!p.alive || this.isProjectileSuppressed(p, engine)) continue;
         const py = isBirdsEye ? CAMERA_PIVOT_Y + (((p.id * 53) % 240) - 120) : p.y;
         drawHotSpot(p.x, py, p.kind === 'bullet' ? 6 : 12, p.kind === 'bullet' ? 3 : 6);
       }

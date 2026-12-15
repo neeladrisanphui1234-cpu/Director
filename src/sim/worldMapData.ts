@@ -1,0 +1,935 @@
+import { resolveCountryHardware, type CountryHardwareProfile } from './countryHardware';
+import { drawStaticFlagRect, withAlpha } from './factionFlags';
+import { resolveFactionTheme } from './factionThemes';
+import type { Faction, FactionTheme, MapSpec, MapUnitKind, StylePreset } from './types';
+
+export type MapRegionKey =
+  | 'INDIA'
+  | 'PAKISTAN'
+  | 'USA'
+  | 'EUROPE'
+  | 'CHINA'
+  | 'TAIWAN'
+  | 'RUSSIA'
+  | 'UKRAINE'
+  | 'IRAN'
+  | 'ISRAEL';
+
+export interface MapRegionPolygon {
+  key: MapRegionKey;
+  label: string;
+  center: [number, number]; // [lon, lat]
+  color: string;
+  polygons: Array<Array<[number, number]>>; // rings of [lon, lat]
+}
+
+// Simplified recognizable editorial polygons ([lon, lat]) for featured geopolitical flashpoints
+export const WORLD_COUNTRY_POLYGONS: Record<MapRegionKey, MapRegionPolygon> = {
+  INDIA: {
+    key: 'INDIA',
+    label: 'INDIA',
+    center: [79.0, 22.0],
+    color: '#ff9933',
+    polygons: [
+      [
+        [72.5, 34.8], [76.2, 35.6], [79.2, 34.1], [78.6, 31.2], [81.0, 30.2],
+        [84.5, 28.0], [88.6, 27.6], [92.2, 27.9], [96.8, 28.4], [95.0, 25.0],
+        [92.8, 23.8], [89.1, 22.0], [86.8, 20.5], [82.6, 16.8], [80.3, 13.0],
+        [77.5, 8.1], [75.8, 11.2], [73.2, 16.5], [72.6, 20.4], [69.0, 22.5],
+        [68.4, 23.8], [70.9, 26.8], [73.9, 30.2], [74.4, 32.6],
+      ],
+    ],
+  },
+  PAKISTAN: {
+    key: 'PAKISTAN',
+    label: 'PAKISTAN',
+    center: [69.3, 30.0],
+    color: '#16a34a',
+    polygons: [
+      [
+        [61.6, 25.2], [62.5, 29.5], [66.5, 31.4], [69.4, 33.8], [71.5, 36.8],
+        [74.8, 36.6], [74.4, 32.7], [73.9, 30.2], [70.9, 26.8], [68.4, 24.0],
+        [66.8, 24.8],
+      ],
+    ],
+  },
+  USA: {
+    key: 'USA',
+    label: 'USA',
+    center: [-97.5, 39.0],
+    color: '#3b82f6',
+    polygons: [
+      [
+        [-124.6, 48.4], [-117.0, 49.0], [-104.0, 49.0], [-95.0, 49.0], [-84.5, 46.5],
+        [-75.5, 45.0], [-67.2, 47.2], [-70.2, 41.8], [-74.0, 40.5], [-76.0, 36.8],
+        [-80.8, 32.0], [-80.2, 25.2], [-82.8, 27.6], [-88.5, 30.3], [-97.1, 26.0],
+        [-101.2, 29.6], [-106.4, 31.8], [-117.1, 32.5], [-120.6, 34.5], [-124.2, 40.5],
+      ],
+      [
+        [-166.0, 60.0], [-162.0, 66.5], [-156.0, 71.2], [-141.0, 69.6], [-141.0, 60.2],
+        [-152.0, 58.2], [-161.0, 55.6],
+      ],
+    ],
+  },
+  EUROPE: {
+    key: 'EUROPE',
+    label: 'EUROPE / NATO',
+    center: [11.5, 49.5],
+    color: '#2563eb',
+    polygons: [
+      [
+        [-9.2, 38.6], [-9.0, 43.2], [-1.8, 43.4], [-4.6, 48.2], [2.4, 51.0],
+        [8.5, 54.8], [14.2, 54.0], [22.8, 54.4], [24.0, 50.0], [28.6, 45.2],
+        [26.2, 41.2], [22.5, 37.8], [18.5, 40.2], [15.5, 38.0], [12.4, 41.8],
+        [9.0, 44.4], [4.0, 43.3], [-5.5, 36.1],
+      ],
+      [
+        [-5.6, 50.1], [-5.2, 58.6], [-1.8, 57.6], [1.7, 52.5], [-1.0, 50.7],
+      ],
+      [
+        [5.0, 60.2], [10.8, 64.5], [20.5, 70.0], [29.0, 70.5], [28.2, 60.5],
+        [18.2, 59.3], [12.6, 55.6], [8.5, 57.1],
+      ],
+    ],
+  },
+  CHINA: {
+    key: 'CHINA',
+    label: 'CHINA',
+    center: [104.5, 35.5],
+    color: '#ef4444',
+    polygons: [
+      [
+        [75.2, 39.5], [82.0, 44.8], [90.5, 47.6], [103.5, 42.2], [116.5, 44.8],
+        [121.0, 52.8], [134.5, 48.2], [130.8, 42.5], [124.2, 39.8], [119.5, 39.2],
+        [122.4, 37.0], [121.8, 31.2], [120.5, 27.0], [114.2, 22.3], [108.0, 21.5],
+        [102.2, 22.5], [97.5, 24.5], [96.8, 28.4], [88.6, 27.6], [81.0, 30.2],
+        [78.5, 34.4],
+      ],
+    ],
+  },
+  TAIWAN: {
+    key: 'TAIWAN',
+    label: 'TAIWAN',
+    center: [120.9, 23.7],
+    color: '#38bdf8',
+    polygons: [
+      [
+        [120.2, 22.1], [120.0, 23.5], [120.8, 24.8], [121.9, 25.2], [121.6, 23.4], [120.9, 22.0],
+      ],
+    ],
+  },
+  RUSSIA: {
+    key: 'RUSSIA',
+    label: 'RUSSIA',
+    center: [62.0, 58.0],
+    color: '#dc2626',
+    polygons: [
+      [
+        [28.5, 59.8], [32.0, 69.2], [44.0, 68.2], [64.0, 72.5], [92.0, 76.2],
+        [135.0, 71.5], [174.0, 66.2], [162.0, 58.5], [142.0, 53.5], [134.5, 48.2],
+        [120.8, 52.8], [105.0, 50.2], [87.5, 49.5], [75.0, 54.5], [56.0, 51.2],
+        [44.5, 45.8], [39.0, 44.2], [38.2, 47.4], [32.4, 52.2], [28.0, 56.4],
+      ],
+    ],
+  },
+  UKRAINE: {
+    key: 'UKRAINE',
+    label: 'UKRAINE',
+    center: [31.2, 48.8],
+    color: '#facc15',
+    polygons: [
+      [
+        [22.4, 48.4], [24.2, 51.5], [32.4, 52.2], [38.4, 49.8], [38.2, 47.2],
+        [35.2, 45.2], [33.0, 44.5], [30.2, 46.2], [28.2, 45.4], [26.4, 48.1],
+      ],
+    ],
+  },
+  IRAN: {
+    key: 'IRAN',
+    label: 'IRAN',
+    center: [53.8, 32.4],
+    color: '#dc2626',
+    polygons: [
+      [
+        [44.2, 39.4], [48.6, 38.4], [54.0, 37.2], [61.2, 36.2], [61.6, 25.2],
+        [56.8, 26.8], [52.2, 27.6], [48.5, 30.0], [45.4, 34.4],
+      ],
+    ],
+  },
+  ISRAEL: {
+    key: 'ISRAEL',
+    label: 'ISRAEL',
+    center: [35.0, 31.4],
+    color: '#38bdf8',
+    polygons: [
+      [
+        [34.2, 31.2], [34.8, 32.8], [35.7, 33.3], [35.5, 31.4], [34.9, 29.5],
+      ],
+    ],
+  },
+};
+
+// Broad ambient continental silhouettes so the curved tactical globe feels geographically anchored
+const AMBIENT_CONTINENTS: Array<Array<[number, number]>> = [
+  // Africa + Arabia backdrop
+  [
+    [-17.0, 14.8], [-6.0, 35.8], [10.5, 37.0], [32.4, 31.4], [35.0, 31.0],
+    [40.0, 29.5], [59.5, 22.5], [52.0, 15.0], [43.5, 12.6], [51.2, 11.8],
+    [40.5, -10.5], [33.0, -26.0], [20.0, -34.8], [14.5, -22.5], [9.2, 4.0], [-7.5, 4.5],
+  ],
+  // South America
+  [
+    [-77.5, 9.5], [-61.5, 10.6], [-50.0, 1.5], [-35.0, -6.5], [-40.5, -22.0],
+    [-53.0, -33.5], [-67.5, -54.8], [-74.5, -45.5], [-71.5, -18.0], [-81.2, -4.6],
+  ],
+  // Australia
+  [
+    [114.2, -21.8], [129.0, -14.8], [142.5, -10.8], [153.5, -28.0], [149.8, -37.5],
+    [138.0, -35.5], [115.2, -34.0],
+  ],
+  // Southeast Asia / Indochina + Japan arc
+  [
+    [97.5, 24.5], [102.2, 22.5], [108.0, 21.5], [109.2, 12.0], [103.8, 1.4],
+    [100.2, 7.5], [98.5, 16.0],
+  ],
+  [
+    [130.5, 31.5], [136.5, 35.0], [141.5, 41.2], [145.0, 44.5], [140.2, 43.2], [133.0, 34.5],
+  ],
+];
+
+const REGION_ALIAS_TO_KEY: Record<string, MapRegionKey> = {
+  INDIA: 'INDIA',
+  IN: 'INDIA',
+  IND: 'INDIA',
+  LADAKH: 'INDIA',
+  DELHI: 'INDIA',
+  NEW_DELHI: 'INDIA',
+  PAKISTAN: 'PAKISTAN',
+  PK: 'PAKISTAN',
+  PAK: 'PAKISTAN',
+  ISLAMABAD: 'PAKISTAN',
+  USA: 'USA',
+  US: 'USA',
+  UNITED_STATES: 'USA',
+  AMERICA: 'USA',
+  WASHINGTON: 'USA',
+  EUROPE: 'EUROPE',
+  EU: 'EUROPE',
+  NATO: 'EUROPE',
+  BRUSSELS: 'EUROPE',
+  UK: 'EUROPE',
+  FRANCE: 'EUROPE',
+  GERMANY: 'EUROPE',
+  POLAND: 'EUROPE',
+  CHINA: 'CHINA',
+  CN: 'CHINA',
+  CHN: 'CHINA',
+  PRC: 'CHINA',
+  BEIJING: 'CHINA',
+  TAIWAN: 'TAIWAN',
+  TW: 'TAIWAN',
+  TWN: 'TAIWAN',
+  TAIPEI: 'TAIWAN',
+  RUSSIA: 'RUSSIA',
+  RU: 'RUSSIA',
+  RUS: 'RUSSIA',
+  MOSCOW: 'RUSSIA',
+  UKRAINE: 'UKRAINE',
+  UA: 'UKRAINE',
+  UKR: 'UKRAINE',
+  KYIV: 'UKRAINE',
+  IRAN: 'IRAN',
+  IR: 'IRAN',
+  IRN: 'IRAN',
+  TEHRAN: 'IRAN',
+  HORMUZ: 'IRAN',
+  ISRAEL: 'ISRAEL',
+  IL: 'ISRAEL',
+  ISR: 'ISRAEL',
+};
+
+export function resolveMapRegionKey(input?: string): MapRegionKey {
+  if (!input) return 'INDIA';
+  const norm = input.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (REGION_ALIAS_TO_KEY[norm]) return REGION_ALIAS_TO_KEY[norm];
+  for (const [k, v] of Object.entries(REGION_ALIAS_TO_KEY)) {
+    if (norm.includes(k)) return v;
+  }
+  return 'EUROPE';
+}
+
+const DEG2RAD = Math.PI / 180;
+
+function slerpLonLat(
+  from: [number, number],
+  to: [number, number],
+  frac: number,
+): [number, number] {
+  const lon1 = from[0] * DEG2RAD;
+  const lat1 = from[1] * DEG2RAD;
+  const lon2 = to[0] * DEG2RAD;
+  const lat2 = to[1] * DEG2RAD;
+
+  const x1 = Math.cos(lat1) * Math.cos(lon1);
+  const y1 = Math.cos(lat1) * Math.sin(lon1);
+  const z1 = Math.sin(lat1);
+
+  const x2 = Math.cos(lat2) * Math.cos(lon2);
+  const y2 = Math.cos(lat2) * Math.sin(lon2);
+  const z2 = Math.sin(lat2);
+
+  const dot = Math.max(-1, Math.min(1, x1 * x2 + y1 * y2 + z1 * z2));
+  const omega = Math.acos(dot);
+  if (omega < 0.0001) return [from[0], from[1]];
+
+  const sinO = Math.sin(omega);
+  const w1 = Math.sin((1 - frac) * omega) / sinO;
+  const w2 = Math.sin(frac * omega) / sinO;
+
+  const x = w1 * x1 + w2 * x2;
+  const y = w1 * y1 + w2 * y2;
+  const z = w1 * z1 + w2 * z2;
+
+  const lat = Math.atan2(z, Math.hypot(x, y)) / DEG2RAD;
+  const lon = Math.atan2(y, x) / DEG2RAD;
+  return [lon, lat];
+}
+
+function greatCircleDistanceDeg(a: [number, number], b: [number, number]): number {
+  const lon1 = a[0] * DEG2RAD;
+  const lat1 = a[1] * DEG2RAD;
+  const lon2 = b[0] * DEG2RAD;
+  const lat2 = b[1] * DEG2RAD;
+  const dot = Math.max(
+    -1,
+    Math.min(1, Math.sin(lat1) * Math.sin(lat2) + Math.cos(lat1) * Math.cos(lat2) * Math.cos(lon2 - lon1)),
+  );
+  return Math.acos(dot) / DEG2RAD;
+}
+
+export interface ProjectedPoint {
+  x: number;
+  y: number;
+  visible: boolean;
+  cosC: number;
+}
+
+function projectGlobePoint(
+  lonDeg: number,
+  latDeg: number,
+  centerLonDeg: number,
+  centerLatDeg: number,
+  globeRadiusPx: number,
+  cx: number,
+  cy: number,
+): ProjectedPoint {
+  const lam = lonDeg * DEG2RAD;
+  const phi = latDeg * DEG2RAD;
+  const lam0 = centerLonDeg * DEG2RAD;
+  const phi0 = centerLatDeg * DEG2RAD;
+
+  const cosPhi = Math.cos(phi);
+  const sinPhi = Math.sin(phi);
+  const cosPhi0 = Math.cos(phi0);
+  const sinPhi0 = Math.sin(phi0);
+  const dLam = lam - lam0;
+  const cosDLam = Math.cos(dLam);
+  const sinDLam = Math.sin(dLam);
+
+  const cosC = sinPhi0 * sinPhi + cosPhi0 * cosPhi * cosDLam;
+  const x = cx + globeRadiusPx * cosPhi * sinDLam;
+  const y = cy - globeRadiusPx * (cosPhi0 * sinPhi - sinPhi0 * cosPhi * cosDLam);
+  return { x, y, visible: cosC > -0.15, cosC };
+}
+
+function easeOutBack(t: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  const x = Math.max(0, Math.min(1, t));
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+function easeInOutCubic(t: number): number {
+  const x = Math.max(0, Math.min(1, t));
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+function tracePolyOnGlobe(
+  ctx: CanvasRenderingContext2D,
+  ring: Array<[number, number]>,
+  centerLon: number,
+  centerLat: number,
+  R: number,
+  cx: number,
+  cy: number,
+  offsetX = 0,
+  offsetY = 0,
+): boolean {
+  let started = false;
+  let visibleCount = 0;
+  ctx.beginPath();
+  for (let i = 0; i < ring.length; i++) {
+    const pt = projectGlobePoint(ring[i][0], ring[i][1], centerLon, centerLat, R, cx, cy);
+    if (pt.visible) visibleCount++;
+    const px = pt.x + offsetX;
+    const py = pt.y + offsetY;
+    if (!started) {
+      ctx.moveTo(px, py);
+      started = true;
+    } else {
+      ctx.lineTo(px, py);
+    }
+  }
+  ctx.closePath();
+  return visibleCount >= 2;
+}
+
+function resolveRegionTheme(key: MapRegionKey, fallbackThemes: Record<Faction, FactionTheme>, side: Faction): FactionTheme {
+  const byKey: Record<MapRegionKey, string> = {
+    INDIA: 'INDIA',
+    PAKISTAN: 'PAKISTAN',
+    USA: 'USA',
+    EUROPE: 'NATO',
+    CHINA: 'CHINA',
+    TAIWAN: 'TAIWAN',
+    RUSSIA: 'RUSSIA',
+    UKRAINE: 'UKRAINE',
+    IRAN: 'IRAN',
+    ISRAEL: 'ISRAEL',
+  };
+  return resolveFactionTheme(byKey[key]) ?? fallbackThemes[side];
+}
+
+function drawUnitOnGlobe(
+  ctx: CanvasRenderingContext2D,
+  unit: MapUnitKind,
+  x: number,
+  y: number,
+  ang: number,
+  hw: CountryHardwareProfile,
+  primary: string,
+  t: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+
+  if (unit === 'radar_sweep') {
+    for (let r = 0; r < 3; r++) {
+      const pulse = ((t * 1.15 + r * 0.33) % 1);
+      ctx.strokeStyle = withAlpha(primary, (1 - pulse) * 0.78);
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18 + pulse * 115, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.rotate(t * 2.2);
+    const sweepGrad = ctx.createLinearGradient(0, 0, 115, 0);
+    sweepGrad.addColorStop(0, withAlpha(primary, 0.55));
+    sweepGrad.addColorStop(1, withAlpha(primary, 0));
+    ctx.fillStyle = sweepGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 118, -0.35, 0.35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  // Contact shadow on globe curvature
+  ctx.fillStyle = 'rgba(2, 6, 14, 0.58)';
+  ctx.beginPath();
+  ctx.ellipse(8, 16, 26, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.rotate(ang);
+  if (unit === 'carrier') {
+    // Carrier / Naval group icon scaled from country hardware
+    const isSki = hw.ship === 'vikrant_ski_carrier';
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-32, -8);
+    ctx.lineTo(24, -10);
+    ctx.lineTo(isSki ? 38 : 34, 0);
+    ctx.lineTo(24, 10);
+    ctx.lineTo(-32, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = primary;
+    ctx.fillRect(-16, -2, 34, 4);
+    ctx.restore();
+    return;
+  }
+
+  if (unit === 'missile') {
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath();
+    ctx.moveTo(-14, -4);
+    ctx.lineTo(-42 - Math.sin(t * 36) * 8, 0);
+    ctx.lineTo(-14, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-16, -5);
+    ctx.lineTo(18, -5);
+    ctx.lineTo(30, 0);
+    ctx.lineTo(18, 5);
+    ctx.lineTo(-16, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = primary;
+    ctx.fillRect(-6, -3, 14, 6);
+    ctx.restore();
+    return;
+  }
+
+  // troop_jet: authentic silhouette hint (delta-canard vs stealth-chine vs twin-flanker vs light)
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  if (hw.fighter === 'delta_canard' || hw.fighter === 'canard_stealth') {
+    ctx.moveTo(32, 0);
+    ctx.lineTo(14, -6);
+    ctx.lineTo(6, -15);
+    ctx.lineTo(2, -6);
+    ctx.lineTo(-22, -26);
+    ctx.lineTo(-28, -26);
+    ctx.lineTo(-22, -4);
+    ctx.lineTo(-22, 4);
+    ctx.lineTo(-28, 26);
+    ctx.lineTo(-22, 26);
+    ctx.lineTo(2, 6);
+    ctx.lineTo(6, 15);
+    ctx.lineTo(14, 6);
+  } else if (hw.fighter === 'stealth_chine') {
+    ctx.moveTo(32, 0);
+    ctx.lineTo(8, -7);
+    ctx.lineTo(-10, -25);
+    ctx.lineTo(-22, -24);
+    ctx.lineTo(-28, -14);
+    ctx.lineTo(-20, 0);
+    ctx.lineTo(-28, 14);
+    ctx.lineTo(-22, 24);
+    ctx.lineTo(-10, 25);
+    ctx.lineTo(8, 7);
+  } else {
+    ctx.moveTo(32, 0);
+    ctx.lineTo(10, -5);
+    ctx.lineTo(-14, -26);
+    ctx.lineTo(-24, -26);
+    ctx.lineTo(-18, -6);
+    ctx.lineTo(-26, -11);
+    ctx.lineTo(-26, 11);
+    ctx.lineTo(-18, 6);
+    ctx.lineTo(-24, 26);
+    ctx.lineTo(-14, 26);
+    ctx.lineTo(10, 5);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = primary;
+  ctx.beginPath();
+  ctx.arc(-4, 0, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+export interface GlobeTargetAnchor {
+  x: number;
+  y: number;
+}
+
+/** Computes the exact screen-space target pin coordinate at progress `u` for match-cut zooming. */
+export function computeVoxGlobeCamera(
+  width: number,
+  height: number,
+  mapSpec: MapSpec,
+  u: number,
+): {
+  fromReg: MapRegionPolygon;
+  toReg: MapRegionPolygon;
+  centerLon: number;
+  centerLat: number;
+  R: number;
+  cx: number;
+  cy: number;
+  toScreen: ProjectedPoint;
+} {
+  const fromKey = resolveMapRegionKey(mapSpec.from);
+  const toKey = resolveMapRegionKey(mapSpec.to);
+  const fromReg = WORLD_COUNTRY_POLYGONS[fromKey];
+  const toReg = WORLD_COUNTRY_POLYGONS[toKey];
+
+  const distDeg = greatCircleDistanceDeg(fromReg.center, toReg.center);
+  const isLocalBorder = distDeg < 18;
+  const smoothU = easeInOutCubic(u);
+
+  const [centerLon, centerLat] = slerpLonLat(fromReg.center, toReg.center, 0.18 + smoothU * 0.82);
+
+  // Curved globe radius: zoomed wide enough at mid-arc for trans-oceanic routes, tight zoom on target pin by beat end
+  const baseRadius = isLocalBorder ? width * 2.15 : Math.max(width * 0.72, width * (1.28 - Math.min(0.56, distDeg / 160)));
+  const zoomCurve =
+    1.0 +
+    (isLocalBorder ? smoothU * 0.55 : Math.sin(smoothU * Math.PI) * -0.14 + Math.pow(smoothU, 1.5) * 0.62);
+  const R = baseRadius * zoomCurve;
+  const cx = width * 0.5;
+  const cy = height * 0.49;
+
+  const toScreen = projectGlobePoint(toReg.center[0], toReg.center[1], centerLon, centerLat, R, cx, cy);
+  return { fromReg, toReg, centerLon, centerLat, R, cx, cy, toScreen };
+}
+
+/**
+ * Renders a curved Vox-style tactical globe map beat:
+ * - Dark ocean grid & curved lat/lon graticule
+ * - Extruded country shadow cutouts + flag/highlight tints + glowing tactical borders
+ * - Animated dashed great-circle arc + moving hardware silhouette + overshoot pins + target reticle lock
+ */
+export function renderVoxGlobeMapBeat(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  mapSpec: MapSpec,
+  localT: number,
+  duration: number,
+  themes: Record<Faction, FactionTheme>,
+  stylePreset: StylePreset = 'BORDERLANDS_INK',
+): GlobeTargetAnchor {
+  const u = Math.max(0, Math.min(1, localT / Math.max(0.5, duration)));
+  const popU = easeOutBack(Math.min(1, u * 3.4));
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
+  const isMuted = stylePreset === 'WAR_DOC_MUTED';
+
+  const { fromReg, toReg, centerLon, centerLat, R, cx, cy, toScreen } = computeVoxGlobeCamera(
+    width,
+    height,
+    mapSpec,
+    u,
+  );
+  const fromTheme = resolveRegionTheme(fromReg.key, themes, 'blue');
+  const toTheme = resolveRegionTheme(toReg.key, themes, 'red');
+  const fromHw = resolveCountryHardware(fromTheme);
+
+  ctx.save();
+
+  // Plane 1 (Far, 0.5x parallax): Deep space + globe horizon atmosphere + ocean fill
+  ctx.fillStyle = isNeon ? '#050114' : isFlir ? '#04070d' : '#060c17';
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle starfield outside globe curvature
+  for (let i = 0; i < 48; i++) {
+    const sx = ((i * 197 + 41) % width);
+    const sy = ((i * 313 + 29) % height);
+    ctx.fillStyle = isNeon && i % 3 === 0 ? 'rgba(0,245,255,0.45)' : 'rgba(226,232,240,0.32)';
+    ctx.fillRect(sx, sy, 2, 2);
+  }
+
+  // Globe sphere clip & curved dark ocean gradient
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  const oceanGrad = ctx.createRadialGradient(cx - R * 0.2, cy - R * 0.25, R * 0.1, cx, cy, R);
+  if (isNeon) {
+    oceanGrad.addColorStop(0, '#130b36');
+    oceanGrad.addColorStop(0.75, '#090420');
+    oceanGrad.addColorStop(1, '#04010f');
+  } else if (isFlir) {
+    oceanGrad.addColorStop(0, '#141e2b');
+    oceanGrad.addColorStop(1, '#05080f');
+  } else {
+    oceanGrad.addColorStop(0, '#0f253d');
+    oceanGrad.addColorStop(0.68, '#091829');
+    oceanGrad.addColorStop(1, '#040b14');
+  }
+  ctx.fillStyle = oceanGrad;
+  ctx.fill();
+
+  // Glowing limb atmospheric halo along curved Earth horizon
+  ctx.strokeStyle = isNeon ? 'rgba(0,245,255,0.58)' : isFlir ? 'rgba(255,176,32,0.45)' : 'rgba(56,189,248,0.48)';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.clip();
+
+  // Curved tactical lat/lon graticule grid
+  ctx.strokeStyle = isNeon ? 'rgba(255, 42, 133, 0.2)' : 'rgba(56, 189, 248, 0.14)';
+  ctx.lineWidth = 1.4;
+  for (let lon = -165; lon <= 180; lon += 15) {
+    ctx.beginPath();
+    let started = false;
+    for (let lat = -75; lat <= 75; lat += 6) {
+      const pt = projectGlobePoint(lon, lat, centerLon, centerLat, R, cx, cy);
+      if (!pt.visible) {
+        started = false;
+        continue;
+      }
+      if (!started) {
+        ctx.moveTo(pt.x, pt.y);
+        started = true;
+      } else {
+        ctx.lineTo(pt.x, pt.y);
+      }
+    }
+    ctx.stroke();
+  }
+  for (let lat = -60; lat <= 75; lat += 15) {
+    ctx.beginPath();
+    let started = false;
+    for (let lon = -180; lon <= 180; lon += 6) {
+      const pt = projectGlobePoint(lon, lat, centerLon, centerLat, R, cx, cy);
+      if (!pt.visible) {
+        started = false;
+        continue;
+      }
+      if (!started) {
+        ctx.moveTo(pt.x, pt.y);
+        started = true;
+      } else {
+        ctx.lineTo(pt.x, pt.y);
+      }
+    }
+    ctx.stroke();
+  }
+
+  // Background landmass silhouettes (dark slate cutouts)
+  for (const ring of AMBIENT_CONTINENTS) {
+    if (tracePolyOnGlobe(ctx, ring, centerLon, centerLat, R, cx, cy, 6, 8)) {
+      ctx.fillStyle = 'rgba(2, 6, 12, 0.55)';
+      ctx.fill();
+    }
+    if (tracePolyOnGlobe(ctx, ring, centerLon, centerLat, R, cx, cy)) {
+      ctx.fillStyle = isMuted ? '#1e2631' : '#142334';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+  }
+
+  // Plane 2 (Mid, 1.0x): All named regions in dark muted cutout first, then featured `from` & `to` lifted cutouts
+  const regions = Object.values(WORLD_COUNTRY_POLYGONS);
+  for (const reg of regions) {
+    const isActive = reg.key === fromReg.key || reg.key === toReg.key;
+    if (isActive) continue;
+    for (const poly of reg.polygons) {
+      if (tracePolyOnGlobe(ctx, poly, centerLon, centerLat, R, cx, cy, 5, 7)) {
+        ctx.fillStyle = 'rgba(2, 6, 12, 0.55)';
+        ctx.fill();
+      }
+      if (tracePolyOnGlobe(ctx, poly, centerLon, centerLat, R, cx, cy)) {
+        ctx.fillStyle = isMuted ? '#242d3a' : '#182b3f';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Featured `from` & `to` Vox cutout blocks (shadow extrusion + tint fill + glowing border)
+  const featured: Array<{ reg: MapRegionPolygon; theme: FactionTheme; isDest: boolean }> = [
+    { reg: fromReg, theme: fromTheme, isDest: false },
+    ...(toReg.key !== fromReg.key ? [{ reg: toReg, theme: toTheme, isDest: true }] : []),
+  ];
+  for (const { reg, theme, isDest } of featured) {
+    const liftY = -4 * Math.min(1.1, popU);
+    const accent = isNeon ? (isDest ? '#ff2a85' : '#00f5ff') : isFlir ? '#ffb020' : theme.primary;
+    const borderCol = isNeon ? accent : isDest ? '#fca5a5' : '#7dd3fc';
+    for (const poly of reg.polygons) {
+      // Deep drop shadow cutout beneath lifted country tile
+      if (tracePolyOnGlobe(ctx, poly, centerLon, centerLat, R, cx, cy, 12, 18)) {
+        ctx.fillStyle = 'rgba(3, 6, 12, 0.85)';
+        ctx.fill();
+      }
+      if (tracePolyOnGlobe(ctx, poly, centerLon, centerLat, R, cx, cy, 0, liftY)) {
+        ctx.fillStyle = withAlpha(accent, isDest ? 0.38 : 0.44);
+        ctx.fill();
+
+        // Vox editorial subtle diagonal hatch inside highlighted country
+        ctx.save();
+        ctx.clip();
+        ctx.strokeStyle = withAlpha(theme.highlight, 0.2);
+        ctx.lineWidth = 3;
+        for (let hx = -width; hx < width * 2; hx += 18) {
+          ctx.beginPath();
+          ctx.moveTo(hx, 0);
+          ctx.lineTo(hx + height * 0.4, height);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Outer neon/glowing stroke + crisp ink border
+        ctx.shadowColor = accent;
+        ctx.shadowBlur = 16;
+        ctx.strokeStyle = borderCol;
+        ctx.lineWidth = 3.6;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+    }
+  }
+
+  // Plane 3 (Fore, 1.2x): Great-circle curved dashed vector arc + silhouette + target reticle lock
+  const arcSteps = 44;
+  const routePts: ProjectedPoint[] = [];
+  const arcSpan = Math.max(0.05, Math.min(1, u * 1.18));
+  for (let i = 0; i <= arcSteps; i++) {
+    const f = (i / arcSteps) * arcSpan;
+    const [lon, lat] = slerpLonLat(fromReg.center, toReg.center, f);
+    const pt = projectGlobePoint(lon, lat, centerLon, centerLat, R, cx, cy);
+    // Elevate arc subtly upward in mid-flight to mimic high-altitude trajectory curve
+    const arcLift = Math.sin((i / arcSteps) * arcSpan * Math.PI) * Math.min(110, R * 0.14);
+    routePts.push({ x: pt.x, y: pt.y - arcLift, visible: pt.visible, cosC: pt.cosC });
+  }
+
+  // Ground shadow arc on globe surface
+  ctx.strokeStyle = 'rgba(2, 6, 12, 0.55)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  for (let i = 0; i <= arcSteps; i++) {
+    const f = (i / arcSteps) * arcSpan;
+    const [lon, lat] = slerpLonLat(fromReg.center, toReg.center, f);
+    const pt = projectGlobePoint(lon, lat, centerLon, centerLat, R, cx, cy);
+    if (i === 0) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
+  }
+  ctx.stroke();
+
+  // Animated curved dashed trajectory line
+  const arcColor = isNeon ? '#00f5ff' : isFlir ? '#ffb020' : '#facc15';
+  ctx.save();
+  ctx.strokeStyle = arcColor;
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.setLineDash([18, 12]);
+  ctx.lineDashOffset = -localT * 65;
+  ctx.shadowColor = arcColor;
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  routePts.forEach((pt, idx) => {
+    if (idx === 0) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
+  });
+  ctx.stroke();
+  ctx.restore();
+
+  // Origin & Destination Overshoot Pop-in Pins + Country Flags
+  const fromPt = projectGlobePoint(fromReg.center[0], fromReg.center[1], centerLon, centerLat, R, cx, cy);
+  const pins: Array<{ pt: ProjectedPoint; reg: MapRegionPolygon; theme: FactionTheme; isTarget: boolean }> = [
+    { pt: fromPt, reg: fromReg, theme: fromTheme, isTarget: false },
+    { pt: toScreen, reg: toReg, theme: toTheme, isTarget: true },
+  ];
+
+  for (const pin of pins) {
+    if (!pin.pt.visible) continue;
+    const pinScale = Math.max(0.01, easeOutBack(Math.min(1, u * (pin.isTarget ? 2.4 : 4.0))));
+    ctx.save();
+    ctx.translate(pin.pt.x, pin.pt.y);
+    ctx.scale(pinScale, pinScale);
+
+    // Pin pulse ring
+    if (pin.isTarget) {
+      const lockR = 34 + Math.sin(localT * 8) * 5;
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, lockR, 0, Math.PI * 2);
+      ctx.stroke();
+      // Rotating tactical lock brackets
+      ctx.save();
+      ctx.rotate(localT * 1.4);
+      for (let b = 0; b < 4; b++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.beginPath();
+        ctx.moveTo(lockR - 8, -14);
+        ctx.lineTo(lockR + 10, -14);
+        ctx.lineTo(lockR + 10, -4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Center dot
+    ctx.fillStyle = pin.isTarget ? '#ef4444' : fromTheme.primary;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Vox-style floating country label + mini flag tag
+    const tagW = 196;
+    const tagH = 44;
+    const tagY = pin.isTarget ? -72 : 24;
+    ctx.fillStyle = 'rgba(9, 13, 22, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(-tagW * 0.5, tagY, tagW, tagH, 8);
+    ctx.fill();
+    ctx.strokeStyle = pin.isTarget ? '#ef4444' : pin.theme.highlight;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    drawStaticFlagRect(ctx, pin.theme, -tagW * 0.5 + 10, tagY + 10, 36, 24, pin.isTarget ? 'red' : 'blue');
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 18px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pin.reg.label.slice(0, 12), -tagW * 0.5 + 54, tagY + tagH * 0.5);
+    ctx.restore();
+  }
+
+  // Moving unit silhouette along the great-circle route
+  const head = routePts[routePts.length - 1];
+  const prev = routePts[Math.max(0, routePts.length - 3)];
+  const moveAng = Math.atan2(head.y - prev.y, head.x - prev.x);
+  const unitKind: MapUnitKind = mapSpec.unit ?? 'troop_jet';
+  drawUnitOnGlobe(
+    ctx,
+    unitKind,
+    unitKind === 'radar_sweep' ? toScreen.x : head.x,
+    unitKind === 'radar_sweep' ? toScreen.y : head.y,
+    moveAng,
+    fromHw,
+    fromTheme.primary,
+    localT,
+  );
+
+  ctx.restore(); // end globe clip
+
+  // Optional clean route label chip in lower safe area (respects Shorts framing)
+  if (mapSpec.label) {
+    const labelScale = Math.max(0.01, easeOutBack(Math.min(1, u * 3.0)));
+    ctx.save();
+    ctx.translate(width * 0.5, height * 0.77);
+    ctx.scale(labelScale, labelScale);
+    const txt = mapSpec.label.toUpperCase();
+    ctx.font = '800 26px "JetBrains Mono", monospace';
+    const tw = Math.min(width - 120, Math.max(320, ctx.measureText(txt).width + 64));
+    ctx.fillStyle = 'rgba(9, 13, 22, 0.9)';
+    ctx.beginPath();
+    ctx.roundRect(-tw * 0.5, -28, tw, 56, 12);
+    ctx.fill();
+    ctx.strokeStyle = isNeon ? '#00f5ff' : '#facc15';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(txt, 0, 1, tw - 32);
+    ctx.restore();
+  }
+
+  ctx.restore();
+  return { x: toScreen.x, y: toScreen.y };
+}
