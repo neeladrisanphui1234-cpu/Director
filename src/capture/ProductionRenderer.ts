@@ -1,3 +1,5 @@
+import type { NewspaperSpec } from '../sim/types';
+import { renderNewspaperBroadsheet } from '../sim/newspaperRenderer';
 import { ArrayBufferTarget as Mp4ArrayBufferTarget, Muxer as Mp4Muxer } from 'mp4-muxer';
 import { SoundEngine, type AudioPresetId } from '../audio/SoundEngine';
 import type {
@@ -151,6 +153,7 @@ export interface ProductionRenderOptions extends SceneRenderOptions {
   stylePreset?: StylePreset;
   sceneSpec?: SceneSpec;
   mapSpec?: MapSpec;
+  newspaperSpec?: NewspaperSpec;
 }
 
 export interface ShotCue {
@@ -173,6 +176,8 @@ export interface ShotCue {
   sceneSpec?: SceneSpec;
   /** Optional Vox-style animated globe map beat specification. */
   mapSpec?: MapSpec;
+  /** Optional Call of War / National Herald broadsheet newspaper cutout. */
+  newspaperSpec?: NewspaperSpec;
   /** Optional custom hook label shown during Beat 1. */
   hookLabel?: string;
   /** Documentary voiceover line synchronized with this beat. */
@@ -944,13 +949,19 @@ function drawBaseSceneWithOverlays(
   const activeStyle = opts.stylePreset ?? vox.stylePreset ?? 'BORDERLANDS_INK';
   const title = opts.titleOverride ?? def.label.toUpperCase();
   const subtitle = opts.subtitleOverride ?? def.subtitle;
-  const isSim = !opts.mapSpec && isLiveSimScene(sceneId);
+  const isSim = !opts.mapSpec && !opts.newspaperSpec && isLiveSimScene(sceneId);
   const resolvedCam = resolveCameraMode(opts.cameraMode);
 
   ctx.save();
   ctx.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
   const burnInCaptions = opts.burnInCaptions ?? false;
-  if (opts.mapSpec) {
+  if (opts.newspaperSpec) {
+    renderNewspaperBroadsheet(ctx, PRODUCTION_W, PRODUCTION_H, opts.newspaperSpec, animT);
+    applyBeatGradePostPass(ctx, opts.grade, animT, false);
+    if (burnInCaptions && (title || subtitle)) {
+      drawShortsVoCaption(ctx, title, subtitle, themes);
+    }
+  } else if (opts.mapSpec) {
     renderVoxGlobeMapBeat(
       ctx,
       PRODUCTION_W,

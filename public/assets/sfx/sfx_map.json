@@ -56,6 +56,16 @@
         "radar_tick": "tactical_tick.wav",
         "terminal_beep": "terminal_key.wav"
       }
+    },
+    "documentary_foley": {
+      "path": "assets/sfx/documentary_foley/",
+      "description": "Tactile paper roll-ins, broadsheet page turns, typewriter ticks, and marker scribbles",
+      "files": {
+        "page_turn": "page_turn.wav",
+        "paper_rustle": "paper_rustle.wav",
+        "typewriter_tick": "typewriter_tick.wav",
+        "marker_scribble": "marker_scribble.wav"
+      }
     }
   },
   "event_triggers": {
@@ -65,6 +75,8 @@
     "radar_ping": "halo_scifi_hud/radar_ping",
     "lock_on": "halo_scifi_hud/lock_on",
     "impact": "maxpayne_impacts/heavy_kick",
-    "whoosh_cut": "explosions_thumps/rocket_launch"
+    "whoosh_cut": "explosions_thumps/rocket_launch",
+    "paper_flip": "documentary_foley/page_turn",
+    "scribble": "documentary_foley/marker_scribble"
   }
 }

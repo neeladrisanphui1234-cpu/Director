@@ -177,6 +177,20 @@ export interface MapSpec {
   label?: string;
 }
 
+export interface NewspaperSpec {
+  masthead?: string;
+  edition?: string;
+  dateline?: string;
+  headline: string;
+  subhead?: string;
+  sideHeading?: string;
+  sideBody?: string;
+  bodyLeft?: string;
+  bodyRight?: string;
+  photoCaption?: string;
+  stamp?: string;
+}
+
 export type DropTool =
   | 'infantry'
   | 'tank'

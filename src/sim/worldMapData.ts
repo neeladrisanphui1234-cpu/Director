@@ -1,3 +1,12 @@
+import { geoOrthographic, geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import worldAtlas from 'world-atlas/countries-110m.json';
+
+const NATURAL_EARTH_COUNTRIES = feature(
+  worldAtlas as unknown as Parameters<typeof feature>[0],
+  (worldAtlas as unknown as { objects: { countries: Parameters<typeof feature>[1] } }).objects.countries,
+);
+
 import { resolveCountryHardware, type CountryHardwareProfile } from './countryHardware';
 import { drawStaticFlagRect, withAlpha } from './factionFlags';
 import { resolveFactionTheme } from './factionThemes';
@@ -653,6 +662,22 @@ export function renderVoxGlobeMapBeat(
     oceanGrad.addColorStop(1, '#040b14');
   }
   ctx.fillStyle = oceanGrad;
+  ctx.fill();
+
+  // Natural Earth 110m base landmasses projected via d3-geo
+  const neProj = geoOrthographic()
+    .scale(R)
+    .center([0, 0])
+    .rotate([-centerLon, -centerLat, 0])
+    .translate([cx, cy]);
+  const nePath = geoPath(neProj, ctx);
+  ctx.beginPath();
+  nePath(NATURAL_EARTH_COUNTRIES as unknown as Parameters<typeof nePath>[0]);
+  ctx.fillStyle = isNeon ? 'rgba(30, 18, 66, 0.85)' : isFlir ? 'rgba(30, 41, 59, 0.85)' : 'rgba(26, 42, 64, 0.9)';
+  ctx.fill();
+  ctx.strokeStyle = isNeon ? 'rgba(0, 245, 255, 0.25)' : 'rgba(148, 163, 184, 0.28)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
   ctx.fill();
 
   // Glowing limb atmospheric halo along curved Earth horizon

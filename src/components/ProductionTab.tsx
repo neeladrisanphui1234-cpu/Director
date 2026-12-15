@@ -11,6 +11,7 @@ import {
   type ForgeMapId,
   type ForgeUnitPreset,
   type MapSpec,
+  NewspaperSpec,
   type OpticsMode,
   type ScenarioId,
   type SceneSpec,
@@ -837,6 +838,7 @@ export function ProductionTab({
               sfx?: string;
               sceneSpec?: SceneSpec;
               mapSpec?: MapSpec;
+              newspaperSpec?: NewspaperSpec;
             }>;
           };
 
@@ -937,6 +939,7 @@ export function ProductionTab({
               sfx: beat.sfx?.trim() || undefined,
               sceneSpec: beat.sceneSpec ?? resolved.def.sceneSpec,
               mapSpec: beat.mapSpec,
+              newspaperSpec: beat.newspaperSpec,
               voText: narrationText,
             });
           }
