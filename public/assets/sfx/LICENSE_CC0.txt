@@ -1,0 +1,9 @@
+Compute & Iron — Director SFX Pack (v1.0.0)
+License: CC0 1.0 Universal (Public Domain — commercial use allowed, no attribution required)
+
+Sources:
+- Kenney.nl Audio Packs (https://kenney.nl/assets)
+- SpritePilot CC0 Game SFX (https://spritepilot.com/free-game-assets/sound-effects)
+- Voicefinder CC0 SFX Library (Freesound / BigSoundBank / OpenGameArt CC0 1.0)
+
+Audio Spec: 48 kHz, 16-bit PCM WAV, Mono, -14 LUFS / -1.0 dBTP, leading silence trimmed.
