@@ -5,7 +5,101 @@ export type ScenarioId =
   | 'antarctica'
   | 'ladakh';
 
+export type StylePreset =
+  | 'BORDERLANDS_INK'
+  | 'WAR_DOC_MUTED'
+  | 'BLOOD_DRAGON_NEON'
+  | 'FLIR_RECON';
+
+export const STYLE_PRESETS: Array<{
+  id: StylePreset;
+  label: string;
+  shortLabel: string;
+  description: string;
+  swatches: [string, string, string];
+}> = [
+  {
+    id: 'BORDERLANDS_INK',
+    label: 'Borderlands Ink',
+    shortLabel: 'Ink Cel',
+    description: 'Bold dark ink outlines, 3-band cel shading, comic halftone accents',
+    swatches: ['#090d16', '#38bdf8', '#f59e0b'],
+  },
+  {
+    id: 'WAR_DOC_MUTED',
+    label: 'War Doc Muted',
+    shortLabel: 'Doc Muted',
+    description: 'Desaturated slate/ash grade, warm amber lamps & blasts, soft vignette',
+    swatches: ['#334155', '#94a3b8', '#f59e0b'],
+  },
+  {
+    id: 'BLOOD_DRAGON_NEON',
+    label: 'Blood Dragon Neon',
+    shortLabel: 'Synth Neon',
+    description: '#0b0320 synth night sky, cyan/magenta horizon grid, neon rim & CRT scanlines',
+    swatches: ['#0b0320', '#00f5ff', '#ff2a85'],
+  },
+  {
+    id: 'FLIR_RECON',
+    label: 'FLIR Recon',
+    shortLabel: 'FLIR Recon',
+    description: 'High-contrast monochrome/amber thermal signatures & clean recon reticle HUD',
+    swatches: ['#0a0e14', '#ffb020', '#f8fafc'],
+  },
+];
+
+export type ForgeMapId =
+  | 'CITY_SKYLINE'
+  | 'MOUNTAIN_RIDGE'
+  | 'DESERT_CORRIDOR'
+  | 'COASTAL_BEACHHEAD'
+  | 'NAVAL_STRAIT'
+  | 'ARCTIC_OUTPOST';
+
+export type ForgeUnitPreset =
+  | 'TANK_COLUMN'
+  | 'MLRS_BATTERY'
+  | 'SAM_BATTERY'
+  | 'INFANTRY_MARCH'
+  | 'AMPHIBIOUS_LANDING'
+  | 'JET_STRIKE_FLIGHT'
+  | 'HELO_FAST_ROPE'
+  | 'SUB_TORPEDO_SALVO';
+
+export type ForgeStagePhase = 'IDLE' | 'DEPLOY' | 'AIM' | 'FIRE' | 'IMPACT';
+
+export interface ForgeVignetteState {
+  active: boolean;
+  mapId: ForgeMapId;
+  unitA: ForgeUnitPreset;
+  unitB: ForgeUnitPreset;
+  phase: ForgeStagePhase;
+  timer: number;
+}
+
+export const FORGE_MAPS: Array<{ id: ForgeMapId; label: string; scenarioId: ScenarioId }> = [
+  { id: 'CITY_SKYLINE', label: 'City Skyline', scenarioId: 'city_skyline' },
+  { id: 'MOUNTAIN_RIDGE', label: 'Mountain Ridge', scenarioId: 'ladakh' },
+  { id: 'DESERT_CORRIDOR', label: 'Desert Corridor', scenarioId: 'ladakh' },
+  { id: 'COASTAL_BEACHHEAD', label: 'Coastal Beachhead', scenarioId: 'taiwan' },
+  { id: 'NAVAL_STRAIT', label: 'Naval Strait', scenarioId: 'hormuz' },
+  { id: 'ARCTIC_OUTPOST', label: 'Arctic Outpost', scenarioId: 'antarctica' },
+];
+
+export const FORGE_UNITS: Array<{ id: ForgeUnitPreset; label: string; shortLabel: string }> = [
+  { id: 'TANK_COLUMN', label: 'Tank Column', shortLabel: 'Tanks' },
+  { id: 'MLRS_BATTERY', label: 'MLRS Battery', shortLabel: 'MLRS' },
+  { id: 'SAM_BATTERY', label: 'SAM Battery', shortLabel: 'SAMs' },
+  { id: 'INFANTRY_MARCH', label: 'Infantry March', shortLabel: 'Infantry' },
+  { id: 'AMPHIBIOUS_LANDING', label: 'Amphibious Landing', shortLabel: 'Amphib' },
+  { id: 'JET_STRIKE_FLIGHT', label: 'Jet Strike Flight', shortLabel: 'Jets' },
+  { id: 'HELO_FAST_ROPE', label: 'Helo Fast-Rope', shortLabel: 'Helos' },
+  { id: 'SUB_TORPEDO_SALVO', label: 'Sub Torpedo Salvo', shortLabel: 'Subs' },
+];
+
 export type OpticsMode = 'TAC_COLOR' | 'FLIR_WHOT' | 'NVG_GREEN';
+
+export type BeatGrade = 'STANDARD' | 'NVG_GREEN' | 'FLIR_WHOT' | 'NOIR_BORDER';
 
 export type CameraMode =
   | 'PAN_CLASH'
@@ -233,6 +327,8 @@ export interface Unit {
   flareCooldown?: number;
   afterburnerPulse?: number;
   barrelHeat?: number;
+  isSubmarine?: boolean;
+  isMlrs?: boolean;
 }
 
 export type ProjectileKind =
@@ -586,6 +682,10 @@ export interface SimHudSnapshot {
   scenarioSubtitle: string;
   cameraMode: CameraMode;
   opticsMode: OpticsMode;
+  stylePreset?: StylePreset;
+  forgeActive?: boolean;
+  forgePhase?: ForgeStagePhase;
+  forgeMapId?: ForgeMapId;
   scenarioElapsed: number;
   scenarioDuration: number;
   blueAlive: number;

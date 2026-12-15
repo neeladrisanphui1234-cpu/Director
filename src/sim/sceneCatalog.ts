@@ -1,4 +1,5 @@
 import type { ArchetypeKind, LightPreset } from './sceneArchetypes';
+import { FORGE_MAPS, FORGE_UNITS, type ForgeMapId, type ForgeUnitPreset, type ScenarioId } from './types';
 
 export type SceneGroup =
   | 'AIR_ORBITAL'
@@ -15,6 +16,8 @@ export type SceneGroup =
   | 'AFTERMATH_CEASEFIRE'
   | 'STRATEGIC_CIVIC'
   | 'MODERN_ESCALATION'
+  | 'DIRECTOR_CUTSCENES'
+  | 'SLICE_OF_LIFE'
   | 'LIVE_SIM';
 
 export const SCENE_IDS = [
@@ -66,6 +69,12 @@ export const SCENE_IDS = [
   'SIM_CHOPPER_MAYDAY', 'SIM_SHIP_SINKING', 'SIM_MEDIC_EVAC',
   'SIM_TANK_CREW', 'SIM_SOLDIER_ADVANCE', 'SIM_SATELLITE_STRIKE',
   'SIM_NIGHT_VISION', 'SIM_DRONE_SWARM', 'SIM_NUKE_BUNKER',
+  // 117–122 Borderlands 2.5D Directorial Cutscenes
+  'CUTSCENE_FALLEN_BROTHER', 'CUTSCENE_HOME_FRONT_WAIT', 'CUTSCENE_LAST_TRANSMISSION',
+  'CUTSCENE_EVAC_LAST_SEAT', 'CUTSCENE_WAR_ROOM_SATIRE', 'CUTSCENE_EMPTY_OUTPOST_DAWN',
+  // 123–128 Everyday Slice-of-Life Scenes
+  'LIFE_MORNING_COOKING', 'LIFE_LAUNDRY_WASH', 'LIFE_HOUSE_CLEANING',
+  'LIFE_CHAI_MORNING_NEWS', 'LIFE_DELHI_STREET_COMMUTE', 'LIFE_APARTMENT_BLACKOUT',
 ] as const;
 
 export type SceneId = (typeof SCENE_IDS)[number];
@@ -82,6 +91,8 @@ export interface SceneDef {
   subtitle: string;
   /** Short description fed to the Director AI so it can pick scenes by intent. */
   aiHint: string;
+  /** True when synthesized dynamically because sceneId was missing from SCENE_CATALOG. */
+  isFallback?: boolean;
 }
 
 type Row = [SceneId, SceneGroup, ArchetypeKind, LightPreset, number, string, string, string];
@@ -227,6 +238,22 @@ const ROWS: Row[] = [
   ['SIM_NIGHT_VISION', 'LIVE_SIM', 'spec_ops_urban', 'night', 6, 'Sim: Night Vision', 'NVG OPTICS · NIGHT ASSAULT', 'active nighttime infantry and armor clash viewed through green NVG night-vision'],
   ['SIM_DRONE_SWARM', 'LIVE_SIM', 'air_orbital', 'dusk', 6, 'Sim: Drone Swarm', 'SWARM DIVE · FLAK DEFENSE', 'kamikaze drone swarm diving through air-defense flak and SAM interceptors'],
   ['SIM_NUKE_BUNKER', 'LIVE_SIM', 'war_room_palace', 'night', 8, 'Sim: Nuke Bunker', 'STRATEGIC LAUNCH · SHOCKWAVE', '4-act nuclear launch bunker key-turn, missile ascent, reentry, and shockwave'],
+
+  // 117–122 Borderlands 2.5D Directorial Cutscenes
+  ['CUTSCENE_FALLEN_BROTHER', 'DIRECTOR_CUTSCENES', 'aftermath_map', 'storm', 6, 'Cutscene: Fallen Brother', '3-CUT · MEMORIAL RIDGE', 'three-cut memorial cutscene: wide ash ridge silhouette, helmet and dog-tags close-up, slow pan into smoke'],
+  ['CUTSCENE_HOME_FRONT_WAIT', 'DIRECTOR_CUTSCENES', 'industry_civilian', 'night', 6, 'Cutscene: Home Front Wait', '3-CUT · DISTANT FLASH', 'three-cut home front cutscene: warm lamp and untouched cup, window silhouette, pull-back on horizon flash'],
+  ['CUTSCENE_LAST_TRANSMISSION', 'DIRECTOR_CUTSCENES', 'air_orbital', 'night', 6, 'Cutscene: Last Transmission', '3-CUT · SIGNAL LOST', 'three-cut cockpit cutscene: cracked visor close-up, pulsing green radio waveform, fading radar blip to static'],
+  ['CUTSCENE_EVAC_LAST_SEAT', 'DIRECTOR_CUTSCENES', 'spec_ops_urban', 'dusk', 6, 'Cutscene: Evac Last Seat', '3-CUT · LAST RAMP', 'three-cut dustoff evacuation: low-angle chopper ramp in dust, close-up hand grab, banking climb with flares'],
+  ['CUTSCENE_WAR_ROOM_SATIRE', 'DIRECTOR_CUTSCENES', 'war_room_palace', 'night', 6, 'Cutscene: War Room Satire', '3-CUT · HOTLINE PANIC', 'dry-comic war room cutscene: overhead map table, whip-pan commanders tossing folders, freeze-frame comic callout'],
+  ['CUTSCENE_EMPTY_OUTPOST_DAWN', 'DIRECTOR_CUTSCENES', 'border_flag', 'dawn', 6, 'Cutscene: Empty Outpost Dawn', '2-CUT · QUIET BORDER', 'quiet two-cut ending: tight sandbagged post in warm dawn light pulling back across an empty border ridge'],
+
+  // 123–128 Everyday Slice-of-Life Scenes
+  ['LIFE_MORNING_COOKING', 'SLICE_OF_LIFE', 'industry_civilian', 'dawn', 6, 'Morning Cooking', 'KITCHEN STOVE · RISING STEAM', 'warm morning kitchen stove and pan with rising curling steam and articulated cook stirring breakfast'],
+  ['LIFE_LAUNDRY_WASH', 'SLICE_OF_LIFE', 'industry_civilian', 'day', 6, 'Laundry Wash', 'COURTYARD LINE · BREEZE & RIPPLES', 'sunny courtyard or balcony with swaying clotheslines, water bucket ripples, and articulated figure hanging laundry'],
+  ['LIFE_HOUSE_CLEANING', 'SLICE_OF_LIFE', 'industry_civilian', 'day', 6, 'House Cleaning', 'LIVING ROOM · SWEEP & MOP', 'sunlit living room interior with articulated figure sweeping and mopping amid floating dust motes'],
+  ['LIFE_CHAI_MORNING_NEWS', 'SLICE_OF_LIFE', 'industry_civilian', 'dawn', 6, 'Chai & Morning News', 'BALCONY TEA · STEAM & PAPER', 'morning balcony tea table with steaming chai pour, articulated reader, and fluttering morning newspaper'],
+  ['LIFE_DELHI_STREET_COMMUTE', 'SLICE_OF_LIFE', 'industry_civilian', 'dawn', 6, 'Delhi Street Commute', 'MORNING INTERSECTION · RICKSHAWS', 'busy Delhi morning street intersection with bobbing auto-rickshaws, scooters, articulated commuters, and dust'],
+  ['LIFE_APARTMENT_BLACKOUT', 'SLICE_OF_LIFE', 'industry_civilian', 'night', 6, 'Apartment Blackout', 'POWER CUT · TORCH & FAN', 'apartment interior as power snaps off, ceiling fan spins down, and emergency torchlight illuminates the room'],
 ];
 
 export const SCENE_CATALOG: SceneDef[] = ROWS.map(
@@ -258,6 +285,8 @@ export const SCENE_GROUP_LABELS: Record<SceneGroup, string> = {
   AFTERMATH_CEASEFIRE: 'Aftermath & Ceasefire (78–80)',
   STRATEGIC_CIVIC: 'Strategic & Civic (81–83)',
   MODERN_ESCALATION: 'Modern & Escalation (84–100)',
+  DIRECTOR_CUTSCENES: 'Directorial Cutscenes (2.5D)',
+  SLICE_OF_LIFE: 'Slice of Life (Daily Routine)',
   LIVE_SIM: 'Live Battlefield (Sim)',
 };
 
@@ -276,17 +305,156 @@ export const SCENE_GROUP_ORDER: SceneGroup[] = [
   'AFTERMATH_CEASEFIRE',
   'STRATEGIC_CIVIC',
   'MODERN_ESCALATION',
+  'DIRECTOR_CUTSCENES',
+  'SLICE_OF_LIFE',
   'LIVE_SIM',
 ];
 
 const BY_ID = new Map<SceneId, SceneDef>(SCENE_CATALOG.map((d) => [d.id, d]));
 
-export function getSceneById(id: SceneId): SceneDef {
-  return BY_ID.get(id) as SceneDef;
+if (typeof localStorage !== 'undefined') {
+  try {
+    const saved = localStorage.getItem('sustain_custom_scenes_v1');
+    if (saved) {
+      const parsed: SceneDef[] = JSON.parse(saved);
+      for (const s of parsed) {
+        if (!BY_ID.has(s.id)) {
+          BY_ID.set(s.id, s);
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export interface ParsedForgeSceneId {
+  rawId: string;
+  mapId: ForgeMapId;
+  scenarioId: ScenarioId;
+  unitA: ForgeUnitPreset;
+  unitB: ForgeUnitPreset;
+}
+
+const FORGE_MAP_SET = new Set<string>(FORGE_MAPS.map((m) => m.id));
+const FORGE_UNIT_SET = new Set<string>(FORGE_UNITS.map((u) => u.id));
+
+function resolveForgeMap(raw?: string): ForgeMapId {
+  const norm = (raw ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (FORGE_MAP_SET.has(norm)) return norm as ForgeMapId;
+  if (norm.includes('CITY')) return 'CITY_SKYLINE';
+  if (norm.includes('DESERT')) return 'DESERT_CORRIDOR';
+  if (norm.includes('COAST') || norm.includes('BEACH')) return 'COASTAL_BEACHHEAD';
+  if (norm.includes('NAVAL') || norm.includes('STRAIT') || norm.includes('HORMUZ')) return 'NAVAL_STRAIT';
+  if (norm.includes('ARCTIC') || norm.includes('POLAR') || norm.includes('ICE')) return 'ARCTIC_OUTPOST';
+  return 'MOUNTAIN_RIDGE';
+}
+
+function resolveForgeUnit(raw?: string): ForgeUnitPreset {
+  const norm = (raw ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (FORGE_UNIT_SET.has(norm)) return norm as ForgeUnitPreset;
+  if (norm.includes('MLRS') || norm.includes('ROCKET')) return 'MLRS_BATTERY';
+  if (norm.includes('SAM') || norm.includes('AIR_DEFENSE')) return 'SAM_BATTERY';
+  if (norm.includes('INFANTRY') || norm.includes('TROOP') || norm.includes('SOLDIER')) return 'INFANTRY_MARCH';
+  if (norm.includes('AMPHIB')) return 'AMPHIBIOUS_LANDING';
+  if (norm.includes('JET') || norm.includes('FIGHTER') || norm.includes('STRIKE')) return 'JET_STRIKE_FLIGHT';
+  if (norm.includes('HELO') || norm.includes('CHOPPER') || norm.includes('ROPE')) return 'HELO_FAST_ROPE';
+  if (norm.includes('SUB') || norm.includes('TORPEDO')) return 'SUB_TORPEDO_SALVO';
+  return 'TANK_COLUMN';
+}
+
+export function isForgeSceneId(id: string): boolean {
+  return id.trim().toUpperCase().startsWith('FORGE:');
+}
+
+export function formatForgeSceneId(
+  mapId: ForgeMapId,
+  unitA: ForgeUnitPreset,
+  unitB: ForgeUnitPreset,
+): SceneId {
+  return `FORGE:${mapId}:${unitA}_VS_${unitB}` as SceneId;
+}
+
+export function parseForgeSceneId(id: string): ParsedForgeSceneId | null {
+  const trimmed = id.trim().toUpperCase();
+  if (!trimmed.startsWith('FORGE:')) return null;
+  const parts = trimmed.split(':');
+  const mapPart = parts[1] ?? 'MOUNTAIN_RIDGE';
+  const matchupPart = parts.slice(2).join(':') || 'TANK_COLUMN_VS_TANK_COLUMN';
+  const vsSplit = matchupPart.split('_VS_');
+  const mapId = resolveForgeMap(mapPart);
+  const unitA = resolveForgeUnit(vsSplit[0]);
+  const unitB = resolveForgeUnit(vsSplit[1] ?? vsSplit[0]);
+  const scenarioId = FORGE_MAPS.find((m) => m.id === mapId)?.scenarioId ?? 'ladakh';
+  return {
+    rawId: formatForgeSceneId(mapId, unitA, unitB),
+    mapId,
+    scenarioId,
+    unitA,
+    unitB,
+  };
+}
+
+export function getSceneById(id: string): SceneDef {
+  const existing = BY_ID.get(id as SceneId);
+  if (existing) return existing;
+
+  const forgeParsed = parseForgeSceneId(id);
+  if (forgeParsed) {
+    const mapMeta = FORGE_MAPS.find((m) => m.id === forgeParsed.mapId);
+    const unitAMeta = FORGE_UNITS.find((u) => u.id === forgeParsed.unitA);
+    const unitBMeta = FORGE_UNITS.find((u) => u.id === forgeParsed.unitB);
+    const forgeDef: SceneDef = {
+      id: id as SceneId,
+      index: 900,
+      group: 'LIVE_SIM',
+      label: `Forge · ${unitAMeta?.shortLabel ?? forgeParsed.unitA} vs ${unitBMeta?.shortLabel ?? forgeParsed.unitB}`,
+      archetype: 'armor_mountain',
+      light: forgeParsed.mapId === 'CITY_SKYLINE' ? 'night' : 'dusk',
+      durationSec: 6.5,
+      subtitle: `${(mapMeta?.label ?? forgeParsed.mapId).toUpperCase()} · STAGED LIVE BATTLE VIGNETTE`,
+      aiHint: `Forge vignette on ${forgeParsed.mapId}: ${forgeParsed.unitA} vs ${forgeParsed.unitB}`,
+      isFallback: false,
+    };
+    BY_ID.set(id as SceneId, forgeDef);
+    return forgeDef;
+  }
+
+  const fallback: SceneDef = {
+    id: id as SceneId,
+    index: 999,
+    group: 'LIVE_SIM',
+    label: id.replace(/_/g, ' ').toUpperCase(),
+    archetype: 'armor_mountain',
+    light: 'night',
+    durationSec: 5.5,
+    subtitle: 'CUSTOM TACTICAL SCENE · SUSTAINED LIBRARY',
+    aiHint: `Custom sustained scene: ${id}`,
+    isFallback: true,
+  };
+  BY_ID.set(id as SceneId, fallback);
+  return fallback;
+}
+
+export function saveCustomSceneToLibrary(def: SceneDef): void {
+  BY_ID.set(def.id, def);
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const existing = localStorage.getItem('sustain_custom_scenes_v1');
+      const list: SceneDef[] = existing ? JSON.parse(existing) : [];
+      const filtered = list.filter((x) => x.id !== def.id);
+      filtered.push(def);
+      localStorage.setItem('sustain_custom_scenes_v1', JSON.stringify(filtered));
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export function isSceneId(v: string): v is SceneId {
-  return BY_ID.has(v as SceneId);
+  if (isForgeSceneId(v)) return true;
+  const entry = BY_ID.get(v as SceneId);
+  return Boolean(entry && !entry.isFallback);
 }
 
 export function scenesInGroup(g: SceneGroup): SceneDef[] {

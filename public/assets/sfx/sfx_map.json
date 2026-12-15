@@ -1,0 +1,70 @@
+{
+  "version": "1.0.0",
+  "description": "Mapping table for arcade/tactical game SFX (Mini Militia, Project I.G.I., Max Payne, Halo) and event-locked triggers.",
+  "categories": {
+    "minimilita_arcadeguns": {
+      "path": "assets/sfx/minimilita_arcadeguns/",
+      "description": "Snappy 2D arcade gunshots, SMG/rifle bursts, and reload clacks",
+      "files": {
+        "pistol_shot": "pistol_snap.wav",
+        "smg_burst": "smg_burst_rapid.wav",
+        "rifle_shot": "tactical_rifle.wav",
+        "reload_click": "reload_clip.wav"
+      }
+    },
+    "igi_tactical": {
+      "path": "assets/sfx/igi_tactical/",
+      "description": "Tactical stealth ballistics, pin pull, and silenced snaps",
+      "files": {
+        "stealth_shot": "suppressed_shot.wav",
+        "pin_pull": "grenade_pin.wav",
+        "bolt_action": "boltaction_reload.wav"
+      }
+    },
+    "maxpayne_impacts": {
+      "path": "assets/sfx/maxpayne_impacts/",
+      "description": "Heavy bullet punch, slow-mo bass thuds, and concrete hits",
+      "files": {
+        "body_hit": "flesh_punch.wav",
+        "concrete_impact": "concrete_thud.wav",
+        "heavy_kick": "heavy_impact.wav"
+      }
+    },
+    "halo_scifi_hud": {
+      "path": "assets/sfx/halo_scifi_hud/",
+      "description": "Sci-fi energy shields, targeting lock beeps, and radar pings",
+      "files": {
+        "radar_ping": "radar_sweep.wav",
+        "lock_on": "target_lock.wav",
+        "shield_recharge": "energy_shield.wav",
+        "hud_click": "hud_blip.wav"
+      }
+    },
+    "explosions_thumps": {
+      "path": "assets/sfx/explosions_thumps/",
+      "description": "Grenade explosions, rocket roars, and deep low-end sub drops",
+      "files": {
+        "grenade_explosion": "grenade_boom.wav",
+        "rocket_launch": "rocket_whoosh.wav",
+        "sub_drop": "sub_thump.wav"
+      }
+    },
+    "radar_ui": {
+      "path": "assets/sfx/radar_ui/",
+      "description": "Clean tactical ticks, radar sweeps, and terminal beeps",
+      "files": {
+        "radar_tick": "tactical_tick.wav",
+        "terminal_beep": "terminal_key.wav"
+      }
+    }
+  },
+  "event_triggers": {
+    "gunshot": "minimilita_arcadeguns/pistol_shot",
+    "burst": "minimilita_arcadeguns/smg_burst",
+    "explosion": "explosions_thumps/grenade_explosion",
+    "radar_ping": "halo_scifi_hud/radar_ping",
+    "lock_on": "halo_scifi_hud/lock_on",
+    "impact": "maxpayne_impacts/heavy_kick",
+    "whoosh_cut": "explosions_thumps/rocket_launch"
+  }
+}

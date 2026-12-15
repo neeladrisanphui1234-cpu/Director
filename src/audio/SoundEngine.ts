@@ -1,8 +1,11 @@
+export type AudioPresetId = 'cinematic' | 'combat_heavy' | 'dialogue_focus';
+
 export interface SoundEngineOptions {
   context?: BaseAudioContext;
   seed?: number;
   startMuted?: boolean;
   offline?: boolean;
+  audioPreset?: AudioPresetId;
 }
 
 export interface DuckWindow {
@@ -59,6 +62,7 @@ export class SoundEngine {
         seed: options.seed,
         muted: options.startMuted,
         offline: options.offline,
+        audioPreset: options.audioPreset,
       });
     }
   }
@@ -110,7 +114,7 @@ export class SoundEngine {
 
   public attachContext(
     ctx: BaseAudioContext,
-    opts?: { seed?: number; muted?: boolean; offline?: boolean },
+    opts?: { seed?: number; muted?: boolean; offline?: boolean; audioPreset?: AudioPresetId },
   ): void {
     if (opts?.seed !== undefined) {
       this.setSeed(opts.seed);
@@ -147,6 +151,95 @@ export class SoundEngine {
     this.streamDest = null;
 
     this.initGraph(ctx);
+    if (opts?.audioPreset) {
+      this.setAudioPreset(opts.audioPreset);
+    }
+  }
+
+  public setAudioPreset(presetId: AudioPresetId): void {
+    if (!this.sfxBus || !this.voGain || !this.compressor || !this.lowShelf || !this.voPresence) return;
+    const now = this.ctx ? Math.max(0, this.ctx.currentTime) : 0;
+    switch (presetId) {
+      case 'combat_heavy':
+        this.sfxBus.gain.setValueAtTime(1.25, now);
+        this.voGain.gain.setValueAtTime(0.95, now);
+        this.lowShelf.gain.setValueAtTime(4.0, now);
+        this.voPresence.gain.setValueAtTime(2.0, now);
+        this.compressor.threshold.setValueAtTime(-20, now);
+        this.compressor.ratio.setValueAtTime(12, now);
+        break;
+      case 'dialogue_focus':
+        this.sfxBus.gain.setValueAtTime(0.8, now);
+        this.voGain.gain.setValueAtTime(1.15, now);
+        this.lowShelf.gain.setValueAtTime(1.5, now);
+        this.voPresence.gain.setValueAtTime(4.5, now);
+        this.compressor.threshold.setValueAtTime(-14, now);
+        this.compressor.ratio.setValueAtTime(8, now);
+        break;
+      case 'cinematic':
+      default:
+        this.sfxBus.gain.setValueAtTime(1.0, now);
+        this.voGain.gain.setValueAtTime(1.0, now);
+        this.lowShelf.gain.setValueAtTime(2.5, now);
+        this.voPresence.gain.setValueAtTime(2.5, now);
+        this.compressor.threshold.setValueAtTime(-16, now);
+        this.compressor.ratio.setValueAtTime(10, now);
+        break;
+    }
+  }
+
+  private explosionPunch = 1.45;
+  private ambientDuckDepthDb = -14;
+
+  public setExplosionPunch(val: number): void {
+    this.explosionPunch = Math.max(0.5, Math.min(3.0, val));
+  }
+
+  public setAmbientDuckDepth(db: number): void {
+    this.ambientDuckDepthDb = Math.max(-24, Math.min(0, db));
+  }
+
+  public testExplosion(): void {
+    this.unlock();
+    this.playExplosion(1.5, 0);
+  }
+
+  public testSiren(): void {
+    this.unlock();
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 4; i++) {
+      this.playAlarmKlaxon(false, now + i * 0.38);
+    }
+  }
+
+  public testTank(): void {
+    this.unlock();
+    this.playTankFire(0);
+  }
+
+  public testRocket(): void {
+    this.unlock();
+    this.playRocketRoar(2.0);
+  }
+
+  public setVoVolume(vol: number): void {
+    if (!this.voGain) return;
+    const now = this.ctx ? Math.max(0, this.ctx.currentTime) : 0;
+    this.voGain.gain.setValueAtTime(Math.max(0, Math.min(2, vol)), now);
+  }
+
+  public setSfxVolume(vol: number): void {
+    if (!this.sfxBus) return;
+    const now = this.ctx ? Math.max(0, this.ctx.currentTime) : 0;
+    this.sfxBus.gain.setValueAtTime(Math.max(0, Math.min(2, vol)), now);
+  }
+
+  public setMasterVolume(vol: number): void {
+    if (!this.masterGain) return;
+    const now = this.ctx ? Math.max(0, this.ctx.currentTime) : 0;
+    this.masterGain.gain.setValueAtTime(Math.max(0, Math.min(2, vol)), now);
   }
 
   private createSoftClipperCurve(drive = 1.65): Float32Array<ArrayBuffer> {
@@ -611,858 +704,34 @@ export class SoundEngine {
     const maxOffset = Math.max(0.2, dur - 0.15);
     const v = variant.toUpperCase();
 
-    const isQuietOrCivic =
-      v.includes('CEASEFIRE') ||
-      v.includes('SANCTIONS') ||
-      v.includes('EMBARGO') ||
-      v.includes('FIELD_HOSPITAL') ||
-      v.includes('REFUGEE') ||
-      v.includes('AIRPORT_EVAC') ||
-      v.includes('DIPLOMATIC_EMBASSY') ||
-      v.includes('EMERGENCY_CABINET') ||
-      v.includes('WAR_ROOM') ||
-      v.includes('RED_PHONE') ||
-      v.includes('MAP_PIN') ||
-      v.includes('BREAKING_NEWS') ||
-      v.includes('TICKER') ||
-      v.includes('VICTORY_OR_STALEMATE') ||
-      v.includes('BURNING_WRECKAGE') ||
-      v.includes('SHELL_FACTORY') ||
-      v.includes('NUCLEAR_FACILITY') ||
-      v.includes('LNG_VALVE') ||
-      v.includes('CLEANROOM') ||
-      v.includes('GRID_ARC') ||
-      v.includes('PORT_BLOCKADE') ||
-      v.includes('CAPITAL_FLAG_RALLY') ||
-      v.includes('FLAG_RAISE_OUTPOST') ||
-      v.includes('INFANTRY_BATTALION_MARCH') ||
-      v.includes('MOUNTAIN_TROOP_COLUMN') ||
-      v.includes('DUAL_FLAG_SHOWDOWN') ||
-      v.includes('RESERVIST_MOBILIZATION') ||
-      v.includes('BORDER_GATE_STANDOFF') ||
-      v.includes('PARATROOPER_PARADE_LOAD') ||
-      v.includes('RADAR_BORDER_WALL') ||
-      v.includes('SNIPER_WINDAGE_DIAL') ||
-      v.includes('HALO_NIGHT_DROP') ||
-      v.includes('TUNNEL_THERMAL_SWEEP') ||
-      v.includes('EW_SIGNAL_BLACKOUT') ||
-      v.includes('CYBER_OPS') ||
-      v.includes('SPY_RECON') ||
-      v.includes('GPS_SPOOF') ||
-      v.includes('SUBSEA_CABLE_SEVER') ||
-      v.includes('SAT_COMMS_DISH_JAM') ||
-      v.includes('DEFCON_BOARD_FLIP') ||
-      v.includes('UN_COUNCIL_VETO') ||
-      v.includes('AIS_TRANSPONDER_DARK') ||
-      v.includes('SWIFT_BANK_CUTOFF') ||
-      v.includes('METRO_BUNKER_SHELTER') ||
-      v.includes('URBAN_RUINS_OVERWATCH') ||
-      v.includes('TIMELINE_WAR_CALENDAR') ||
-      v.includes('POW_BRIDGE_EXCHANGE') ||
-      v.includes('FPV_DRONE_COCKPIT') ||
-      v.includes('USV_DRONE_BOAT_RUN') ||
-      v.includes('SIM_BIRDS_EYE') ||
-      v.includes('SIM_SOLDIER_RELOAD') ||
-      v.includes('SIM_SOLDIER_ADVANCE') ||
-      v.includes('SIM_CHOPPER_MAYDAY') ||
-      v.includes('SIM_MEDIC_EVAC') ||
-      v.includes('SIM_SATELLITE_STRIKE') ||
-      v.includes('SIM_NIGHT_VISION') ||
-      v.includes('SIM_NUKE_BUNKER');
-
+    // Event-locked arcade & tactical game SFX (Mini Militia, IGI, Max Payne, Halo)
+    // Zero background whooshes, wind beds, or continuous drones.
     if (isBeatOne) {
-      if (isQuietOrCivic) {
-        this.playRoomTone(Math.min(1.1, dur * 0.4), t0 + 0.02);
-      } else {
-        this.playLaunchSlam(t0 + 0.03);
-        this.playOrbitLaserPing(true, t0 + Math.min(0.14, maxOffset));
-      }
-    } else if (!isQuietOrCivic) {
-      this.playRadioPTT(-0.15, t0 + 0.04);
+      this.playOrbitLaserPing(true, t0 + 0.05);
+      this.playKeyTurnClick(0, t0 + Math.min(0.2, maxOffset));
     }
 
-    // 0. Live Battlefield (Sim) scenes 101–116
-    if (v.startsWith('SIM_')) {
-      if (v === 'SIM_NUKE_BUNKER') {
-        const sc = dur / 8.0;
-        this.playRoomTone(Math.min(dur * 0.3, 2.2 * sc), t0 + 0.02);
-        this.playAlarmKlaxon(true, t0 + Math.min(0.12 * sc, maxOffset));
-        this.playKeyTurnClick(0, t0 + Math.min(0.42 * sc, maxOffset));
-        this.playKeyTurnClick(1, t0 + Math.min(0.9 * sc, maxOffset));
-        this.playKeyTurnClick(2, t0 + Math.min(1.38 * sc, maxOffset));
-        this.playLaunchSlam(t0 + Math.min(1.72 * sc, maxOffset));
-        this.playRocketRoar(Math.max(0.6, 2.0 * sc), t0 + Math.min(2.2 * sc, maxOffset));
-        this.playStageSepClunk(t0 + Math.min(4.4 * sc, maxOffset));
-        this.playReentryWhistle(Math.max(0.45, 0.9 * sc), t0 + Math.min(4.85 * sc, maxOffset));
-        this.playNukeBoom(true, t0 + Math.min(5.9 * sc, maxOffset));
-        return;
-      }
-      if (v === 'SIM_CHOPPER_MAYDAY') {
-        this.playDistantRotorMurmur(dur, t0 + 0.02);
-        this.playChopperMaydayAudio(dur, t0 + 0.04);
-        for (let off = 0.14; off < maxOffset - 0.3; off += 0.55) {
-          this.playCockpitWarningBeep(t0 + off);
-        }
-        this.playRadioSquelch(t0 + Math.min(dur * 0.68, maxOffset));
-        this.playExplosion(0.95, 0, t0 + Math.min(dur * 0.92, maxOffset));
-        return;
-      }
-      if (v === 'SIM_SHIP_SINKING') {
-        this.playRushingWater(dur, t0 + 0.02);
-        this.playShipHullGroan(dur, t0 + 0.04);
-        this.playShipHullCrunch(t0 + Math.min(0.18, maxOffset));
-        for (let off = 0.24; off < maxOffset - 0.35; off += 0.85) {
-          this.playNavalKlaxon(t0 + off);
-        }
-        this.playExplosion(0.85, 0, t0 + Math.min(dur * 0.88, maxOffset));
-        return;
-      }
-      if (v === 'SIM_MEDIC_EVAC') {
-        this.playUrbanWindBed(dur, t0 + 0.02);
-        this.playFlareHiss(Math.min(dur * 0.85, 4.2), t0 + 0.04);
-        for (let off = 0.35; off < Math.min(dur * 0.78, maxOffset); off += 0.54) {
-          this.playCprThump(t0 + off);
-        }
-        this.playDistantRotorMurmur(Math.max(0.8, dur * 0.42), t0 + Math.min(dur * 0.58, maxOffset));
-        return;
-      }
-      if (v === 'SIM_TANK_CREW') {
-        this.playDieselConvoyRumble(dur, t0 + 0.02);
-        this.playBreechSlam(t0 + Math.min(dur * 0.25, maxOffset));
-        this.playTankFire(0, t0 + Math.min(dur * 0.42, maxOffset));
-        this.playArmorBreachSpark(t0 + Math.min(dur * 0.66, maxOffset));
-        this.playCockpitWarningBeep(t0 + Math.min(dur * 0.72, maxOffset));
-        return;
-      }
-      if (v === 'SIM_SOLDIER_ADVANCE' || v === 'SIM_SOLDIER_RELOAD') {
-        this.playUrbanWindBed(dur, t0 + 0.02);
-        for (let st = 0.22; st < Math.min(dur * 0.45, maxOffset); st += 0.38) {
-          this.playFootstep(t0 + st);
-        }
-        this.playReloadClick(-0.1, t0 + Math.min(dur * 0.42, maxOffset));
-        this.playReloadClick(0.1, t0 + Math.min(dur * 0.58, maxOffset));
-        this.playReloadClick(0, t0 + Math.min(dur * 0.7, maxOffset));
-        this.playRifle(0, t0 + Math.min(dur * 0.8, maxOffset));
-        if (dur >= 3.2) {
-          this.playRifle(0.12, t0 + Math.min(dur * 0.86, maxOffset));
-          this.playRifle(-0.08, t0 + Math.min(dur * 0.92, maxOffset));
-        }
-        return;
-      }
-      if (v === 'SIM_SATELLITE_STRIKE') {
-        this.playSatelliteOrbitHum(dur, t0 + 0.02);
-        this.playDigitalDataBed(dur, t0 + 0.04);
-        this.playOrbitLaserPing(false, t0 + Math.min(dur * 0.35, maxOffset));
-        this.playOrbitLaserPing(true, t0 + Math.min(dur * 0.65, maxOffset));
-        this.playExplosion(0.95, 0, t0 + Math.min(dur * 0.9, maxOffset));
-        return;
-      }
-      if (v === 'SIM_DOGFIGHT_JET_GIMBAL') {
-        this.playJetTurbineBed(dur, false, t0 + 0.02);
-        this.playJetFlybyWhoosh(Math.min(2.2, dur * 0.5), t0 + Math.min(0.18, maxOffset));
-        this.playFlareHiss(Math.min(1.6, dur * 0.42), t0 + Math.min(dur * 0.28, maxOffset));
-        this.playJetMissile(0.18, t0 + Math.min(dur * 0.48, maxOffset));
-        this.playOrbitLaserPing(true, t0 + Math.min(dur * 0.62, maxOffset));
-        this.playExplosion(0.82, -0.15, t0 + Math.min(dur * 0.78, maxOffset));
-        return;
-      }
-      if (v === 'SIM_DRONE_SWARM') {
-        this.playUrbanWindBed(dur, t0 + 0.02);
-        this.playDroneBuzzImpact(false, dur, t0 + 0.04);
-        this.playHeavyGun(-0.2, t0 + Math.min(dur * 0.28, maxOffset));
-        this.playMissileLaunch(0.2, t0 + Math.min(dur * 0.46, maxOffset));
-        this.playExplosion(0.88, -0.1, t0 + Math.min(dur * 0.68, maxOffset));
-        if (dur >= 3.2) {
-          this.playExplosion(0.85, 0.2, t0 + Math.min(dur * 0.85, maxOffset));
-        }
-        return;
-      }
-      if (v === 'SIM_TANK_GIMBAL' || v === 'SIM_SHELL_XRAY') {
-        this.playDieselConvoyRumble(dur, t0 + 0.02);
-        this.playTankFire(-0.1, t0 + Math.min(0.25, maxOffset));
-        if (v === 'SIM_SHELL_XRAY') {
-          this.playReentryWhistle(Math.min(0.7, dur * 0.25), t0 + Math.min(dur * 0.34, maxOffset));
-          this.playArmorBreachSpark(t0 + Math.min(dur * 0.56, maxOffset));
-        }
-        this.playExplosion(0.95, 0.12, t0 + Math.min(dur * 0.64, maxOffset));
-        this.playBreechSlam(t0 + Math.min(dur * 0.8, maxOffset));
-        return;
-      }
-      if (v === 'SIM_TROOPS_SAM_CHAOS') {
-        this.playUrbanWindBed(dur, t0 + 0.02);
-        this.playDieselConvoyRumble(dur, t0 + 0.04);
-        this.playOrbitLaserPing(true, t0 + Math.min(0.22, maxOffset));
-        this.playMissileLaunch(-0.25, t0 + Math.min(dur * 0.3, maxOffset));
-        for (let off = 0.18; off < maxOffset - 0.25; off += 0.95) {
-          this.playRifle(off % 2 === 0 ? -0.3 : 0.3, t0 + off);
-        }
-        this.playExplosion(0.88, 0.15, t0 + Math.min(dur * 0.72, maxOffset));
-        return;
-      }
-      if (v === 'SIM_BIRDS_EYE') {
-        this.playUrbanWindBed(dur, t0 + 0.02);
-        this.playDigitalDataBed(dur, t0 + 0.04);
-        for (let off = 0.25; off < maxOffset - 0.3; off += 1.3) {
-          this.playTelemetryTicks(4, t0 + off);
-          this.playTankFire(-0.25, t0 + Math.min(off + 0.28, maxOffset));
-          this.playExplosion(0.62, 0.2, t0 + Math.min(off + 0.75, maxOffset));
-        }
-        return;
-      }
-      // SIM_PAN_CLASH & SIM_NIGHT_VISION
-      this.playUrbanWindBed(dur, t0 + 0.02);
-      if (v === 'SIM_NIGHT_VISION') {
-        this.playDigitalDataBed(dur, t0 + 0.04);
-      } else {
-        this.playDieselConvoyRumble(dur, t0 + 0.04);
-      }
-      for (let off = 0.16; off < maxOffset - 0.25; off += 0.95) {
-        this.playRifle(-0.28, t0 + off);
-        if (off + 0.24 <= maxOffset) this.playRifle(0.28, t0 + off + 0.24);
-      }
-      this.playTankFire(-0.12, t0 + Math.min(dur * 0.36, maxOffset));
-      this.playExplosion(0.92, 0.15, t0 + Math.min(dur * 0.66, maxOffset));
-      this.playRadioSquelch(t0 + Math.min(dur * 0.86, maxOffset));
-      return;
-    }
-
-    // 1. Strategic Launch / Heavy Ordnance & Underground Silos
-    if (
-      v.includes('SILO') ||
-      v.includes('BUNKER_BUSTER') ||
-      v.includes('HYPERSONIC')
-    ) {
-      if (v.includes('SILO')) {
-        // Silo hatch unsealing & missile rising (hydraulic + klaxon + cryogenic steam, no explosion!)
-        this.playAlarmKlaxon(true, t0 + Math.min(0.18, maxOffset));
-        this.playIndustrialPress(t0 + Math.min(0.35, maxOffset));
-        this.playBreechSlam(t0 + Math.min(dur * 0.45, maxOffset));
-        this.playFlareHiss(Math.min(1.6, dur * 0.42), t0 + Math.min(dur * 0.5, maxOffset));
-      } else {
-        this.playJetTurbineBed(dur, false, t0 + 0.02);
-        this.playAlarmKlaxon(true, t0 + Math.min(0.22, maxOffset));
-        if (dur >= 3.2) {
-          this.playAlarmKlaxon(true, t0 + Math.min(dur * 0.36, maxOffset));
-        }
-        if (v.includes('BUNKER_BUSTER')) {
-          this.playReentryWhistle(Math.min(1.3, dur * 0.32), t0 + Math.min(dur * 0.28, maxOffset));
-        } else {
-          this.playMissileLaunch(0, t0 + Math.min(dur * 0.42, maxOffset));
-        }
-        this.playExplosion(1.05, 0, t0 + Math.min(dur * 0.72, maxOffset));
-      }
-      return;
-    }
-
-    // 2. Sanctions / Embargo / UN Council Veto (dry quiet room + crisp paper & stamp foley)
-    if (v.includes('SANCTIONS') || v.includes('EMBARGO') || v.includes('UN_COUNCIL_VETO')) {
-      this.playRoomTone(dur, t0 + 0.02);
-      this.playPaperRustle(t0 + Math.min(0.14, maxOffset));
-      this.playStampThud(t0 + Math.min(dur * 0.36, maxOffset));
-      this.playPaperRustle(t0 + Math.min(dur * 0.62, maxOffset));
-      if (v.includes('UN_COUNCIL_VETO') && dur >= 3.0) {
-        this.playStampThud(t0 + Math.min(dur * 0.78, maxOffset));
-      } else {
-        this.playPaperRustle(t0 + Math.min(dur * 0.84, maxOffset));
-      }
-      return;
-    }
-
-    // 3. Ceasefire Signing (dry diplomatic hall air + pen & treaty rustles)
-    if (v.includes('CEASEFIRE')) {
-      this.playRoomTone(dur, t0 + 0.02);
-      this.playPaperRustle(t0 + Math.min(0.24, maxOffset));
-      this.playPenScratchChime(t0 + Math.min(dur * 0.38, maxOffset));
-      if (dur >= 4.0) {
-        this.playPaperRustle(t0 + Math.min(dur * 0.68, maxOffset));
-        this.playPenScratchChime(t0 + Math.min(dur * 0.78, maxOffset));
-      }
-      return;
-    }
-
-    // 4. Victory / Stalemate Map (dry digital shimmer + telemetry pings + final stamp)
-    if (v.includes('VICTORY_OR_STALEMATE')) {
-      this.playDigitalDataBed(dur, t0 + 0.02);
-      for (let off = 0.25; off < maxOffset; off += 1.45) {
-        this.playTelemetryTicks(4, t0 + off);
-        this.playOrbitLaserPing(off + 0.6 >= dur * 0.5, t0 + Math.min(off + 0.35, maxOffset));
-      }
-      if (dur >= 2.2) {
-        this.playStampThud(t0 + Math.min(dur * 0.52, maxOffset));
-      }
-      return;
-    }
-
-    // 5. Newsroom Broadcast & Market Ticker (dry studio room tone + chime & telemetry)
-    if (v.includes('BREAKING_NEWS') || v.includes('TICKER')) {
-      this.playRoomTone(dur, t0 + 0.02);
-      this.playDigitalDataBed(dur, t0 + 0.03);
-      this.playBroadcastChime(t0 + Math.min(0.12, maxOffset));
-      for (let off = 0.55; off < maxOffset; off += 1.25) {
-        this.playTelemetryTicks(6, t0 + off);
-      }
-      if (dur >= 4.5) {
-        this.playBroadcastChime(t0 + Math.min(dur * 0.58, maxOffset));
-      }
-      return;
-    }
-
-    // 6. Cyber Ops / Spy Recon / GPS Spoof / EW Jamming / Sat Dish / SWIFT Cutoff / Subsea Cable
-    if (
-      v.includes('CYBER_OPS') ||
-      v.includes('SPY_RECON') ||
-      v.includes('GPS_SPOOF') ||
-      v.includes('EW_SIGNAL') ||
-      v.includes('SAT_COMMS_DISH_JAM') ||
-      v.includes('SWIFT_BANK_CUTOFF') ||
-      v.includes('SUBSEA_CABLE_SEVER')
-    ) {
-      this.playDigitalDataBed(dur, t0 + 0.02);
-      if (v.includes('SUBSEA_CABLE_SEVER')) {
-        this.playRushingWater(dur, t0 + 0.02);
-        this.playArmorBreachSpark(t0 + Math.min(dur * 0.56, maxOffset));
-      }
-      for (let off = 0.16; off < maxOffset; off += 1.2) {
-        this.playTelemetryTicks(6, t0 + off);
-        if (off + 0.48 <= maxOffset) {
-          this.playCockpitCrackle(t0 + off + 0.48);
-        }
-      }
-      if (v.includes('SAT_COMMS_DISH_JAM') || v.includes('SWIFT_BANK_CUTOFF')) {
-        this.playAccessRevokedBeeps(t0 + Math.min(dur * 0.45, maxOffset));
-        if (dur >= 4.0) {
-          this.playAccessRevokedBeeps(t0 + Math.min(dur * 0.78, maxOffset));
-        }
-      } else {
-        this.playOrbitLaserPing(true, t0 + Math.min(dur * 0.68, maxOffset));
-      }
-      return;
-    }
-
-    // 7. War Room & High Command Palaces (dry quiet rooms + isolated foley)
-    if (v.includes('RED_PHONE')) {
-      this.playRoomTone(dur, t0 + 0.02);
-      for (let off = 0.14; off < maxOffset - 0.55; off += 1.35) {
-        this.playPhoneRing(t0 + off);
-      }
-      this.playRadioPTT(0, t0 + Math.min(dur * 0.84, maxOffset));
-      return;
-    }
-    if (v.includes('WAR_ROOM')) {
-      this.playRoomTone(dur, t0 + 0.02);
-      this.playPaperRustle(t0 + Math.min(0.18, maxOffset));
-      this.playTableSlam(t0 + Math.min(dur * 0.36, maxOffset));
-      this.playTelemetryTicks(4, t0 + Math.min(dur * 0.56, maxOffset));
-      this.playTableSlam(t0 + Math.min(dur * 0.74, maxOffset));
-      return;
-    }
-    if (v.includes('CABINET')) {
-      this.playRoomTone(dur, t0 + 0.02);
-      for (let off = 0.2; off < maxOffset; off += 1.35) {
-        this.playPaperRustle(t0 + off);
-        if (off + 0.55 <= maxOffset) {
-          this.playTelemetryTicks(4, t0 + off + 0.55);
-        }
-      }
-      return;
-    }
-    if (v.includes('MAP_PIN')) {
-      this.playRoomTone(dur, t0 + 0.02);
-      this.playPaperRustle(t0 + Math.min(0.16, maxOffset));
-      this.playStampThud(t0 + Math.min(dur * 0.44, maxOffset));
-      this.playOrbitLaserPing(true, t0 + Math.min(dur * 0.62, maxOffset));
-      this.playOrbitLaserPing(true, t0 + Math.min(dur * 0.84, maxOffset));
-      return;
-    }
-    if (v.includes('COMMAND_BUNKER_SEAL')) {
-      this.playIndustrialHum(dur, 112, t0 + 0.02);
-      this.playIndustrialPress(t0 + Math.min(0.22, maxOffset));
-      this.playBreechSlam(t0 + Math.min(dur * 0.45, maxOffset));
-      this.playLaunchSlam(t0 + Math.min(dur * 0.74, maxOffset));
-      return;
-    }
-    if (v.includes('DEFCON_BOARD_FLIP')) {
-      this.playRoomTone(dur, t0 + 0.02);
-      const flipCount = Math.max(4, Math.min(8, Math.round(dur * 1.1)));
-      this.playBoardFlipClicks(flipCount, Math.max(0.8, dur * 0.76), t0 + 0.14);
-      this.playOrbitLaserPing(true, t0 + Math.min(dur * 0.52, maxOffset));
-      this.playOrbitLaserPing(true, t0 + Math.min(dur * 0.84, maxOffset));
-      return;
-    }
-
-    // 8. Nuclear Facility Core (HPF reactor hum + crisp Geiger clicks)
-    if (v.includes('NUCLEAR_FACILITY')) {
-      this.playIndustrialHum(dur, 114, t0 + 0.02);
-      const geigerCount = Math.max(8, Math.min(24, Math.round(dur * 3.4)));
-      this.playGeigerClicks(geigerCount, Math.max(0.6, dur * 0.88), t0 + Math.min(0.16, maxOffset));
-      return;
-    }
-
-    // 9. Industry, War Economy & Infrastructure
-    if (v.includes('SHELL_FACTORY')) {
-      this.playIndustrialHum(dur, 118, t0 + 0.02);
-      for (let off = 0.25; off < maxOffset; off += 1.55) {
-        this.playIndustrialPress(t0 + off);
-        if (off + 0.68 <= maxOffset) {
-          this.playArmorBreachSpark(t0 + off + 0.68);
-        }
-      }
-      return;
-    }
-    if (v.includes('PORT_BLOCKADE')) {
-      this.playRushingWater(dur, t0 + 0.02);
-      this.playShipHullGroan(Math.max(0.9, dur * 0.55), t0 + Math.min(dur * 0.32, maxOffset));
-      this.playIndustrialPress(t0 + Math.min(0.28, maxOffset));
-      return;
-    }
-    if (v.includes('LNG_VALVE')) {
-      this.playUrbanWindBed(dur, t0 + 0.02);
-      this.playIndustrialPress(t0 + Math.min(0.24, maxOffset));
-      this.playFlareHiss(Math.min(1.4, dur * 0.45), t0 + Math.min(0.32, maxOffset));
-      this.playAccessRevokedBeeps(t0 + Math.min(dur * 0.72, maxOffset));
-      return;
-    }
-    if (v.includes('CLEANROOM')) {
-      this.playRoomTone(dur, t0 + 0.02);
-      for (let off = 0.28; off < maxOffset; off += 1.2) {
-        this.playCockpitCrackle(t0 + off);
-      }
-      this.playAccessRevokedBeeps(t0 + Math.min(dur * 0.45, maxOffset));
-      this.playAlarmKlaxon(true, t0 + Math.min(dur * 0.74, maxOffset));
-      return;
-    }
-    if (v.includes('GRID_ARC')) {
-      this.playUrbanWindBed(dur, t0 + 0.02);
-      for (let off = 0.3; off < maxOffset; off += 1.35) {
-        this.playCockpitCrackle(t0 + off);
-        if (off + 0.4 <= maxOffset) {
-          this.playArmorBreachSpark(t0 + off + 0.4);
-        }
-      }
-      return;
-    }
-    if (v.includes('OIL_REFINERY_INFERNO')) {
-      this.playFireCrackleBed(dur, t0 + 0.02);
-      this.playIndustrialHum(dur, 112, t0 + 0.04);
-      this.playExplosion(1.0, -0.1, t0 + Math.min(dur * 0.38, maxOffset));
-      if (dur >= 3.5) {
-        this.playExplosion(0.85, 0.15, t0 + Math.min(dur * 0.74, maxOffset));
-      }
-      return;
-    }
-    if (v.includes('JET_HANGAR_SCRAMBLE') || v.includes('DOOMSDAY_PLANE_SCRAMBLE')) {
-      this.playJetTurbineBed(dur, false, t0 + 0.02);
-      this.playAlarmKlaxon(true, t0 + Math.min(0.16, maxOffset));
-      if (dur >= 3.6) {
-        this.playAlarmKlaxon(true, t0 + Math.min(dur * 0.44, maxOffset));
-      }
-      this.playJetFlybyWhoosh(Math.min(2.8, Math.max(0.8, dur * 0.55)), t0 + Math.min(dur * 0.42, maxOffset));
-      return;
-    }
-    if (v.includes('AIR_RAID_SIREN')) {
-      this.playUrbanWindBed(dur, t0 + 0.02);
-      for (let off = 0.12; off < maxOffset - 0.35; off += 1.25) {
-        this.playAlarmKlaxon(false, t0 + off);
-      }
-      return;
-    }
-
-    // 10. Medical, Refugee & Civilian Evacuations
-    if (
-      v.includes('FIELD_HOSPITAL') ||
-      v.includes('REFUGEE') ||
-      v.includes('AIRPORT_EVAC') ||
-      v.includes('DIPLOMATIC_EMBASSY') ||
-      v.includes('METRO_BUNKER_SHELTER')
-    ) {
-      if (v.includes('METRO_BUNKER_SHELTER')) {
-        this.playRoomTone(dur, t0 + 0.02);
-        for (let off = 0.32; off < maxOffset; off += 1.25) {
-          this.playCockpitCrackle(t0 + off);
-          if (off + 0.55 <= maxOffset) this.playFootstep(t0 + off + 0.55);
-        }
-        return;
-      }
-      this.playUrbanWindBed(dur, t0 + 0.02);
-      if (v.includes('DIPLOMATIC_EMBASSY') || v.includes('FIELD_HOSPITAL')) {
-        this.playDistantRotorMurmur(dur, t0 + 0.04);
-      } else if (v.includes('AIRPORT_EVAC')) {
-        this.playJetFlybyWhoosh(Math.min(2.4, Math.max(0.9, dur * 0.6)), t0 + Math.min(dur * 0.32, maxOffset));
-      } else {
-        for (let st = 0.2; st <= maxOffset; st += 0.55) {
-          this.playFootstep(t0 + st);
-        }
-      }
-      if (v.includes('FIELD_HOSPITAL')) {
-        for (let off = 0.5; off < maxOffset; off += 1.45) {
-          this.playTelemetryTicks(3, t0 + off);
-        }
-      }
-      return;
-    }
-
-    // 11. Active Border Firefight
-    if (v.includes('BORDER_PATROL_CLASH')) {
-      this.playUrbanWindBed(dur, t0 + 0.02);
-      for (let off = 0.14; off < maxOffset - 0.2; off += 1.1) {
-        this.playFootstep(t0 + off);
-        if (off + 0.22 <= maxOffset) this.playRifle(-0.32, t0 + off + 0.22);
-        if (off + 0.44 <= maxOffset) this.playRifle(0.32, t0 + off + 0.44);
-      }
-      this.playRadioSquelch(t0 + Math.min(dur * 0.85, maxOffset));
-      return;
-    }
-
-    // 12. Peaceful / Ceremonial Marches, Rallies, Mobilization & Standoffs (zero phantom helos!)
-    if (
-      v.includes('CAPITAL_FLAG_RALLY') ||
-      v.includes('FLAG_RAISE_OUTPOST') ||
-      v.includes('INFANTRY_BATTALION_MARCH') ||
-      v.includes('MOUNTAIN_TROOP_COLUMN') ||
-      v.includes('DUAL_FLAG_SHOWDOWN') ||
-      v.includes('RESERVIST_MOBILIZATION') ||
-      v.includes('BORDER_GATE_STANDOFF') ||
-      v.includes('PARATROOPER_PARADE_LOAD') ||
-      v.includes('RADAR_BORDER_WALL')
-    ) {
-      this.playUrbanWindBed(dur, t0 + 0.02);
-      if (v.includes('RESERVIST')) {
-        this.playDieselConvoyRumble(dur, t0 + 0.04);
-      } else if (v.includes('PARATROOPER')) {
-        this.playJetTurbineBed(dur, false, t0 + 0.04);
-      } else if (v.includes('RADAR_BORDER_WALL')) {
-        this.playDigitalDataBed(dur, t0 + 0.04);
-        for (let off = 0.3; off < maxOffset; off += 1.35) {
-          this.playTelemetryTicks(5, t0 + off);
-          this.playOrbitLaserPing(false, t0 + Math.min(off + 0.55, maxOffset));
-        }
-      } else if (v.includes('BORDER_GATE')) {
-        this.playRadioPTT(0.15, t0 + Math.min(dur * 0.45, maxOffset));
-      } else if (v.includes('FLAG_RAISE') || v.includes('CAPITAL_FLAG') || v.includes('DUAL_FLAG')) {
-        this.playPaperRustle(t0 + Math.min(0.28, maxOffset));
-        if (dur >= 3.0) this.playPaperRustle(t0 + Math.min(dur * 0.65, maxOffset));
-      }
-      for (let stepT = 0.16; stepT <= maxOffset; stepT += 0.48) {
-        this.playFootstep(t0 + stepT);
-      }
-      return;
-    }
-
-    // 13. Armored, Rail, Logistics, Tunnels & Parade Convoys (HPF diesel + cadence)
-    if (
-      v.includes('TANK_COLUMN_ROLLOUT') ||
-      v.includes('MECH_IFV_CONVOY') ||
-      v.includes('ARTILLERY_BATTERY_MARCH') ||
-      v.includes('RAIL_ARMOR_DEPLOYMENT') ||
-      v.includes('LOGISTICS_FUEL_CONVOY') ||
-      v.includes('MISSILE_PARADE_ERECT') ||
-      v.includes('BRIDGE_PONTOON_CROSSING') ||
-      v.includes('CONVOY_BLACKOUT') ||
-      v.includes('NIGHT_CURFEW') ||
-      v.includes('UNDERGROUND_MISSILE_TUNNEL') ||
-      v.includes('FOREIGN_ARMS_AIRLIFT')
-    ) {
-      this.playDieselConvoyRumble(dur, t0 + 0.02);
-      if (v.includes('UNDERGROUND_MISSILE_TUNNEL')) {
-        this.playIndustrialHum(dur, 114, t0 + 0.04);
-      } else {
-        this.playUrbanWindBed(dur, t0 + 0.04);
-      }
-      for (let stepT = 0.25; stepT <= maxOffset; stepT += 0.65) {
-        this.playFootstep(t0 + stepT);
-      }
-      if (v.includes('MISSILE_PARADE_ERECT') || v.includes('FOREIGN_ARMS_AIRLIFT')) {
-        this.playIndustrialPress(t0 + Math.min(dur * 0.44, maxOffset));
-      } else if (v.includes('CONVOY_BLACKOUT')) {
-        this.playReloadClick(0, t0 + Math.min(dur * 0.45, maxOffset));
-        this.playAccessRevokedBeeps(t0 + Math.min(dur * 0.68, maxOffset));
-      } else if (
-        v.includes('RAIL_ARMOR') ||
-        v.includes('BRIDGE_PONTOON') ||
-        v.includes('UNDERGROUND_MISSILE_TUNNEL')
-      ) {
-        this.playBreechSlam(t0 + Math.min(dur * 0.48, maxOffset));
-      }
-      return;
-    }
-
-    // 14. Air Flypasts, Helo Assaults, Naval Transits & Submarines
-    if (v.includes('FIGHTER_WING_FLYPAST') || v.includes('AIRSPACE_INTERCEPT')) {
-      this.playJetTurbineBed(dur, false, t0 + 0.02);
-      this.playJetFlybyWhoosh(Math.min(2.2, Math.max(0.7, dur * 0.48)), t0 + Math.min(0.16, maxOffset));
-      if (dur >= 2.8) {
-        this.playJetFlybyWhoosh(Math.min(2.2, Math.max(0.7, dur * 0.45)), t0 + Math.min(dur * 0.48, maxOffset));
-      }
-      this.playOrbitLaserPing(false, t0 + Math.min(dur * 0.72, maxOffset));
-      return;
-    }
-    if (v.includes('HELO_ASSAULT_WAVE') || v.includes('BLACKHAWK_FAST_ROPE')) {
-      this.playDistantRotorMurmur(dur, t0 + 0.02);
-      this.playJetTurbineBed(dur, true, t0 + 0.04);
-      for (let off = 0.35; off < maxOffset; off += 1.45) {
-        this.playFootstep(t0 + off);
-      }
-      this.playRadioSquelch(t0 + Math.min(dur * 0.76, maxOffset));
-      return;
-    }
-    if (
-      v.includes('SUB_PERISCOPE_RISE') ||
-      v.includes('SONAR_PING_CONTACT') ||
-      v.includes('TORPEDO_FLOOD_FIRE') ||
-      v.includes('SUB_VLS_HATCH_OPEN')
-    ) {
-      this.playRushingWater(dur, t0 + 0.02);
-      this.playShipHullGroan(dur, t0 + 0.05);
-      for (let off = 0.18; off < maxOffset; off += 0.9) {
-        this.playOrbitLaserPing(off >= dur * 0.55, t0 + off);
-      }
-      this.playNavalKlaxon(t0 + Math.min(0.24, maxOffset));
-      if (dur >= 3.6) {
-        this.playNavalKlaxon(t0 + Math.min(dur * 0.52, maxOffset));
-      }
-      if (v.includes('TORPEDO_FLOOD_FIRE') || v.includes('SUB_VLS_HATCH_OPEN')) {
-        this.playBreechSlam(t0 + Math.min(dur * 0.34, maxOffset));
-        this.playBreechSlam(t0 + Math.min(dur * 0.62, maxOffset));
-      }
-      return;
-    }
-    if (
-      v.includes('FLEET_SORTIE_LINE') ||
-      v.includes('SUB_SURFACE_TRANSIT') ||
-      v.includes('MARITIME_WATER_CANNON') ||
-      v.includes('AIS_TRANSPONDER_DARK')
-    ) {
-      this.playRushingWater(dur, t0 + 0.02);
-      if (v.includes('FLEET_SORTIE_LINE')) {
-        this.playDistantRotorMurmur(dur, t0 + 0.04);
-      } else if (v.includes('MARITIME_WATER_CANNON')) {
-        this.playFlareHiss(dur, t0 + 0.04);
-      }
-      for (let off = 0.25; off < maxOffset; off += 1.15) {
-        this.playOrbitLaserPing(false, t0 + off);
-      }
-      if (v.includes('AIS_TRANSPONDER_DARK')) {
-        this.playAccessRevokedBeeps(t0 + Math.min(dur * 0.52, maxOffset));
-      }
-      return;
-    }
-    if (v.includes('BURNING_WRECKAGE')) {
-      this.playFireCrackleBed(dur, t0 + 0.02);
-      this.playUrbanWindBed(dur, t0 + 0.04);
-      return;
-    }
-
-    // 14B. Scenes 84–100 Modern & Escalation specific beats
-    if (v.includes('FPV_DRONE_COCKPIT')) {
-      this.playUrbanWindBed(dur, t0 + 0.02);
-      this.playDroneBuzzImpact(false, dur, t0 + 0.04);
-      return;
-    }
-    if (v.includes('USV_DRONE_BOAT_RUN')) {
-      this.playRushingWater(dur, t0 + 0.02);
-      this.playDroneBuzzImpact(true, dur, t0 + 0.04);
-      return;
-    }
-    if (v.includes('EXOATMOSPHERE_INTERCEPT') || v.includes('ASAT_ORBIT_ALIGN')) {
-      this.playSatelliteOrbitHum(dur, t0 + 0.02);
-      this.playDigitalDataBed(dur, t0 + 0.04);
-      for (let off = 0.24; off < maxOffset; off += 1.15) {
-        this.playOrbitLaserPing(off >= dur * 0.5, t0 + off);
-      }
-      if (v.includes('EXOATMOSPHERE_INTERCEPT')) {
-        this.playExplosion(0.95, 0, t0 + Math.min(dur * 0.66, maxOffset));
-      }
-      return;
-    }
-    if (v.includes('URBAN_RUINS_OVERWATCH')) {
-      this.playUrbanWindBed(dur, t0 + 0.02);
-      this.playReloadClick(-0.2, t0 + Math.min(dur * 0.38, maxOffset));
-      this.playRifle(0, t0 + Math.min(dur * 0.68, maxOffset));
-      return;
-    }
-    if (v.includes('TIMELINE_WAR_CALENDAR')) {
-      this.playRoomTone(dur, t0 + 0.02);
-      for (let off = 0.2; off < maxOffset; off += 1.1) {
-        this.playPaperRustle(t0 + off);
-        this.playTelemetryTicks(3, t0 + Math.min(off + 0.35, maxOffset));
-      }
-      return;
-    }
-    if (v.includes('POW_BRIDGE_EXCHANGE')) {
-      this.playUrbanWindBed(dur, t0 + 0.02);
-      for (let st = 0.24; st <= maxOffset; st += 0.62) {
-        this.playFootstep(t0 + st);
-      }
-      return;
-    }
-
-    // 15. Archetype fallback (strict visual-SFX parity across all remaining variants)
-    switch (archetype) {
-      case 'air_orbital': {
-        this.playJetTurbineBed(dur, v.includes('DRONE') || v.includes('HELO'), t0 + 0.02);
-        this.playJetFlybyWhoosh(Math.min(2.0, Math.max(0.7, dur * 0.45)), t0 + Math.min(0.18, maxOffset));
-        for (let off = 0.24; off < maxOffset; off += 1.25) {
-          this.playOrbitLaserPing(off >= dur * 0.5, t0 + off);
-        }
-        if (v.includes('AWACS_SWEEP')) {
-          this.playTelemetryTicks(5, t0 + Math.min(dur * 0.48, maxOffset));
-        } else if (v.includes('CARRIER_CATAPULT')) {
-          this.playIndustrialPress(t0 + Math.min(0.32, maxOffset));
-          this.playLaunchSlam(t0 + Math.min(dur * 0.46, maxOffset));
-        } else if (v.includes('DRONE_HIVE_RELEASE')) {
-          this.playTelemetryTicks(6, t0 + Math.min(dur * 0.4, maxOffset));
-          this.playBreechSlam(t0 + Math.min(dur * 0.55, maxOffset));
-        } else if (v.includes('DOGFIGHT_FLARES')) {
-          this.playFlareHiss(Math.min(1.6, dur * 0.45), t0 + Math.min(dur * 0.34, maxOffset));
-          this.playJetMissile(0.2, t0 + Math.min(dur * 0.58, maxOffset));
-        } else {
-          this.playJetMissile(0.2, t0 + Math.min(dur * 0.48, maxOffset));
-        }
-        break;
-      }
-      case 'naval_chokepoint': {
-        this.playRushingWater(dur, t0 + 0.02);
-        this.playShipHullGroan(dur, t0 + 0.05);
-        for (let off = 0.28; off < maxOffset; off += 0.9) {
-          this.playOrbitLaserPing(false, t0 + off);
-        }
-        if (v.includes('CIWS')) {
-          this.playNavalKlaxon(t0 + Math.min(0.2, maxOffset));
-          this.playHeavyGun(0.15, t0 + Math.min(dur * 0.52, maxOffset));
-          this.playHeavyGun(-0.15, t0 + Math.min(dur * 0.68, maxOffset));
-        } else if (v.includes('COASTAL_BATTERY_HATCH')) {
-          this.playIndustrialPress(t0 + Math.min(0.32, maxOffset));
-          this.playBreechSlam(t0 + Math.min(dur * 0.62, maxOffset));
-        } else if (v.includes('MINEFIELD_DRIFT')) {
-          this.playTelemetryTicks(4, t0 + Math.min(dur * 0.5, maxOffset));
-        } else if (v.includes('TANKER_BLOCKADE_HALT')) {
-          this.playRadioPTT(0, t0 + Math.min(dur * 0.45, maxOffset));
-        } else if (v.includes('AMPHIBIOUS_APPROACH')) {
-          this.playIndustrialPress(t0 + Math.min(dur * 0.6, maxOffset));
-          for (let st = 0.3; st <= maxOffset; st += 0.65) this.playFootstep(t0 + st);
-        } else {
-          this.playNavalKlaxon(t0 + Math.min(0.2, maxOffset));
-          this.playShipHullCrunch(t0 + Math.min(dur * 0.65, maxOffset));
-        }
-        break;
-      }
-      case 'armor_mountain': {
-        this.playUrbanWindBed(dur, t0 + 0.02);
-        if (v.includes('AUTOLOADER_CHAMBER')) {
-          this.playIndustrialHum(dur, 118, t0 + 0.03);
-          this.playIndustrialPress(t0 + Math.min(0.28, maxOffset));
-          this.playBreechSlam(t0 + Math.min(dur * 0.64, maxOffset));
-          this.playReloadClick(0, t0 + Math.min(dur * 0.82, maxOffset));
-        } else if (v.includes('LASER_PAINT_TANK')) {
-          this.playDieselConvoyRumble(dur, t0 + 0.04);
-          for (let off = 0.25; off < maxOffset; off += 1.1) {
-            this.playOrbitLaserPing(off >= dur * 0.55, t0 + off);
-          }
-        } else if (v.includes('MLRS_POD_ELEVATE')) {
-          this.playDieselConvoyRumble(dur, t0 + 0.04);
-          this.playIndustrialPress(t0 + Math.min(0.3, maxOffset));
-          this.playTelemetryTicks(4, t0 + Math.min(dur * 0.65, maxOffset));
-        } else if (v.includes('SAM_DISH_LOCK')) {
-          for (let off = 0.24; off < maxOffset; off += 0.95) {
-            this.playOrbitLaserPing(off >= dur * 0.58, t0 + off);
-          }
-          this.playIndustrialPress(t0 + Math.min(dur * 0.45, maxOffset));
-        } else if (v.includes('BRIDGE_CHARGE_ARM')) {
-          for (let off = 0.3; off < maxOffset; off += 1.1) {
-            this.playTelemetryTicks(4, t0 + off);
-          }
-          this.playReloadClick(0, t0 + Math.min(dur * 0.62, maxOffset));
-        } else {
-          // FROZEN_RIDGE_AMBUSH, ARTILLERY_BARRAGE_SALVO, etc.
-          this.playDieselConvoyRumble(dur, t0 + 0.04);
-          this.playBreechSlam(t0 + Math.min(0.25, maxOffset));
-          this.playTankFire(-0.1, t0 + Math.min(dur * 0.48, maxOffset));
-          this.playExplosion(0.95, 0.15, t0 + Math.min(dur * 0.74, maxOffset));
-        }
-        break;
-      }
-      case 'spec_ops_urban': {
-        this.playUrbanWindBed(dur, t0 + 0.02);
-        if (v.includes('HALO_NIGHT_DROP')) {
-          this.playJetFlybyWhoosh(Math.min(2.6, dur * 0.7), t0 + 0.15);
-          this.playTelemetryTicks(3, t0 + Math.min(dur * 0.58, maxOffset));
-        } else if (v.includes('SNIPER_WINDAGE_DIAL')) {
-          this.playReloadClick(-0.1, t0 + Math.min(dur * 0.34, maxOffset));
-          this.playReloadClick(0.1, t0 + Math.min(dur * 0.58, maxOffset));
-        } else if (v.includes('BREACH_COUNTDOWN')) {
-          for (let off = 0.24; off < maxOffset; off += 0.9) {
-            this.playTelemetryTicks(3, t0 + off);
-          }
-          this.playCockpitCrackle(t0 + Math.min(dur * 0.68, maxOffset));
-        } else if (v.includes('MANPADS_SHOULDER_LOCK')) {
-          for (let off = 0.25; off < maxOffset; off += 0.95) {
-            this.playOrbitLaserPing(off >= dur * 0.62, t0 + off);
-          }
-        } else {
-          for (let st = 0.18; st <= maxOffset; st += 0.68) {
-            this.playFootstep(t0 + st);
-          }
-          this.playReloadClick(-0.2, t0 + Math.min(dur * 0.35, maxOffset));
-          this.playRadioPTT(0, t0 + Math.min(dur * 0.72, maxOffset));
-        }
-        break;
-      }
-      case 'cyber_economy': {
-        this.playDigitalDataBed(dur, t0 + 0.02);
-        for (let off = 0.2; off < maxOffset; off += 1.2) {
-          this.playTelemetryTicks(6, t0 + off);
-          if (off + 0.5 <= maxOffset) {
-            this.playCockpitCrackle(t0 + off + 0.5);
-          }
-        }
-        this.playOrbitLaserPing(true, t0 + Math.min(dur * 0.68, maxOffset));
-        break;
-      }
-      case 'marching_columns': {
-        this.playUrbanWindBed(dur, t0 + 0.02);
-        for (let st = 0.2; st <= maxOffset; st += 0.52) {
-          this.playFootstep(t0 + st);
-        }
-        break;
-      }
-      case 'border_flag': {
-        this.playUrbanWindBed(dur, t0 + 0.02);
-        for (let st = 0.22; st <= maxOffset; st += 0.55) {
-          this.playFootstep(t0 + st);
-        }
-        this.playRadioPTT(0.2, t0 + Math.min(dur * 0.72, maxOffset));
-        break;
-      }
-      case 'war_room_palace': {
-        this.playRoomTone(dur, t0 + 0.02);
-        this.playPaperRustle(t0 + Math.min(0.2, maxOffset));
-        this.playTelemetryTicks(4, t0 + Math.min(dur * 0.5, maxOffset));
-        break;
-      }
-      case 'industry_civilian': {
-        this.playIndustrialHum(dur, 116, t0 + 0.02);
-        this.playUrbanWindBed(dur, t0 + 0.04);
-        for (let off = 0.35; off < maxOffset; off += 1.8) {
-          this.playIndustrialPress(t0 + off);
-        }
-        break;
-      }
-      case 'aftermath_map': {
-        this.playFireCrackleBed(dur, t0 + 0.02);
-        this.playUrbanWindBed(dur, t0 + 0.04);
-        this.playOrbitLaserPing(true, t0 + Math.min(dur * 0.62, maxOffset));
-        break;
-      }
-      default: {
-        this.playUrbanWindBed(dur, t0 + 0.02);
-        this.playRoomTone(dur, t0 + 0.02);
-        for (let st = 0.3; st <= maxOffset; st += 0.85) {
-          this.playFootstep(t0 + st);
-        }
-        break;
-      }
+    if (v.includes('TANK') || v.includes('ARTILLERY') || v.includes('ARMOR')) {
+      this.playTankFire(0, t0 + Math.min(dur * 0.35, maxOffset));
+      this.playExplosion(1.2, 0.1, t0 + Math.min(dur * 0.75, maxOffset));
+    } else if (v.includes('DOGFIGHT') || v.includes('JET') || v.includes('MISSILE') || v.includes('SAM')) {
+      this.playMissileLaunch(0.1, t0 + Math.min(dur * 0.3, maxOffset));
+      this.playExplosion(1.0, -0.1, t0 + Math.min(dur * 0.7, maxOffset));
+    } else if (v.includes('SOLDIER') || v.includes('PATROL') || v.includes('CLASH') || v.includes('SNIPER')) {
+      this.playRifle(0, t0 + Math.min(dur * 0.25, maxOffset));
+      this.playHeavyGun(0.1, t0 + Math.min(dur * 0.5, maxOffset));
+      this.playReloadClick(0, t0 + Math.min(dur * 0.75, maxOffset));
+    } else if (v.includes('CYBER') || v.includes('SAT') || v.includes('RADAR') || v.includes('EW')) {
+      this.playTelemetryTicks(4, t0 + Math.min(dur * 0.3, maxOffset));
+      this.playOrbitLaserPing(false, t0 + Math.min(dur * 0.6, maxOffset));
+    } else if (v.includes('SHIP') || v.includes('NAVAL') || v.includes('CARRIER') || v.includes('BLOCKADE')) {
+      this.playNavalKlaxon(t0 + Math.min(0.15, maxOffset));
+      this.playShipHullCrunch(t0 + Math.min(dur * 0.5, maxOffset));
+    } else {
+      this.playTelemetryTicks(3, t0 + Math.min(dur * 0.4, maxOffset));
     }
   }
+
 
   /**
    * Gunfight Punch (dish-kyun): 3-layer burst with ±8% organic pitch variance:
@@ -1501,20 +770,21 @@ export class SoundEngine {
     const now = this.resolveTime(ctx, atTime);
     const panner = this.createPanner(ctx, pan);
     const out = panner.node;
-    const pv = 0.92 + this.nextRand() * 0.16;
+    const pv = 0.90 + this.nextRand() * 0.20;
+    const wFactor = Math.max(1.0, weight * 1.6);
 
-    let remaining = 3;
+    let remaining = 4;
     const markDone = () => {
       if (--remaining === 0) panner.dispose();
     };
 
-    // Layer 1: 120 Hz -> 45 Hz 40ms chest-thump sine drop
+    // Layer 1: Massive Sub-Bass Chest Thump (180 Hz -> 32 Hz)
     const thump = ctx.createOscillator();
     thump.type = 'sine';
-    thump.frequency.setValueAtTime(120 * pv, now);
-    thump.frequency.exponentialRampToValueAtTime(45 * pv, now + 0.04);
+    thump.frequency.setValueAtTime(180 * pv, now);
+    thump.frequency.exponentialRampToValueAtTime(32 * pv, now + 0.05);
     const thumpGain = ctx.createGain();
-    const thumpEnd = this.applyPercussiveEnvelope(thumpGain.gain, now, 0.36 * weight, 0.055);
+    const thumpEnd = this.applyPercussiveEnvelope(thumpGain.gain, now, 0.75 * wFactor, 0.08);
     thump.connect(thumpGain);
     thumpGain.connect(out);
     thump.onended = () => {
@@ -1524,15 +794,15 @@ export class SoundEngine {
     thump.start(now);
     thump.stop(thumpEnd + 0.005);
 
-    // Layer 2: 900 Hz bandpass noise crack
+    // Layer 2: High-Pressure Muzzle Crack & Snap (Noise Burst + Bandpass)
     const crack = ctx.createBufferSource();
     crack.buffer = this.noiseBuffer;
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(900 * pv, now);
-    bp.Q.value = 1.05;
+    bp.frequency.setValueAtTime(1250 * pv, now);
+    bp.Q.value = 1.4;
     const crackGain = ctx.createGain();
-    const crackEnd = this.applyPercussiveEnvelope(crackGain.gain, now, 0.34 * weight, 0.095);
+    const crackEnd = this.applyPercussiveEnvelope(crackGain.gain, now, 0.65 * wFactor, 0.14);
     crack.connect(bp);
     bp.connect(crackGain);
     crackGain.connect(out);
@@ -1540,28 +810,45 @@ export class SoundEngine {
       this.safeDisconnect(crack, bp, crackGain);
       markDone();
     };
-    const crackDur = crackEnd - now + 0.005;
-    crack.start(now, this.nextRand() * 0.6, crackDur);
+    crack.start(now, this.nextRand() * 0.4, crackEnd - now + 0.005);
 
-    // Layer 3: Subtle metallic shell / ricochet ping (2.4 kHz)
-    const ping = ctx.createOscillator();
-    ping.type = 'triangle';
-    const pStart = now + 0.008;
-    ping.frequency.setValueAtTime(2400 * pv, pStart);
-    ping.frequency.exponentialRampToValueAtTime(1750 * pv, now + 0.052);
-    const pingGain = ctx.createGain();
-    const pingEnd = this.applyPercussiveEnvelope(pingGain.gain, pStart, 0.075, 0.05);
-    ping.connect(pingGain);
-    pingGain.connect(out);
-    ping.onended = () => {
-      this.safeDisconnect(ping, pingGain);
+    // Layer 3: Metallic Breech & Action Clatter
+    const clack = ctx.createOscillator();
+    clack.type = 'triangle';
+    const cStart = now + 0.004;
+    clack.frequency.setValueAtTime(3200 * pv, cStart);
+    clack.frequency.exponentialRampToValueAtTime(1400 * pv, now + 0.045);
+    const clackGain = ctx.createGain();
+    const clackEnd = this.applyPercussiveEnvelope(clackGain.gain, cStart, 0.22 * wFactor, 0.04);
+    clack.connect(clackGain);
+    clackGain.connect(out);
+    clack.onended = () => {
+      this.safeDisconnect(clack, clackGain);
       markDone();
     };
-    ping.start(pStart);
-    ping.stop(pingEnd + 0.005);
+    clack.start(cStart);
+    clack.stop(clackEnd + 0.005);
+
+    // Layer 4: Distant Blast Echo / Tail Reflection (+0.045s)
+    const echo = ctx.createBufferSource();
+    echo.buffer = this.noiseBuffer;
+    const echoLp = ctx.createBiquadFilter();
+    echoLp.type = 'lowpass';
+    echoLp.frequency.setValueAtTime(850, now + 0.045);
+    const echoGain = ctx.createGain();
+    const echoStart = now + 0.045;
+    const echoEnd = this.applyPercussiveEnvelope(echoGain.gain, echoStart, 0.35 * wFactor, 0.22);
+    echo.connect(echoLp);
+    echoLp.connect(echoGain);
+    echoGain.connect(out);
+    echo.onended = () => {
+      this.safeDisconnect(echo, echoLp, echoGain);
+      markDone();
+    };
+    echo.start(echoStart, this.nextRand() * 0.5, echoEnd - echoStart + 0.005);
   }
 
-  /** Heavy cannon thump: chest-punch sub drop + metallic breech slam */
+  /** Heavy 120mm Main Battle Tank Cannon Blast: Massive chest-thump sub drop + sharp muzzle crack + metallic breech recoil */
   public playTankFire(pan = 0, atTime?: number): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
@@ -1569,59 +856,78 @@ export class SoundEngine {
     const now = this.resolveTime(ctx, atTime);
     const panner = this.createPanner(ctx, pan);
     const out = panner.node;
-    const pv = 0.94 + this.nextRand() * 0.12;
 
-    let remaining = 3;
+    let remaining = 4;
     const markDone = () => {
       if (--remaining === 0) panner.dispose();
     };
 
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(155 * pv, now);
-    osc.frequency.exponentialRampToValueAtTime(30, now + 0.38);
-    const oscGain = ctx.createGain();
-    const oscEnd = this.applyPercussiveEnvelope(oscGain.gain, now, 0.72, 0.42);
-    osc.connect(oscGain);
-    oscGain.connect(out);
-    osc.onended = () => {
-      this.safeDisconnect(osc, oscGain);
+    // 1) Massive Sub-Bass Chest Thump (210Hz -> 20Hz)
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(210, now);
+    sub.frequency.exponentialRampToValueAtTime(20, now + 0.55);
+    const subGain = ctx.createGain();
+    const subEnd = this.applyPercussiveEnvelope(subGain.gain, now, 0.95, 0.5);
+    sub.connect(subGain);
+    subGain.connect(out);
+    sub.onended = () => {
+      this.safeDisconnect(sub, subGain);
       markDone();
     };
-    osc.start(now);
-    osc.stop(oscEnd + 0.005);
+    sub.start(now);
+    sub.stop(subEnd + 0.005);
 
-    const click = ctx.createOscillator();
-    click.type = 'square';
-    click.frequency.setValueAtTime(420 * pv, now);
-    click.frequency.exponentialRampToValueAtTime(90, now + 0.05);
-    const clickGain = ctx.createGain();
-    const clickEnd = this.applyPercussiveEnvelope(clickGain.gain, now, 0.18, 0.06);
-    click.connect(clickGain);
-    clickGain.connect(out);
-    click.onended = () => {
-      this.safeDisconnect(click, clickGain);
+    // 2) Sharp Muzzle Blast Square Crack
+    const crack = ctx.createOscillator();
+    crack.type = 'square';
+    crack.frequency.setValueAtTime(880, now);
+    crack.frequency.exponentialRampToValueAtTime(85, now + 0.06);
+    const crackGain = ctx.createGain();
+    const crackEnd = this.applyPercussiveEnvelope(crackGain.gain, now, 0.45, 0.07);
+    crack.connect(crackGain);
+    crackGain.connect(out);
+    crack.onended = () => {
+      this.safeDisconnect(crack, crackGain);
       markDone();
     };
-    click.start(now);
-    click.stop(clickEnd + 0.005);
+    crack.start(now);
+    crack.stop(crackEnd + 0.005);
 
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1500, now);
-    filter.frequency.exponentialRampToValueAtTime(160, now + 0.38);
+    // 3) Wide Muzzle Noise Blast & Shockwave Tail
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3200, now);
+    lp.frequency.exponentialRampToValueAtTime(120, now + 0.5);
     const nGain = ctx.createGain();
-    const nEnd = this.applyPercussiveEnvelope(nGain.gain, now, 0.46, 0.4);
-    src.connect(filter);
-    filter.connect(nGain);
+    const nEnd = this.applyPercussiveEnvelope(nGain.gain, now, 0.78, 0.45);
+    noise.connect(lp);
+    lp.connect(nGain);
     nGain.connect(out);
-    src.onended = () => {
-      this.safeDisconnect(src, filter, nGain);
+    noise.onended = () => {
+      this.safeDisconnect(noise, lp, nGain);
       markDone();
     };
-    src.start(now, 0, nEnd - now + 0.005);
+    noise.start(now, 0, nEnd - now + 0.005);
+
+    // 4) Metallic Breech Recoil Clank
+    const clank = ctx.createOscillator();
+    clank.type = 'triangle';
+    const cStart = now + 0.08;
+    clank.frequency.setValueAtTime(1450, cStart);
+    clank.frequency.exponentialRampToValueAtTime(320, cStart + 0.12);
+    const cGain = ctx.createGain();
+    const clankEnd = this.applyPercussiveEnvelope(cGain.gain, cStart, 0.28, 0.12);
+    clank.connect(cGain);
+    cGain.connect(out);
+    clank.onended = () => {
+      this.safeDisconnect(clank, cGain);
+      markDone();
+    };
+    clank.start(cStart);
+    clank.stop(clankEnd + 0.005);
   }
 
   public playMortarFire(pan = 0, atTime?: number): void {
@@ -1974,7 +1280,7 @@ export class SoundEngine {
     clack.stop(clackEnd + 0.005);
   }
 
-  /** Act 2: Deep filtered rumble (60–180 Hz) swelling during launch */
+  /** Supersonic Rocket Booster Exhaust Roar & Ignition Hiss (zero truck rumble) */
   public playRocketRoar(duration = 2.2, atTime?: number): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
@@ -1982,19 +1288,20 @@ export class SoundEngine {
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.4, duration);
 
+    // 1) High-pressure solid-propellant/hydrogen combustion roar (wide bandpass noise)
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     src.loop = true;
 
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(60, now);
-    bp.frequency.exponentialRampToValueAtTime(180, now + dur * 0.72);
-    bp.frequency.linearRampToValueAtTime(115, now + dur);
-    bp.Q.value = 0.85;
+    bp.frequency.setValueAtTime(320, now);
+    bp.frequency.exponentialRampToValueAtTime(1450, now + dur * 0.4);
+    bp.frequency.linearRampToValueAtTime(850, now + dur);
+    bp.Q.value = 1.4;
 
     const gain = ctx.createGain();
-    const nEnd = this.applySustainEnvelope(gain.gain, now, 0.72, 0.42, 0.65, now + dur - 0.3, now + dur);
+    const nEnd = this.applySustainEnvelope(gain.gain, now, 0.82, 0.25, 0.72, now + dur - 0.3, now + dur);
 
     src.connect(bp);
     bp.connect(gain);
@@ -2003,30 +1310,33 @@ export class SoundEngine {
     src.start(now);
     src.stop(nEnd + 0.005);
 
-    const sub = ctx.createOscillator();
-    sub.type = 'sawtooth';
-    sub.frequency.setValueAtTime(64, now);
-    sub.frequency.linearRampToValueAtTime(92, now + dur * 0.8);
-    const subLp = ctx.createBiquadFilter();
-    subLp.type = 'lowpass';
-    subLp.frequency.setValueAtTime(95, now);
-    subLp.frequency.linearRampToValueAtTime(180, now + dur * 0.75);
-    const subGain = ctx.createGain();
-    const subEnd = this.applySustainEnvelope(
-      subGain.gain,
+    // 2) Supersonic Aerodynamic Thrust Whistle (high oscillator sweep)
+    const whistle = ctx.createOscillator();
+    whistle.type = 'sawtooth';
+    whistle.frequency.setValueAtTime(1200, now);
+    whistle.frequency.exponentialRampToValueAtTime(2600, now + dur * 0.6);
+    whistle.frequency.linearRampToValueAtTime(1800, now + dur);
+
+    const wLp = ctx.createBiquadFilter();
+    wLp.type = 'lowpass';
+    wLp.frequency.setValueAtTime(2200, now);
+
+    const wGain = ctx.createGain();
+    const wEnd = this.applySustainEnvelope(
+      wGain.gain,
       now,
-      0.48,
       0.35,
-      0.42,
-      now + dur - 0.25,
+      0.2,
+      0.28,
+      now + dur - 0.2,
       now + dur,
     );
-    sub.connect(subLp);
-    subLp.connect(subGain);
-    subGain.connect(this.dspInput);
-    sub.onended = () => this.safeDisconnect(sub, subLp, subGain);
-    sub.start(now);
-    sub.stop(subEnd + 0.005);
+    whistle.connect(wLp);
+    wLp.connect(wGain);
+    wGain.connect(this.dspInput);
+    whistle.onended = () => this.safeDisconnect(whistle, wLp, wGain);
+    whistle.start(now);
+    whistle.stop(wEnd + 0.005);
   }
 
   /** Act 3: Metallic clunk on stage separation */
@@ -2143,7 +1453,8 @@ export class SoundEngine {
 
     const panner = this.createPanner(ctx, pan);
     const out = panner.node;
-    const amp = Math.min(1.25, Math.max(0.35, intensity));
+    const amp = Math.min(2.5, Math.max(0.35, intensity * this.explosionPunch));
+    this.scheduleDuckingWindow(now, now + 0.75, { duckDb: this.ambientDuckDepthDb });
 
     let remaining = 2;
     const markDone = () => {

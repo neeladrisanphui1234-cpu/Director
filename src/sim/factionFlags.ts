@@ -1,5 +1,5 @@
 import type { Faction, FactionTheme } from './types';
-import { getCountryByThemeId, type FlagDescriptor } from './factionThemes';
+import { NATO_FLAG_DESCRIPTOR, getCountryByThemeId, type FlagDescriptor } from './factionThemes';
 
 /**
  * Faction flag engine. Flags are drawn as sine-rippled cloth that is always
@@ -284,6 +284,38 @@ function drawCountryEmblem(
       ctx.fill();
       break;
     }
+    case 'nato_compass': {
+      const ringR = h * 0.24;
+      const starR = h * 0.34;
+      const innerR = h * 0.085;
+      ctx.lineWidth = Math.max(1.2, h * 0.032);
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Cardinal guidelines
+      ctx.lineWidth = Math.max(1.0, h * 0.025);
+      ctx.beginPath();
+      ctx.moveTo(cx - starR * 1.15, cy);
+      ctx.lineTo(cx + starR * 1.15, cy);
+      ctx.moveTo(cx, cy - starR * 1.15);
+      ctx.lineTo(cx, cy + starR * 1.15);
+      ctx.stroke();
+
+      // 4-point compass star
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 4;
+        const rad = i % 2 === 0 ? starR : innerR;
+        const px = cx + Math.cos(a) * rad;
+        const py = cy + Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
   }
   ctx.restore();
 }
@@ -487,6 +519,10 @@ function paintFlagDesign(
   h: number,
   side?: Faction
 ) {
+  if (theme.id === 'nato' || theme.name.toUpperCase() === 'NATO') {
+    paintCountryFlag(ctx, NATO_FLAG_DESCRIPTOR, w, h);
+    return;
+  }
   const country = getCountryByThemeId(theme.id);
   if (country) {
     paintCountryFlag(ctx, country.flag, w, h);

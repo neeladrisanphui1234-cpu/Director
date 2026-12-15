@@ -13,6 +13,7 @@ import {
   Film,
   Flame,
   Globe,
+  Layers,
   Pause,
   Plane,
   Play,
@@ -20,6 +21,7 @@ import {
   Shield,
   ShieldAlert,
   SkipForward,
+  Sparkles,
   Square,
   Target,
   Video,
@@ -29,6 +31,7 @@ import {
 } from 'lucide-react';
 import { SoundEngine } from './audio/SoundEngine';
 import {
+  downloadClipsZip,
   recordDeterministicClip,
   ScreenWakeLockManager,
   triggerClipDownload,
@@ -37,21 +40,29 @@ import {
 import { ClipVaultDrawer } from './components/ClipVaultDrawer';
 import { ProductionTab } from './components/ProductionTab';
 import { FactionColorPicker } from './components/FactionColorPicker';
+import { MiniFlagSvg } from './components/MiniFlagSvg';
 import { BattleEngine, CANVAS_H, CANVAS_W } from './sim/BattleEngine';
-import { DEFAULT_FACTION_THEMES } from './sim/factionThemes';
+import { DEFAULT_FACTION_THEMES, getFlagDescriptorForTheme } from './sim/factionThemes';
 import { BattleRenderer } from './sim/Renderer';
 import { SCENARIOS, SCENARIO_ORDER } from './sim/scenarios';
-import type {
-  CameraMode,
-  CapturedClip,
-  DropTool,
-  Faction,
-  FactionTheme,
-  HeroCutsceneMode,
-  OpticsMode,
-  ScenarioId,
-  SimHudSnapshot,
-  TacticalPresetId,
+import { formatForgeSceneId } from './sim/sceneCatalog';
+import {
+  FORGE_MAPS,
+  FORGE_UNITS,
+  STYLE_PRESETS,
+  type CameraMode,
+  type CapturedClip,
+  type DropTool,
+  type Faction,
+  type FactionTheme,
+  type ForgeMapId,
+  type ForgeUnitPreset,
+  type HeroCutsceneMode,
+  type OpticsMode,
+  type ScenarioId,
+  type SimHudSnapshot,
+  type StylePreset,
+  type TacticalPresetId,
 } from './sim/types';
 
 const FACTION_THEME_STORAGE_KEY = 'compute_iron_faction_themes_v1';
@@ -68,6 +79,21 @@ function loadSavedFactionThemes(): Record<Faction, FactionTheme> {
     // ignore invalid storage
   }
   return DEFAULT_FACTION_THEMES;
+}
+
+function loadInitialManifestFromUrl(): string | null {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('manifest');
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith('%7B') || trimmed.startsWith('%7b')) {
+      return decodeURIComponent(trimmed);
+    }
+    return trimmed;
+  } catch {
+    return null;
+  }
 }
 
 const HERO_MODES: Array<{ id: HeroCutsceneMode; label: string }> = [
@@ -154,7 +180,12 @@ export default function App() {
 
   const [hudVisible, setHudVisible] = useState(true);
   const [sandboxOpen, setSandboxOpen] = useState(false);
+  const [forgeOpen, setForgeOpen] = useState(false);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
+  const [forgeMapId, setForgeMapId] = useState<ForgeMapId>('MOUNTAIN_RIDGE');
+  const [forgeUnitA, setForgeUnitA] = useState<ForgeUnitPreset>('TANK_COLUMN');
+  const [forgeUnitB, setForgeUnitB] = useState<ForgeUnitPreset>('SAM_BATTERY');
+  const [stylePreset, setStylePreset] = useState<StylePreset>('BORDERLANDS_INK');
   const [factionThemes, setFactionThemes] = useState<Record<Faction, FactionTheme>>(
     loadSavedFactionThemes
   );
@@ -172,9 +203,12 @@ export default function App() {
   const [recordProgress, setRecordProgress] = useState(0);
   const [recordFrame, setRecordFrame] = useState(0);
   const [recordTotalFrames, setRecordTotalFrames] = useState(300);
+  const [initialManifestText, setInitialManifestText] = useState<string | null>(
+    loadInitialManifestFromUrl
+  );
   const [clips, setClips] = useState<CapturedClip[]>([]);
   const [vaultOpen, setVaultOpen] = useState(false);
-  const [productionOpen, setProductionOpen] = useState(false);
+  const [productionOpen, setProductionOpen] = useState(() => Boolean(loadInitialManifestFromUrl()));
   const [captureNotice, setCaptureNotice] = useState<string | null>(null);
 
   const initialId = SCENARIO_ORDER[0];
@@ -184,6 +218,10 @@ export default function App() {
     scenarioSubtitle: SCENARIOS[initialId].subtitle,
     cameraMode: 'PAN_CLASH',
     opticsMode: 'TAC_COLOR',
+    stylePreset: 'BORDERLANDS_INK',
+    forgeActive: false,
+    forgePhase: 'DEPLOY',
+    forgeMapId: undefined,
     scenarioElapsed: 0,
     scenarioDuration: SCENARIOS[initialId].durationSec,
     blueAlive: 10,
@@ -483,6 +521,78 @@ export default function App() {
     showNotice(`Optics: ${mode}`);
   };
 
+  const handleSelectStylePreset = useCallback(
+    (preset: StylePreset) => {
+      setStylePreset(preset);
+      engineRef.current?.setStylePreset(preset);
+      if (engineRef.current) {
+        setHud(engineRef.current.getHudSnapshot());
+      }
+      const meta = STYLE_PRESETS.find((p) => p.id === preset);
+      showNotice(`Style: ${meta?.label ?? preset}`);
+    },
+    [showNotice]
+  );
+
+  const handleStageForgeVignette = () => {
+    soundRef.current?.unlock();
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.startForgeVignette(forgeMapId, forgeUnitA, forgeUnitB, {
+      stylePreset,
+    });
+    setHud(engine.getHudSnapshot());
+    const mapLabel = FORGE_MAPS.find((m) => m.id === forgeMapId)?.label ?? forgeMapId;
+    showNotice(`Forge staged: ${mapLabel}`);
+  };
+
+  const handleExitForgeMode = () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.stopForgeMode();
+    setHud(engine.getHudSnapshot());
+    showNotice('Returned to standard theater cycle');
+  };
+
+  const handleSendForgeToStudio = () => {
+    const theaterForMap =
+      forgeMapId === 'NAVAL_STRAIT' || forgeMapId === 'COASTAL_BEACHHEAD'
+        ? 'taiwan'
+        : forgeMapId === 'ARCTIC_OUTPOST'
+          ? 'arctic'
+          : forgeMapId === 'DESERT_CORRIDOR'
+            ? 'hormuz'
+            : forgeMapId === 'MOUNTAIN_RIDGE'
+              ? 'ladakh'
+              : 'global_custom';
+    const forgedId = formatForgeSceneId(forgeMapId, forgeUnitA, forgeUnitB);
+    const mapLabel = FORGE_MAPS.find((m) => m.id === forgeMapId)?.label ?? forgeMapId;
+    const manifest = {
+      title: `${mapLabel.toUpperCase()} FLASHPOINT`,
+      factionA: factionThemes.blue.id.toUpperCase(),
+      factionB: factionThemes.red.id.toUpperCase(),
+      theater: theaterForMap,
+      stylePreset,
+      silent: false,
+      beats: [
+        {
+          sceneId: forgedId,
+          durationSec: 4.5,
+          cameraMode: hud.cameraMode,
+          grade:
+            hud.opticsMode === 'NVG_GREEN'
+              ? 'NVG_GREEN'
+              : hud.opticsMode === 'FLIR_WHOT'
+                ? 'FLIR_WHOT'
+                : 'STANDARD',
+        },
+      ],
+    };
+    setInitialManifestText(JSON.stringify(manifest, null, 2));
+    setForgeOpen(false);
+    setProductionOpen(true);
+  };
+
   const handleSelectHeroMode = (mode: HeroCutsceneMode) => {
     engineRef.current?.setHeroCutsceneMode(mode);
     if (engineRef.current) {
@@ -709,12 +819,37 @@ export default function App() {
     showNotice('Reset colors to Cyan/Gold & Crimson');
   };
 
+  const handleProductionFactionThemesChange = useCallback(
+    (nextThemes: Record<Faction, FactionTheme>) => {
+      setFactionThemes(nextThemes);
+      try {
+        window.localStorage.setItem(FACTION_THEME_STORAGE_KEY, JSON.stringify(nextThemes));
+      } catch {
+        // ignore storage failure
+      }
+      engineRef.current?.setFactionTheme('blue', nextThemes.blue);
+      engineRef.current?.setFactionTheme('red', nextThemes.red);
+    },
+    []
+  );
+
+  const handleAddClipToVault = useCallback((clip: CapturedClip) => {
+    setClips((prev) => [clip, ...prev]);
+  }, []);
+
+  const handleDownloadAllClips = useCallback(() => {
+    if (clips.length === 0) return;
+    void downloadClipsZip(clips);
+  }, [clips]);
+
   const scenarioProgressPct = Math.min(100, (hud.scenarioElapsed / hud.scenarioDuration) * 100);
   const recordPct = Math.round(recordProgress * 100);
   const showPalette = hudVisible && sandboxOpen && recordingMode === 'idle';
+  const showForge = hudVisible && forgeOpen && recordingMode === 'idle';
   const showColorPicker = hudVisible && colorPickerOpen && recordingMode === 'idle';
   const isZoomedCloseUp =
     !showPalette &&
+    !showForge &&
     !showColorPicker &&
     (hud.cameraMode === 'TANK_TURRET_GIMBAL' ||
       hud.cameraMode === 'JET_CLOSEUP' ||
@@ -748,21 +883,51 @@ export default function App() {
           >
             <div className="flex items-baseline justify-between gap-3">
               <div className="min-w-0">
-                <h1 className="font-display text-lg sm:text-xl font-bold tracking-wide text-white truncate drop-shadow">
-                  {hud.scenarioName}
-                </h1>
+                <div className="flex items-center gap-2 min-w-0">
+                  <h1 className="font-display text-lg sm:text-xl font-bold tracking-wide text-white truncate drop-shadow">
+                    {hud.scenarioName}
+                  </h1>
+                  {hud.forgeActive && (
+                    <span className="shrink-0 rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold text-amber-200">
+                      FORGE · {hud.forgePhase}
+                    </span>
+                  )}
+                </div>
                 <p className="text-[11px] text-slate-300/90 truncate">{hud.scenarioSubtitle}</p>
               </div>
 
-              <div className="text-right font-mono-tabular text-xs text-slate-200 shrink-0">
-                <span className="font-semibold" style={{ color: factionThemes.blue.highlight }}>
+              <button
+                type="button"
+                onClick={() => setColorPickerOpen((v) => !v)}
+                className="pointer-events-auto flex items-center gap-1.5 rounded-lg bg-black/55 hover:bg-black/75 border border-white/10 px-2 py-1 font-mono-tabular text-xs text-slate-200 shrink-0 transition-colors cursor-pointer"
+                title="Change factions & flags"
+              >
+                <MiniFlagSvg
+                  flag={getFlagDescriptorForTheme(factionThemes.blue)}
+                  fallbackPrimary={factionThemes.blue.primary}
+                  fallbackAccent={factionThemes.blue.highlight}
+                  className="h-3.5 w-5 shrink-0 rounded-[2px] ring-1 ring-white/25"
+                />
+                <span className="max-w-[54px] truncate text-[10px] font-semibold uppercase tracking-wide text-slate-200">
+                  {factionThemes.blue.name}
+                </span>
+                <span className="font-bold" style={{ color: factionThemes.blue.highlight }}>
                   {hud.blueAlive}
                 </span>
-                <span className="text-slate-400 mx-1">vs</span>
-                <span className="font-semibold" style={{ color: factionThemes.red.highlight }}>
+                <span className="text-slate-500 text-[10px]">vs</span>
+                <span className="font-bold" style={{ color: factionThemes.red.highlight }}>
                   {hud.redAlive}
                 </span>
-              </div>
+                <span className="max-w-[54px] truncate text-[10px] font-semibold uppercase tracking-wide text-slate-200">
+                  {factionThemes.red.name}
+                </span>
+                <MiniFlagSvg
+                  flag={getFlagDescriptorForTheme(factionThemes.red)}
+                  fallbackPrimary={factionThemes.red.primary}
+                  fallbackAccent={factionThemes.red.highlight}
+                  className="h-3.5 w-5 shrink-0 rounded-[2px] ring-1 ring-white/25"
+                />
+              </button>
             </div>
 
             {/* Scenario Timeline & 5 Swappable Biomes */}
@@ -867,6 +1032,36 @@ export default function App() {
                   )}
                 </div>
               </div>
+
+              {/* 4-Theme Style Pack Switcher Row */}
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                <Sparkles className="w-3.5 h-3.5 text-sky-400 mr-0.5 shrink-0" />
+                <span className="text-[10px] font-mono-tabular text-slate-400 mr-0.5 whitespace-nowrap shrink-0">
+                  STYLE:
+                </span>
+                {STYLE_PRESETS.map((preset) => {
+                  const active = (hud.stylePreset ?? stylePreset) === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectStylePreset(preset.id)}
+                      title={preset.description}
+                      className={`h-6 px-2 rounded-md text-[10px] font-mono-tabular font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        active
+                          ? 'bg-sky-400 text-slate-950'
+                          : 'bg-black/55 text-slate-300 hover:bg-black/80 border border-slate-700/60'
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full border border-black/40 shrink-0"
+                        style={{ backgroundColor: preset.swatches[1] }}
+                      />
+                      <span>{preset.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </header>
         )}
@@ -896,6 +1091,130 @@ export default function App() {
                 onClose={() => setColorPickerOpen(false)}
               />
             )}
+
+            {/* Collapsible FORGE Mode Vignette Staging Drawer */}
+            {showForge && (
+              <section
+                aria-label="Forge Vignette Stager"
+                className="pointer-events-auto w-full max-w-[98%] p-2.5 rounded-2xl bg-[#0b1019]/94 backdrop-blur-md border border-amber-500/45 shadow-2xl flex flex-col gap-2"
+              >
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>FORGE Vignette Stage (3600px Arena)</span>
+                    {hud.forgeActive && (
+                      <span className="rounded bg-amber-500/20 border border-amber-400/50 px-1.5 py-0.5 font-mono-tabular text-[10px] text-amber-200">
+                        {hud.forgePhase}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {hud.forgeActive && (
+                      <button
+                        type="button"
+                        onClick={handleExitForgeMode}
+                        className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-medium text-slate-300 cursor-pointer"
+                      >
+                        Exit Forge
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setForgeOpen(false)}
+                      className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-medium text-slate-300 cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+
+                {/* 6 Forge Maps */}
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                  {FORGE_MAPS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setForgeMapId(m.id)}
+                      className={`h-7 px-2.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        forgeMapId === m.id
+                          ? 'bg-amber-400 text-slate-950 font-semibold'
+                          : 'bg-slate-800/85 hover:bg-slate-700 text-slate-200'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Side A & Side B Unit Presets */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <label className="flex items-center gap-2 rounded-lg border border-sky-400/30 bg-black/45 px-2 py-1">
+                    <span
+                      className="h-2.5 w-2.5 rounded-xs shrink-0"
+                      style={{ backgroundColor: factionThemes.blue.primary }}
+                    />
+                    <span className="text-[10px] font-semibold text-sky-300 shrink-0 max-w-[70px] truncate">
+                      {factionThemes.blue.name}
+                    </span>
+                    <select
+                      value={forgeUnitA}
+                      onChange={(e) => setForgeUnitA(e.target.value as ForgeUnitPreset)}
+                      className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none"
+                    >
+                      {FORGE_UNITS.map((u) => (
+                        <option key={u.id} value={u.id} className="bg-slate-900 text-white">
+                          {u.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex items-center gap-2 rounded-lg border border-rose-400/30 bg-black/45 px-2 py-1">
+                    <span
+                      className="h-2.5 w-2.5 rounded-xs shrink-0"
+                      style={{ backgroundColor: factionThemes.red.primary }}
+                    />
+                    <span className="text-[10px] font-semibold text-rose-300 shrink-0 max-w-[70px] truncate">
+                      {factionThemes.red.name}
+                    </span>
+                    <select
+                      value={forgeUnitB}
+                      onChange={(e) => setForgeUnitB(e.target.value as ForgeUnitPreset)}
+                      className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none"
+                    >
+                      {FORGE_UNITS.map((u) => (
+                        <option key={u.id} value={u.id} className="bg-slate-900 text-white">
+                          {u.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="hidden sm:inline font-mono-tabular text-[10px] text-slate-400 truncate">
+                    {formatForgeSceneId(forgeMapId, forgeUnitA, forgeUnitB)}
+                  </span>
+                  <div className="flex items-center gap-1.5 ml-auto">
+                    <button
+                      type="button"
+                      onClick={handleSendForgeToStudio}
+                      className="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    >
+                      Send to Studio
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleStageForgeVignette}
+                      className="h-8 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap cursor-pointer"
+                    >
+                      Stage &amp; Run Vignette
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+
             {/* Collapsible Tap-to-Drop Sandbox Palette (auto-hidden when RECORDING is active) */}
             {showPalette && (
               <section
@@ -1107,7 +1426,26 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
+                      setForgeOpen((v) => !v);
+                      setSandboxOpen(false);
+                      setColorPickerOpen(false);
+                    }}
+                    title="Forge Controlled 2.5D Combat Vignette"
+                    className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      forgeOpen || hud.forgeActive
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-800/85 hover:bg-slate-700 text-amber-200 border border-amber-500/35'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Forge</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
                       setSandboxOpen((v) => !v);
+                      setForgeOpen(false);
                       setColorPickerOpen(false);
                     }}
                     className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -1129,6 +1467,7 @@ export default function App() {
                     onClick={() => {
                       setColorPickerOpen((v) => !v);
                       setSandboxOpen(false);
+                      setForgeOpen(false);
                     }}
                     title="Customize Faction Highlight Colors"
                     className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -1298,6 +1637,14 @@ export default function App() {
         open={productionOpen}
         onClose={() => setProductionOpen(false)}
         factionThemes={factionThemes}
+        onFactionThemesChange={handleProductionFactionThemesChange}
+        stylePreset={stylePreset}
+        onStylePresetChange={handleSelectStylePreset}
+        onAddClipToVault={handleAddClipToVault}
+        onOpenVault={() => setVaultOpen(true)}
+        onDownloadAllClips={handleDownloadAllClips}
+        vaultClipCount={clips.length}
+        initialManifestText={initialManifestText}
         scenarioId={hud.scenarioId}
       />
 

@@ -4,20 +4,13 @@ import type { ShotCue } from './ProductionRenderer';
 
 /**
  * Director AI Client:
- * 1) Plans 8-beat vertical Shorts scripts targeting 44–47s via Groq (llama-3.3-70b-versatile JSON mode),
- *    falling back to Gemini (gemini-2.5-flash JSON mode) or deterministic local keyword planning.
+ * 1) Plans 8-beat vertical Shorts scripts targeting 44–47s via server-side /api/director/script
+ *    (Gemini / optional Groq configured via server Secrets).
  * 2) Runs strict post-validation: 8–12 word concrete-stake Beat 1 hook, zero naval scenes on landlocked
  *    scenarios (ladakh, city_skyline), and zero medical/evac scenes on armor-rush narration.
- * 3) Generates per-beat voiceover with Gemini Orus (gemini-2.5-flash-preview-tts) and auto-sizes beat durations.
+ * 3) Generates per-beat documentary voiceover via server-side /api/director/tts and auto-sizes beat durations.
  */
 
-export const GEMINI_KEY_STORAGE = 'director.gemini_api_key';
-export const GROQ_KEY_STORAGE = 'director.groq_api_key';
-
-const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
-const GROQ_MODEL = 'llama-3.3-70b-versatile';
-const GEMINI_SCRIPT_MODEL = 'gemini-2.5-flash';
-const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
 const TARGET_MIN_SEC = 44.0;
 const TARGET_MAX_SEC = 47.0;
 const TARGET_MID_SEC = 45.5;
@@ -42,55 +35,11 @@ export interface DirectorPlan {
 }
 
 export interface PlanOptions {
-  /** Legacy alias for geminiApiKey. */
-  apiKey?: string;
-  geminiApiKey?: string;
-  groqApiKey?: string;
   scenarioId?: ScenarioId;
   maxShots?: number;
   generateVoiceover?: boolean;
+  voiceName?: string;
   onProgress?: (message: string, progress: number) => void;
-}
-
-function readStorage(key: string): string {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return '';
-    return (window.localStorage.getItem(key) ?? '').trim();
-  } catch {
-    return '';
-  }
-}
-
-function writeStorage(key: string, val: string): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    const clean = val.trim();
-    if (clean) window.localStorage.setItem(key, clean);
-    else window.localStorage.removeItem(key);
-  } catch {
-    // Ignore private-browsing / quota errors
-  }
-}
-
-function envVar(name: string): string {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  return (env?.[name] ?? '').trim();
-}
-
-export function loadGeminiApiKey(): string {
-  return readStorage(GEMINI_KEY_STORAGE) || envVar('VITE_GEMINI_API_KEY');
-}
-
-export function saveGeminiApiKey(key: string): void {
-  writeStorage(GEMINI_KEY_STORAGE, key);
-}
-
-export function loadGroqApiKey(): string {
-  return readStorage(GROQ_KEY_STORAGE) || envVar('VITE_GROQ_API_KEY');
-}
-
-export function saveGroqApiKey(key: string): void {
-  writeStorage(GROQ_KEY_STORAGE, key);
 }
 
 const NAVAL_BLOCKED_RAW_IDS = new Set<string>([
@@ -566,63 +515,32 @@ function extractBeatsJson(rawText: string): DirectorBeatInput[] {
   return [];
 }
 
-async function requestGroqScript(
+async function requestServerScript(
   brief: string,
-  groqApiKey: string,
   maxShots: number,
   scenarioId?: ScenarioId,
-): Promise<DirectorBeatInput[]> {
-  const res = await fetch(GROQ_ENDPOINT, {
+): Promise<{ beats: DirectorBeatInput[]; source: 'groq' | 'gemini' }> {
+  const res = await fetch('/api/director/script', {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${groqApiKey}`,
-      'Content-Type': 'application/json',
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: GROQ_MODEL,
-      response_format: { type: 'json_object' },
-      temperature: 0.65,
-      max_tokens: 1500,
-      messages: [
-        {
-          role: 'system',
-          content: 'Output strictly valid JSON matching {"beats":[{"beat":1,"sceneId":"...","voText":"...","hookLabel":"...","durationSec":5.0}]}.',
-        },
-        {
-          role: 'user',
-          content: buildDirectorPrompt(brief, maxShots, scenarioId),
-        },
-      ],
+      prompt: buildDirectorPrompt(brief, maxShots, scenarioId),
     }),
   });
-  if (!res.ok) {
-    throw new Error(`Groq HTTP ${res.status}`);
-  }
-  const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
+  const data = (await res.json().catch(() => ({}))) as {
+    text?: string;
+    source?: 'groq' | 'gemini';
+    error?: string;
   };
-  const content = data.choices?.[0]?.message?.content ?? '{}';
-  const beats = extractBeatsJson(content);
-  if (!beats.length) throw new Error('Groq returned empty beats');
-  return beats;
-}
-
-async function requestGeminiScript(
-  brief: string,
-  geminiApiKey: string,
-  maxShots: number,
-  scenarioId?: ScenarioId,
-): Promise<DirectorBeatInput[]> {
-  const { GoogleGenAI } = await import('@google/genai');
-  const ai = new GoogleGenAI({ apiKey: geminiApiKey });
-  const res = await ai.models.generateContent({
-    model: GEMINI_SCRIPT_MODEL,
-    contents: buildDirectorPrompt(brief, maxShots, scenarioId),
-    config: { responseMimeType: 'application/json' },
-  });
-  const beats = extractBeatsJson(res.text ?? '{}');
-  if (!beats.length) throw new Error('Gemini returned empty beats');
-  return beats;
+  if (!res.ok) {
+    throw new Error(data.error || `Script API HTTP ${res.status}`);
+  }
+  const beats = extractBeatsJson(data.text ?? '{}');
+  if (!beats.length) throw new Error('Director script returned empty beats.');
+  return {
+    beats,
+    source: data.source === 'groq' ? 'groq' : 'gemini',
+  };
 }
 
 function base64ToUint8Array(base64: string): Uint8Array {
@@ -708,37 +626,33 @@ export async function decodeGeminiAudioBase64(
 }
 
 /**
- * Generates voiceover for a single documentary beat using Gemini Orus (`gemini-2.5-flash-preview-tts`).
+ * Generates voiceover for a single documentary beat via server-side Gemini TTS.
  */
 export async function synthesizeOrusVoiceover(
   text: string,
-  geminiApiKey: string,
+  voiceName = 'Charon',
 ): Promise<AudioBuffer> {
-  const { GoogleGenAI, Modality } = await import('@google/genai');
-  const ai = new GoogleGenAI({ apiKey: geminiApiKey });
-  const res = await ai.models.generateContent({
-    model: GEMINI_TTS_MODEL,
-    contents: `Read urgently and clearly like a tense short-form military documentary narrator: ${text}`,
-    config: {
-      responseModalities: [Modality.AUDIO],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: {
-            voiceName: 'Orus',
-          },
-        },
-      },
-    },
+  const res = await fetch('/api/director/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      text,
+      voiceName,
+      style: 'Urgent, authoritative, clear short-form military documentary narrator',
+    }),
   });
-
-  const parts = res.candidates?.[0]?.content?.parts ?? [];
-  for (const part of parts) {
-    const inline = (part as { inlineData?: { data?: string; mimeType?: string } }).inlineData;
-    if (inline?.data) {
-      return await decodeGeminiAudioBase64(inline.data, inline.mimeType);
-    }
+  const payload = (await res.json().catch(() => ({}))) as {
+    data?: string;
+    mimeType?: string;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(payload.error || `TTS HTTP ${res.status}`);
   }
-  throw new Error('Orus TTS response contained no inline audio data');
+  if (!payload.data) {
+    throw new Error('TTS response contained no audio data.');
+  }
+  return await decodeGeminiAudioBase64(payload.data, payload.mimeType || 'audio/wav');
 }
 
 export function planShotsLocally(
@@ -755,50 +669,14 @@ export async function planShots(
   opts: PlanOptions = {},
 ): Promise<DirectorPlan> {
   const maxShots = opts.maxShots ?? 8;
-  const geminiKey = (opts.geminiApiKey ?? opts.apiKey ?? '').trim() || loadGeminiApiKey();
-  const groqKey = (opts.groqApiKey ?? '').trim() || loadGroqApiKey();
+  opts.onProgress?.('Drafting 8-beat script…', 0.14);
 
-  let rawBeats: DirectorBeatInput[] = [];
-  let source: 'groq' | 'gemini' | 'local' = 'local';
-  const notes: string[] = [];
-
-  if (groqKey) {
-    try {
-      opts.onProgress?.('Drafting 8-beat script via Groq (llama-3.3-70b)…', 0.12);
-      rawBeats = await requestGroqScript(brief, groqKey, maxShots, opts.scenarioId);
-      source = 'groq';
-    } catch (err) {
-      notes.push(`Groq skipped (${err instanceof Error ? err.message : 'error'})`);
-    }
-  }
-
-  if (source === 'local' && geminiKey) {
-    try {
-      opts.onProgress?.('Drafting 8-beat script via Gemini…', 0.18);
-      rawBeats = await requestGeminiScript(brief, geminiKey, maxShots, opts.scenarioId);
-      source = 'gemini';
-    } catch (err) {
-      notes.push(`Gemini script fallback failed (${err instanceof Error ? err.message : 'error'})`);
-    }
-  }
-
-  if (!rawBeats.length) {
-    rawBeats = buildLocalBeats(brief, maxShots, opts.scenarioId);
-    source = 'local';
-    if (!groqKey && !geminiKey) {
-      notes.push('No Groq/Gemini key set — used local 8-beat planner');
-    }
-  }
-
+  const { beats: rawBeats, source } = await requestServerScript(brief, maxShots, opts.scenarioId);
   const validated = validateDirectorBeats(rawBeats, {
     brief,
     scenarioId: opts.scenarioId,
     maxShots,
   });
-
-  if (validated.validationNotes.length) {
-    notes.push(...validated.validationNotes);
-  }
 
   return {
     shots: validated.shots,
@@ -807,31 +685,19 @@ export async function planShots(
     totalDurationSec: validated.totalDurationSec,
     scenarioId: opts.scenarioId,
     validationNotes: validated.validationNotes,
-    note: notes.join(' · ') || undefined,
+    note: validated.validationNotes.join(' · ') || undefined,
   };
 }
 
 /**
- * Generates an 8-beat script (Groq primary -> Gemini fallback -> Local fallback)
- * AND synthesizes per-beat Orus voiceover via Gemini TTS when a Gemini key is available,
- * auto-sizing each beat's duration to its decoded AudioBuffer.
+ * Generates an 8-beat script via server-side AI AND synthesizes per-beat documentary voiceover
+ * via server-side Gemini TTS, auto-sizing each beat's duration to its decoded AudioBuffer.
  */
 export async function generateScriptAndVoiceover(
   brief: string,
   opts: PlanOptions = {},
 ): Promise<DirectorPlan> {
-  const geminiKey = (opts.geminiApiKey ?? opts.apiKey ?? '').trim() || loadGeminiApiKey();
   const plan = await planShots(brief, { ...opts, generateVoiceover: false });
-
-  if (!geminiKey) {
-    opts.onProgress?.('Script ready (add Gemini key for Orus VO).', 1);
-    return {
-      ...plan,
-      note: plan.note
-        ? `${plan.note} · Add Gemini key for Orus TTS`
-        : 'Add Gemini key for Orus TTS',
-    };
-  }
 
   let synthSuccess = 0;
   const ttsFailures: string[] = [];
@@ -841,11 +707,11 @@ export async function generateScriptAndVoiceover(
     const shot = plan.shots[i];
     const line = shot.voText ?? getSceneById(shot.sceneId).subtitle;
     opts.onProgress?.(
-      `Synthesizing Orus VO (${i + 1}/${plan.shots.length})…`,
+      `Synthesizing documentary VO (${i + 1}/${plan.shots.length})…`,
       0.25 + ((i + 1) / plan.shots.length) * 0.72,
     );
     try {
-      const buf = await synthesizeOrusVoiceover(line, geminiKey);
+      const buf = await synthesizeOrusVoiceover(line, opts.voiceName);
       shot.voBuffer = buf;
       const tailPad = i === 0 ? 0.25 : 0.35;
       const minDur = Number((buf.duration + 0.15).toFixed(2));
@@ -878,10 +744,13 @@ export async function generateScriptAndVoiceover(
   const ttsSource = synthSuccess > 0 ? 'orus' : 'none';
   const noteParts: string[] = [];
   if (plan.note) noteParts.push(plan.note);
-  if (synthSuccess > 0) noteParts.push(`Orus VO ${synthSuccess}/${plan.shots.length} beats`);
+  if (synthSuccess > 0) noteParts.push(`VO ${synthSuccess}/${plan.shots.length} beats`);
   if (ttsFailures.length) noteParts.push(ttsFailures[0]);
 
-  opts.onProgress?.('Script + Orus VO ready.', 1);
+  opts.onProgress?.(
+    synthSuccess > 0 ? 'Script + VO ready.' : 'Script ready (VO error — see status).',
+    1,
+  );
 
   return {
     ...plan,

@@ -4,8 +4,10 @@ import {
   buildFactionTheme,
   DEFAULT_FACTION_THEMES,
   FACTION_PRESETS,
+  NAMED_FACTION_OPTIONS,
 } from '../sim/factionThemes';
 import type { Faction, FactionTheme } from '../sim/types';
+import { MiniFlagSvg } from './MiniFlagSvg';
 
 interface FactionColorPickerProps {
   themes: Record<Faction, FactionTheme>;
@@ -38,7 +40,7 @@ export const FactionColorPicker: React.FC<FactionColorPickerProps> = ({
       <div className="flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100 whitespace-nowrap">
           <Palette className="w-3.5 h-3.5 text-amber-400" />
-          <span>Faction Highlight Colors</span>
+          <span>Factions &amp; Highlight Colors</span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -82,9 +84,37 @@ export const FactionColorPicker: React.FC<FactionColorPickerProps> = ({
                 </span>
               </div>
 
-              {/* 10 Tactical Preset Swatches */}
+              {/* Quick Country / NATO Presets */}
               <div className="grid grid-cols-5 gap-1">
-                {FACTION_PRESETS.map((preset) => {
+                {NAMED_FACTION_OPTIONS.map((opt) => {
+                  const selected = active.id === opt.theme.id;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => onChangeTheme(id, opt.theme)}
+                      title={opt.label}
+                      aria-label={`${title}: ${opt.label}`}
+                      className={`h-6 rounded-md overflow-hidden border flex items-center justify-center bg-slate-950/80 transition-transform cursor-pointer ${
+                        selected
+                          ? 'border-white scale-105 shadow-md'
+                          : 'border-slate-700/80 hover:border-slate-400'
+                      }`}
+                    >
+                      <MiniFlagSvg
+                        flag={opt.flag}
+                        fallbackPrimary={opt.theme.primary}
+                        fallbackAccent={opt.theme.armorHighlight}
+                        className="w-full h-full"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Tactical Color Preset Swatches */}
+              <div className="grid grid-cols-5 gap-1">
+                {FACTION_PRESETS.slice(0, 10).map((preset) => {
                   const selected = active.id === preset.id;
                   return (
                     <button
@@ -93,7 +123,7 @@ export const FactionColorPicker: React.FC<FactionColorPickerProps> = ({
                       onClick={() => onChangeTheme(id, preset)}
                       title={preset.name}
                       aria-label={`${title}: ${preset.name}`}
-                      className={`h-6 rounded-md overflow-hidden border transition-transform cursor-pointer ${
+                      className={`h-5 rounded-md overflow-hidden border transition-transform cursor-pointer ${
                         selected
                           ? 'border-white scale-105 shadow-md'
                           : 'border-slate-700/80 hover:border-slate-400'

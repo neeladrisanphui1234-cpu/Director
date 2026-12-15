@@ -1,4 +1,5 @@
 import { BattleEngine, CAMERA_PIVOT_Y, CANVAS_H, CANVAS_W, WORLD_W } from './BattleEngine';
+import { drawMastFlag, drawMountedFlag, drawTurretFlag } from './factionFlags';
 import type {
   CalloutBubble,
   DestructibleBuilding,
@@ -6,6 +7,7 @@ import type {
   Projectile,
   RoadCar,
   ScenarioConfig,
+  StylePreset,
   TerrainProp,
   Unit,
 } from './types';
@@ -19,9 +21,179 @@ export class BattleRenderer {
   private syncedDecalGen = -1;
   private nvgNoisePattern: CanvasPattern | null = null;
   private nvgNoiseCanvas: HTMLCanvasElement | null = null;
+  private halftonePattern: CanvasPattern | null = null;
+
+  private getEffectiveScenario(engine: BattleEngine): ScenarioConfig {
+    let s = engine.scenario;
+    if (engine.forgeState.active && engine.forgeState.mapId === 'DESERT_CORRIDOR') {
+      s = {
+        ...s,
+        hasOceanChannel: false,
+        palette: {
+          ...s.palette,
+          skyTop: '#1c120b',
+          skyMid: '#4c2c16',
+          skyBottom: '#93582c',
+          horizonGlow: 'rgba(251, 146, 60, 0.36)',
+          farRidge: '#3f2616',
+          midRidge: '#5c3821',
+          nearTerrain: '#7d4d2c',
+          groundTop: '#c28e5a',
+          groundMid: '#8a5c34',
+          groundDeep: '#4a3019',
+          subterranean: '#1e1209',
+          ambientParticleColor: '#fed7aa',
+          accentLight: '#fb923c',
+          fogColor: 'rgba(180, 110, 55, 0.25)',
+        },
+      };
+    }
+
+    if (engine.stylePreset === 'BLOOD_DRAGON_NEON') {
+      return {
+        ...s,
+        palette: {
+          ...s.palette,
+          skyTop: '#0b0320',
+          skyMid: '#1a063b',
+          skyBottom: '#4c0b5e',
+          horizonGlow: 'rgba(255, 42, 133, 0.42)',
+          farRidge: '#130533',
+          midRidge: '#1f084d',
+          nearTerrain: '#310a6b',
+          groundTop: '#00f5ff',
+          groundMid: '#160736',
+          groundDeep: '#0c0322',
+          subterranean: '#060114',
+          ambientParticleColor: '#00f5ff',
+          accentLight: '#ff2a85',
+          fogColor: 'rgba(255, 42, 133, 0.18)',
+        },
+      };
+    }
+
+    if (engine.stylePreset === 'WAR_DOC_MUTED') {
+      return {
+        ...s,
+        palette: {
+          ...s.palette,
+          skyTop: '#14181f',
+          skyMid: '#232931',
+          skyBottom: '#3c434d',
+          horizonGlow: 'rgba(245, 158, 11, 0.28)',
+          farRidge: '#1b2129',
+          midRidge: '#282f38',
+          nearTerrain: '#373e47',
+          groundTop: '#565d66',
+          groundMid: '#2b313a',
+          groundDeep: '#181c22',
+          subterranean: '#0c0f13',
+          ambientParticleColor: '#f59e0b',
+          accentLight: '#f59e0b',
+          fogColor: 'rgba(148, 163, 184, 0.26)',
+        },
+      };
+    }
+
+    if (engine.stylePreset === 'FLIR_RECON') {
+      return {
+        ...s,
+        palette: {
+          ...s.palette,
+          skyTop: '#06090f',
+          skyMid: '#0d141e',
+          skyBottom: '#162130',
+          horizonGlow: 'rgba(255, 176, 32, 0.2)',
+          farRidge: '#0b111a',
+          midRidge: '#121b28',
+          nearTerrain: '#1b2636',
+          groundTop: '#2b394c',
+          groundMid: '#121a24',
+          groundDeep: '#090d14',
+          subterranean: '#05070a',
+          ambientParticleColor: '#ffb020',
+          accentLight: '#ffb020',
+          fogColor: 'rgba(22, 33, 48, 0.34)',
+        },
+      };
+    }
+
+    return s;
+  }
+
+  private getStyleInk(preset: StylePreset): string {
+    if (preset === 'WAR_DOC_MUTED') return '#1e293b';
+    if (preset === 'BLOOD_DRAGON_NEON') return '#070214';
+    if (preset === 'FLIR_RECON') return '#334155';
+    return '#090d16';
+  }
+
+  private getEffectiveFactionTheme(pal: FactionTheme, faction: 'blue' | 'red', preset: StylePreset): FactionTheme {
+    if (preset === 'BLOOD_DRAGON_NEON') {
+      if (faction === 'blue') {
+        return {
+          ...pal,
+          primary: '#00f5ff',
+          highlight: '#7df9ff',
+          armor: '#162447',
+          armorHighlight: '#00f5ff',
+          armorShadow: '#090d24',
+          visor: '#00f5ff',
+          tracer: '#00f5ff',
+        };
+      }
+      return {
+        ...pal,
+        primary: '#ff2a85',
+        highlight: '#ff77b7',
+        armor: '#2e0b3f',
+        armorHighlight: '#ff2a85',
+        armorShadow: '#140321',
+        visor: '#ffea00',
+        tracer: '#ff2a85',
+      };
+    }
+    if (preset === 'WAR_DOC_MUTED') {
+      if (faction === 'blue') {
+        return {
+          ...pal,
+          primary: '#64748b',
+          highlight: '#cbd5e1',
+          armor: '#475569',
+          armorHighlight: '#94a3b8',
+          armorShadow: '#1e293b',
+          visor: '#f59e0b',
+          tracer: '#f59e0b',
+        };
+      }
+      return {
+        ...pal,
+        primary: '#785a4c',
+        highlight: '#d6b49c',
+        armor: '#574239',
+        armorHighlight: '#9c7b6b',
+        armorShadow: '#291e1a',
+        visor: '#fb923c',
+        tracer: '#fb923c',
+      };
+    }
+    if (preset === 'FLIR_RECON') {
+      return {
+        ...pal,
+        primary: faction === 'blue' ? '#ffb020' : '#ff6b00',
+        highlight: '#ffffff',
+        armor: '#d97706',
+        armorHighlight: '#fef3c7',
+        armorShadow: '#451a03',
+        visor: '#ffffff',
+        tracer: '#fffbeb',
+      };
+    }
+    return pal;
+  }
 
   public render(ctx: CanvasRenderingContext2D, engine: BattleEngine, glitchEnabled = true): void {
-    const s = engine.scenario;
+    const s = this.getEffectiveScenario(engine);
     const cam = engine.camera;
 
     ctx.save();
@@ -90,6 +262,7 @@ export class BattleRenderer {
     // Vector & Satellite Territorial Capture Map Overview
     if (engine.cameraMode === 'TACTICAL_MAP' && !engine.mapZoomTransition.active) {
       this.renderTacticalCaptureMap(ctx, engine, 1.0);
+      this.applyStylePresetPostPass(ctx, engine, true);
       this.applyOpticsPostPass(ctx, engine, true);
       if (cam.rgbSplitFrames > 0 || cam.aberration > 0.02) {
         this.applyChromaticAberration(
@@ -106,6 +279,7 @@ export class BattleRenderer {
     // Birds-Eye UAV Top-Down 90° Tactical Overwatch Mode
     if (engine.cameraMode === 'BIRDS_EYE_OVERWATCH') {
       this.renderBirdsEyeOverwatch(ctx, engine);
+      this.applyStylePresetPostPass(ctx, engine, true);
       this.applyOpticsPostPass(ctx, engine, true);
       if (cam.rgbSplitFrames > 0 || cam.aberration > 0.02) {
         this.applyChromaticAberration(
@@ -126,8 +300,8 @@ export class BattleRenderer {
 
     // Screen-space sky & horizon-aligned parallax layers
     const horizonScreenY = CAMERA_PIVOT_Y + (s.groundBaseY - cam.y) * cam.zoom + cam.shakeY;
-    this.drawSky(ctx, s, engine.scenarioElapsed, horizonScreenY);
-    this.drawParallaxLayers(ctx, s, cam.x, horizonScreenY, cam.zoom, engine.scenarioElapsed);
+    this.drawSky(ctx, s, engine.scenarioElapsed, horizonScreenY, engine.stylePreset);
+    this.drawParallaxLayers(ctx, s, cam.x, horizonScreenY, cam.zoom, engine.scenarioElapsed, engine.stylePreset);
 
     // World-space camera transform
     ctx.save();
@@ -272,6 +446,12 @@ export class BattleRenderer {
 
     ctx.restore();
 
+    // Layer 4 (1.3x speed): Foreground drifting dust, ember sparks, foreground tracer streaks & subtle optical vignette
+    this.drawForegroundParallaxLayer(ctx, s, cam.x, cam.zoom, engine.scenarioElapsed, engine.opticsMode, engine.stylePreset);
+
+    // Style Pack Look & Post-Pass (BORDERLANDS_INK | WAR_DOC_MUTED | BLOOD_DRAGON_NEON | FLIR_RECON)
+    this.applyStylePresetPostPass(ctx, engine, false);
+
     // Optics / Vision Mode (TAC_COLOR | FLIR_WHOT | NVG_GREEN)
     this.applyOpticsPostPass(ctx, engine, false);
 
@@ -333,8 +513,52 @@ export class BattleRenderer {
     ctx: CanvasRenderingContext2D,
     s: ScenarioConfig,
     time: number,
-    horizonY: number
+    horizonY: number,
+    stylePreset: StylePreset = 'BORDERLANDS_INK',
   ): void {
+    if (stylePreset === 'BLOOD_DRAGON_NEON') {
+      const neonSky = ctx.createLinearGradient(0, 0, 0, Math.max(850, horizonY + 180));
+      neonSky.addColorStop(0, '#0b0320');
+      neonSky.addColorStop(0.58, '#1a063b');
+      neonSky.addColorStop(1, '#4c0b5e');
+      ctx.fillStyle = neonSky;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      // Synthwave sun orb + glowing cyan/magenta receding horizon grid
+      const sunY = Math.max(210, horizonY - 120);
+      const sunGrad = ctx.createLinearGradient(0, sunY - 150, 0, sunY + 130);
+      sunGrad.addColorStop(0, '#ffea00');
+      sunGrad.addColorStop(0.45, '#ff2a85');
+      sunGrad.addColorStop(1, '#7c3aed');
+      ctx.save();
+      ctx.fillStyle = sunGrad;
+      ctx.beginPath();
+      ctx.arc(CANVAS_W * 0.5, sunY, 150, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1b063d';
+      for (let sy = sunY + 18; sy < sunY + 145; sy += 22) {
+        ctx.fillRect(CANVAS_W * 0.5 - 160, sy, 320, 7);
+      }
+      ctx.strokeStyle = 'rgba(0, 245, 255, 0.36)';
+      ctx.lineWidth = 1.6;
+      const gTop = Math.max(480, horizonY - 10);
+      for (let row = 0; row < 10; row++) {
+        const y = gTop + Math.pow(row / 9, 1.55) * (CANVAS_H - gTop);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(CANVAS_W, y);
+        ctx.stroke();
+      }
+      for (let col = -8; col <= 8; col++) {
+        ctx.beginPath();
+        ctx.moveTo(CANVAS_W * 0.5 + col * 24, gTop);
+        ctx.lineTo(CANVAS_W * 0.5 + col * 195, CANVAS_H);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
     const grad = ctx.createLinearGradient(0, 0, 0, Math.max(800, horizonY + 180));
     grad.addColorStop(0, s.palette.skyTop);
     grad.addColorStop(0.55, s.palette.skyMid);
@@ -422,24 +646,36 @@ export class BattleRenderer {
     camX: number,
     horizonY: number,
     zoom: number,
-    time: number
+    time: number,
+    stylePreset: StylePreset = 'BORDERLANDS_INK',
   ): void {
-    const offset1 = -(camX - WORLD_W * 0.5) * 0.16;
-    const offset2 = -(camX - WORLD_W * 0.5) * 0.34;
-    const offset3 = -(camX - WORLD_W * 0.5) * 0.52;
+    // 4-Layer 2.5D Parallax: (a) 0.2x far sky/horizon, (b) 0.6x midground ridges/SAMs/smoke plumes
+    const offsetFar = -(camX - WORLD_W * 0.5) * 0.2;
+    const offsetMid = -(camX - WORLD_W * 0.5) * 0.6;
     const base = horizonY + 45;
-    const ridgeScale = Math.max(0.62, Math.min(1.15, zoom));
+    const ridgeScale = Math.max(0.58, Math.min(1.15, zoom));
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+    const isInk = stylePreset === 'BORDERLANDS_INK';
 
-    // Layer 1: Far Ridge / Skyline Silhouette
+    // Layer 1 (0.2x): Far Ridge / Skyline Silhouette & Horizon Glow Haze
     ctx.save();
-    ctx.translate(offset1, 0);
+    ctx.translate(offsetFar, 0);
     ctx.fillStyle = s.palette.farRidge;
     ctx.beginPath();
-    ctx.moveTo(-700, base + 220);
+    ctx.moveTo(-1400, base + 240);
 
-    if (s.id === 'city_skyline') {
-      // Distant vector towers (#0b111c)
-      for (let x = -600; x <= 1850; x += 95) {
+    const farPts: Array<[number, number]> = [];
+    if (isNeon) {
+      for (let x = -1200; x <= 2600; x += 140) {
+        const peakH = (135 + Math.abs(Math.sin(x * 0.019)) * 210) * ridgeScale;
+        ctx.lineTo(x, base - peakH);
+        farPts.push([x, base - peakH]);
+        ctx.lineTo(x + 70, base - peakH * 0.42);
+        farPts.push([x + 70, base - peakH * 0.42]);
+      }
+    } else if (s.id === 'city_skyline') {
+      for (let x = -1200; x <= 2600; x += 95) {
         const seed = Math.abs(Math.sin(x * 0.13) * 100);
         const h = (120 + (seed % 180)) * ridgeScale;
         ctx.lineTo(x, base - h);
@@ -447,60 +683,149 @@ export class BattleRenderer {
         ctx.lineTo(x + 74, base - 40 * ridgeScale);
       }
     } else if (s.id === 'ladakh' || s.id === 'antarctica') {
-      for (let x = -650; x <= 1850; x += 170) {
-        const peakH = (160 + (Math.abs(Math.cos(x * 0.017)) * 210)) * ridgeScale;
+      for (let x = -1200; x <= 2600; x += 170) {
+        const peakH = (165 + Math.abs(Math.cos(x * 0.017)) * 215) * ridgeScale;
         ctx.lineTo(x, base - peakH);
         ctx.lineTo(x + 85, base - peakH * 0.45);
       }
     } else if (s.id === 'hormuz') {
-      // Distant desert mesas
-      for (let x = -650; x <= 1850; x += 240) {
-        const mh = (110 + (Math.abs(Math.sin(x * 0.03)) * 110)) * ridgeScale;
+      for (let x = -1200; x <= 2600; x += 240) {
+        const mh = (110 + Math.abs(Math.sin(x * 0.03)) * 115) * ridgeScale;
         ctx.lineTo(x, base - mh);
         ctx.lineTo(x + 150, base - mh);
         ctx.lineTo(x + 190, base - 45);
       }
     } else {
-      for (let x = -650; x <= 1850; x += 130) {
+      for (let x = -1200; x <= 2600; x += 130) {
         ctx.lineTo(x, base - (130 + Math.sin(x * 0.01) * 70) * ridgeScale);
       }
     }
-    ctx.lineTo(2000, base + 220);
+    ctx.lineTo(2800, base + 240);
     ctx.closePath();
     ctx.fill();
+
+    if (isNeon) {
+      ctx.strokeStyle = '#ff2a85';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      // Wireframe mountain triangulation grid lines
+      ctx.strokeStyle = 'rgba(255, 42, 133, 0.34)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < farPts.length; i += 2) {
+        const [px, py] = farPts[i];
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px, base + 20);
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + 95, base + 20);
+        ctx.stroke();
+      }
+    } else if (isInk) {
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
     ctx.restore();
 
-    // Horizon atmospheric fog band
+    // Horizon atmospheric fog haze band
     ctx.fillStyle = s.palette.fogColor;
     ctx.fillRect(0, horizonY - 260, CANVAS_W, 340);
 
-    // Layer 2: Mid Ridge / City Midground
+    // Layer 2 (0.6x): Midground Ridges, Distant SAM / Radar Silhouettes & Rising Smoke Plumes
     ctx.save();
-    ctx.translate(offset2, 0);
+    ctx.translate(offsetMid, 0);
     ctx.fillStyle = s.palette.midRidge;
     ctx.beginPath();
-    ctx.moveTo(-700, base + 220);
-    if (s.id === 'city_skyline') {
-      for (let x = -560; x <= 1850; x += 120) {
+    ctx.moveTo(-1700, base + 240);
+    const midPts: Array<[number, number]> = [];
+    if (isNeon) {
+      for (let x = -1600; x <= 2850; x += 110) {
+        const y = base - (90 + Math.abs(Math.cos(x * 0.016)) * 125) * ridgeScale;
+        ctx.lineTo(x, y);
+        midPts.push([x, y]);
+      }
+    } else if (s.id === 'city_skyline') {
+      for (let x = -1600; x <= 2850; x += 120) {
         const h = (80 + Math.abs(Math.cos(x * 0.21)) * 135) * ridgeScale;
         ctx.lineTo(x, base - h);
         ctx.lineTo(x + 92, base - h);
         ctx.lineTo(x + 92, base - 25);
       }
     } else {
-      for (let x = -640; x <= 1860; x += 95) {
+      for (let x = -1600; x <= 2850; x += 95) {
         const y = base - (75 + Math.sin(x * 0.014 + 1.1) * 45 + Math.cos(x * 0.03) * 20) * ridgeScale;
         ctx.lineTo(x, y);
       }
     }
-    ctx.lineTo(2000, base + 220);
+    ctx.lineTo(3000, base + 240);
     ctx.closePath();
     ctx.fill();
 
+    if (isNeon) {
+      ctx.strokeStyle = '#00f5ff';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(0, 245, 255, 0.28)';
+      ctx.lineWidth = 1.1;
+      for (let i = 0; i < midPts.length; i += 2) {
+        const [px, py] = midPts[i];
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px - 36, base + 30);
+        ctx.stroke();
+      }
+    } else if (isInk) {
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+    } else if (isWarDoc) {
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+
+    // Distant midground SAM battery silhouettes & rising battlefield smoke plumes
+    const plumeCount = isWarDoc ? 8 : 5;
+    for (const sx of [-780, -180, 560, 1280, 1980]) {
+      const sy = base - 72 * ridgeScale;
+      // Distant smoke plume column (heavier graphic-novel ash/smoke in WAR_DOC_MUTED)
+      for (let k = 0; k < plumeCount; k++) {
+        const sp = (time * 0.18 + k * (1 / plumeCount) + Math.abs(sx) * 0.001) % 1;
+        const px = sx + 32 + sp * (isWarDoc ? 88 : 45) + Math.sin(time * 0.8 + k) * 12;
+        const py = sy - 10 - sp * (isWarDoc ? 210 : 145) * ridgeScale;
+        const rad = (14 + sp * (isWarDoc ? 38 : 28)) * ridgeScale;
+        ctx.fillStyle = isNeon
+          ? `rgba(255, 42, 133, ${(1 - sp) * 0.2})`
+          : isWarDoc
+            ? `rgba(28, 34, 42, ${(1 - sp) * 0.48})`
+            : `rgba(12, 16, 24, ${(1 - sp) * 0.34})`;
+        ctx.beginPath();
+        ctx.arc(px, py, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Subtle distant SAM launcher + radar dome silhouette
+      if (s.id !== 'hormuz' || sx < -300 || sx > 1100) {
+        ctx.fillStyle = isNeon ? '#1a063b' : s.palette.nearTerrain;
+        ctx.fillRect(sx - 18, sy - 14 * ridgeScale, 36, 18 * ridgeScale);
+        ctx.beginPath();
+        ctx.moveTo(sx - 6, sy - 14 * ridgeScale);
+        ctx.lineTo(sx + 20, sy - 38 * ridgeScale);
+        ctx.lineTo(sx + 26, sy - 30 * ridgeScale);
+        ctx.lineTo(sx + 2, sy - 12 * ridgeScale);
+        ctx.closePath();
+        ctx.fill();
+        if (isNeon) {
+          ctx.strokeStyle = '#00f5ff';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+      }
+    }
+
     // Subtle city window pinpoints in midground
     if (s.id === 'city_skyline') {
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
-      for (let x = -480; x <= 1700; x += 120) {
+      ctx.fillStyle = isNeon ? 'rgba(0, 245, 255, 0.35)' : isWarDoc ? 'rgba(245, 158, 11, 0.32)' : 'rgba(251, 191, 36, 0.22)';
+      for (let x = -1400; x <= 2600; x += 120) {
         const h = (80 + Math.abs(Math.cos(x * 0.21)) * 135) * ridgeScale;
         for (let wy = base - h + 18; wy < base - 45; wy += 24) {
           if (Math.sin(x + wy + Math.floor(time * 0.2)) > 0.15) {
@@ -511,25 +836,83 @@ export class BattleRenderer {
       }
     }
     ctx.restore();
+  }
 
-    // Layer 3: Near Silhouette
+  /** Layer 4 (1.3x speed): Foreground drifting dust, ember sparks, tracer streaks & subtle optical vignette */
+  private drawForegroundParallaxLayer(
+    ctx: CanvasRenderingContext2D,
+    s: ScenarioConfig,
+    camX: number,
+    zoom: number,
+    time: number,
+    opticsMode: BattleEngine['opticsMode'],
+    stylePreset: StylePreset = 'BORDERLANDS_INK',
+  ): void {
+    const fgOffset = -(camX - WORLD_W * 0.5) * 1.3;
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
     ctx.save();
-    ctx.translate(offset3, 0);
-    ctx.fillStyle = s.palette.nearTerrain;
-    ctx.beginPath();
-    ctx.moveTo(-700, base + 220);
-    for (let x = -640; x <= 1860; x += 80) {
-      const bump = Math.sin(x * 0.018) * 20 * ridgeScale;
-      ctx.lineTo(x, base - 36 * ridgeScale + bump);
+
+    // Foreground drifting dust/ash motes & wind streaks (1.3x parallax)
+    const moteCount = isWarDoc ? 28 : 18;
+    for (let i = 0; i < moteCount; i++) {
+      const rawX = fgOffset + i * 195 + time * (42 + (i % 4) * 18);
+      const px = ((rawX % (CANVAS_W + 160)) + (CANVAS_W + 160)) % (CANVAS_W + 160) - 80;
+      const py = 540 + ((i * 137 + Math.sin(time * 1.2 + i) * 32) % 860);
+      const size = (2.4 + (i % 3) * (isWarDoc ? 2.2 : 1.6)) * Math.max(0.85, Math.min(1.3, zoom));
+      ctx.fillStyle = isNeon
+        ? i % 2 === 0 ? 'rgba(0, 245, 255, 0.36)' : 'rgba(255, 42, 133, 0.36)'
+        : isWarDoc
+          ? i % 4 === 0 ? 'rgba(245, 158, 11, 0.34)' : 'rgba(203, 213, 225, 0.24)'
+          : i % 3 === 0 ? 'rgba(251, 146, 60, 0.34)' : 'rgba(226, 232, 240, 0.14)';
+      ctx.beginPath();
+      ctx.arc(px, py, size, 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.lineTo(2000, base + 220);
-    ctx.closePath();
-    ctx.fill();
+
+    // Occasional fast diagonal foreground ember / tracer pass
+    for (let i = 0; i < 4; i++) {
+      const cycle = (time * 0.55 + i * 0.25) % 1;
+      if (cycle < 0.28) {
+        const k = cycle / 0.28;
+        const dir = i % 2 === 0 ? 1 : -1;
+        const x0 = dir > 0 ? -120 + k * (CANVAS_W + 240) : CANVAS_W + 120 - k * (CANVAS_W + 240);
+        const y0 = 620 + i * 145 - k * 90;
+        ctx.strokeStyle = isNeon
+          ? i % 2 === 0 ? 'rgba(0, 245, 255, 0.55)' : 'rgba(255, 42, 133, 0.55)'
+          : isWarDoc
+            ? 'rgba(245, 158, 11, 0.4)'
+            : i % 2 === 0 ? 'rgba(253, 224, 71, 0.42)' : 'rgba(251, 146, 60, 0.38)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x0 - dir * 75, y0 + 22);
+        ctx.stroke();
+      }
+    }
+
+    // Subtle 2.5D edge optical vignette (enhanced cleanly when NVG/FLIR active)
+    const edgeAlpha = opticsMode === 'TAC_COLOR' ? 0.24 : 0.32;
+    const vig = ctx.createRadialGradient(CANVAS_W * 0.5, CAMERA_PIVOT_Y + 60, 390, CANVAS_W * 0.5, CAMERA_PIVOT_Y + 60, 1080);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(0.72, `rgba(4, 7, 14, ${edgeAlpha * 0.35})`);
+    vig.addColorStop(1, `rgba(2, 4, 9, ${edgeAlpha})`);
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    // Subtle warm-vs-cold horizon rim wash
+    ctx.fillStyle = s.palette.fogColor;
+    ctx.globalAlpha = 0.22;
+    ctx.fillRect(0, 0, CANVAS_W, 120);
     ctx.restore();
   }
 
   private drawGround(ctx: CanvasRenderingContext2D, engine: BattleEngine): void {
-    const s = engine.scenario;
+    const s = this.getEffectiveScenario(engine);
+    const preset = engine.stylePreset;
+    const isNeon = preset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = preset === 'WAR_DOC_MUTED';
+    const isFlir = preset === 'FLIR_RECON';
     const step = 20;
 
     // Ground deep fill spanning far left/right and bottom for LOCKED_WIDE
@@ -537,7 +920,7 @@ export class BattleRenderer {
     groundGrad.addColorStop(0, s.palette.groundMid);
     groundGrad.addColorStop(0.18, s.palette.groundDeep);
     groundGrad.addColorStop(0.5, s.palette.subterranean);
-    groundGrad.addColorStop(1, '#04060b');
+    groundGrad.addColorStop(1, isNeon ? '#04010a' : '#04060b');
 
     ctx.fillStyle = groundGrad;
     ctx.beginPath();
@@ -551,8 +934,8 @@ export class BattleRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Top crust ribbon
-    ctx.fillStyle = s.palette.groundTop;
+    // Top crust ribbon (Neon laser deck for Blood Dragon, cel crust otherwise)
+    ctx.fillStyle = isNeon ? 'rgba(0, 245, 255, 0.24)' : s.palette.groundTop;
     ctx.beginPath();
     ctx.moveTo(-1200, engine.getGroundY(0));
     for (let x = 0; x <= WORLD_W; x += step) {
@@ -560,28 +943,55 @@ export class BattleRenderer {
     }
     ctx.lineTo(WORLD_W + 1200, engine.getGroundY(WORLD_W));
     for (let x = WORLD_W; x >= 0; x -= step) {
-      ctx.lineTo(x, engine.getGroundY(x) + 22);
+      ctx.lineTo(x, engine.getGroundY(x) + (isNeon ? 14 : 22));
     }
-    ctx.lineTo(-1200, engine.getGroundY(0) + 22);
+    ctx.lineTo(-1200, engine.getGroundY(0) + (isNeon ? 14 : 22));
     ctx.closePath();
     ctx.fill();
 
+    // BLOOD_DRAGON_NEON: Perspective Synthwave Grid Floor across entire battlefield ground plane
+    if (isNeon) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(0, 245, 255, 0.34)';
+      ctx.lineWidth = 1.6;
+      for (let d = 1; d <= 9; d++) {
+        const depth = Math.pow(d / 9, 1.55) * 420;
+        ctx.beginPath();
+        for (let x = -800; x <= WORLD_W + 800; x += 60) {
+          const cx = Math.max(0, Math.min(WORLD_W, x));
+          const gy = engine.getGroundY(cx) + depth;
+          if (x === -800) ctx.moveTo(x, gy);
+          else ctx.lineTo(x, gy);
+        }
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255, 42, 133, 0.38)';
+      for (let x = -800; x <= WORLD_W + 800; x += 110) {
+        const cx = Math.max(0, Math.min(WORLD_W, x));
+        const gy = engine.getGroundY(cx);
+        ctx.beginPath();
+        ctx.moveTo(x, gy);
+        ctx.lineTo(x + (x - WORLD_W * 0.5) * 0.42, gy + 420);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Ocean channel surface & animated waves in Hormuz / Taiwan Strait
     if (s.hasOceanChannel) {
-      const startX = s.id === 'hormuz' ? 560 : -1200;
-      const endX = s.id === 'hormuz' ? 1840 : 760;
+      const startX = s.id === 'hormuz' ? 820 : -1400;
+      const endX = s.id === 'hormuz' ? 2780 : 1140;
       const waterY = s.groundBaseY + 12;
 
       const waterGrad = ctx.createLinearGradient(0, waterY, 0, waterY + 220);
-      waterGrad.addColorStop(0, '#0c4a6e');
-      waterGrad.addColorStop(0.4, '#082f49');
+      waterGrad.addColorStop(0, isNeon ? '#1a063b' : isWarDoc ? '#24303c' : '#0c4a6e');
+      waterGrad.addColorStop(0.4, isNeon ? '#0f0326' : isWarDoc ? '#172029' : '#082f49');
       waterGrad.addColorStop(1, '#041422');
       ctx.fillStyle = waterGrad;
       ctx.fillRect(startX, waterY, endX - startX, 340);
 
-      // Animated wave crests
       const t = engine.scenarioElapsed;
-      ctx.strokeStyle = '#7dd3fc';
+      ctx.strokeStyle = isNeon ? '#00f5ff' : isWarDoc ? '#94a3b8' : '#7dd3fc';
       ctx.lineWidth = 3;
       ctx.beginPath();
       for (let wx = startX; wx <= endX; wx += 22) {
@@ -591,8 +1001,7 @@ export class BattleRenderer {
       }
       ctx.stroke();
 
-      // Secondary deep wave highlights
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.25)';
+      ctx.strokeStyle = isNeon ? 'rgba(255, 42, 133, 0.35)' : 'rgba(125, 211, 252, 0.25)';
       ctx.lineWidth = 2;
       for (let row = 1; row <= 3; row++) {
         ctx.beginPath();
@@ -607,11 +1016,25 @@ export class BattleRenderer {
       }
     }
 
+    // Multi-Zone Terrain Markers: Zone A Forward Airbase tarmac strip (120..840) & Zone D Radar Hill pad (2780..3460)
+    if (s.id !== 'taiwan') {
+      const airbaseY = engine.getGroundY(460);
+      ctx.fillStyle = isNeon ? '#1a063b' : '#1e293b';
+      ctx.fillRect(100, airbaseY + 1, 740, 14);
+      ctx.fillStyle = isNeon ? '#00f5ff' : isWarDoc ? 'rgba(245, 158, 11, 0.65)' : 'rgba(248, 250, 252, 0.55)';
+      for (let rx = 140; rx < 810; rx += 75) {
+        ctx.fillRect(rx, airbaseY + 5, 38, 3);
+      }
+    }
+    const radarPadY = engine.getGroundY(3150);
+    ctx.fillStyle = isNeon ? '#24094f' : isFlir ? '#334155' : '#273244';
+    ctx.fillRect(2840, radarPadY - 2, 580, 12);
+
     // City Skyline asphalt road markings
     if (s.id === 'city_skyline') {
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = isNeon ? '#13052b' : '#1e293b';
       ctx.fillRect(-1200, s.groundBaseY + 2, WORLD_W + 2400, 26);
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.72)';
+      ctx.fillStyle = isNeon ? 'rgba(255, 42, 133, 0.85)' : 'rgba(250, 204, 21, 0.72)';
       for (let x = 40; x < WORLD_W - 40; x += 90) {
         const gy = engine.getGroundY(x);
         ctx.fillRect(x, gy + 12, 46, 4.5);
@@ -619,22 +1042,24 @@ export class BattleRenderer {
     }
 
     // Subterranean rock strata contours
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
-    ctx.lineWidth = 3;
-    for (let band = 0; band < 3; band++) {
-      ctx.beginPath();
-      const depth = 72 + band * 95;
-      for (let x = 0; x <= WORLD_W; x += 60) {
-        const y = engine.getGroundY(x) + depth + Math.sin(x * 0.015 + band * 2) * 14;
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+    if (!isNeon) {
+      ctx.strokeStyle = isFlir ? 'rgba(255, 176, 32, 0.08)' : 'rgba(255, 255, 255, 0.04)';
+      ctx.lineWidth = 3;
+      for (let band = 0; band < 3; band++) {
+        ctx.beginPath();
+        const depth = 72 + band * 95;
+        for (let x = 0; x <= WORLD_W; x += 60) {
+          const y = engine.getGroundY(x) + depth + Math.sin(x * 0.015 + band * 2) * 14;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
     }
 
-    // Bold dark-ink surface outline
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 4.5;
+    // Bold dark-ink or glowing neon surface outline
+    ctx.strokeStyle = isNeon ? '#00f5ff' : this.getStyleInk(preset);
+    ctx.lineWidth = isWarDoc ? 3.0 : isNeon ? 3.8 : 5.0;
     ctx.beginPath();
     for (let x = -1200; x <= WORLD_W + 1200; x += step) {
       const cx = Math.max(0, Math.min(WORLD_W, x));
@@ -956,7 +1381,7 @@ export class BattleRenderer {
   private drawUnitShadow(ctx: CanvasRenderingContext2D, u: Unit, groundY: number): void {
     if (!u.alive && u.deathTimer > 1.2) return;
     const alt = Math.max(0, groundY - u.y);
-    const alpha = Math.max(0.12, 0.48 - alt * 0.00055);
+    const alpha = Math.max(0.14, 0.5 - alt * 0.00055);
     const baseRadius =
       (u.kind === 'tank_heavy' || u.kind === 'nuclear_silo'
         ? 58
@@ -968,15 +1393,18 @@ export class BattleRenderer {
               ? 18
               : 16) * 1.25;
 
+    // Angled 2.5D ground shadow offset along directional sun/horizon light vector
+    const sunShiftX = 16 + alt * 0.14;
+    const sunShiftY = 6 + Math.min(8, alt * 0.02);
     ctx.save();
     ctx.fillStyle = `rgba(9, 13, 22, ${alpha})`;
     ctx.beginPath();
     ctx.ellipse(
-      u.x,
-      groundY + 4,
-      baseRadius * Math.max(0.45, 1 - alt * 0.0008),
-      8,
-      0,
+      u.x + sunShiftX * 0.55,
+      groundY + sunShiftY,
+      baseRadius * Math.max(0.45, 1 - alt * 0.00075),
+      9.5,
+      -0.08,
       0,
       Math.PI * 2
     );
@@ -985,7 +1413,8 @@ export class BattleRenderer {
   }
 
   private drawUnit(ctx: CanvasRenderingContext2D, u: Unit, engine: BattleEngine): void {
-    const pal = engine.factionThemes[u.faction];
+    const preset = engine.stylePreset;
+    const pal = this.getEffectiveFactionTheme(engine.factionThemes[u.faction], u.faction, preset);
     const alpha = u.alive ? 1 : Math.max(0, 1 - Math.max(0, u.deathTimer - 1.0) / 1.2);
     if (alpha <= 0.02) return;
 
@@ -998,19 +1427,19 @@ export class BattleRenderer {
       ctx.rotate(u.ragdollAngle);
     }
 
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.0;
+    ctx.strokeStyle = this.getStyleInk(preset);
+    ctx.lineWidth = preset === 'WAR_DOC_MUTED' ? 2.1 : preset === 'BORDERLANDS_INK' ? 3.5 : 2.8;
 
     if (u.kind === 'rifleman' || u.kind === 'paratrooper') {
-      this.drawRifleman(ctx, u, pal);
+      this.drawRifleman(ctx, u, pal, preset);
     } else if (u.kind === 'rocket') {
-      this.drawRocketTrooper(ctx, u, pal);
+      this.drawRocketTrooper(ctx, u, pal, preset);
     } else if (u.kind === 'mortar') {
       this.drawMortarTeam(ctx, u, pal);
     } else if (u.kind === 'tank_light' || u.kind === 'tank_heavy') {
-      this.drawTank(ctx, u, pal, engine.scenarioElapsed);
+      this.drawTank(ctx, u, pal, engine.scenarioElapsed, preset);
     } else if (u.kind === 'bunker') {
-      this.drawBunker(ctx, u, pal);
+      this.drawBunker(ctx, u, pal, engine.scenarioElapsed);
     } else if (u.kind === 'aa_turret') {
       this.drawAATurret(ctx, u, pal);
     } else if (u.kind === 'sam_dome') {
@@ -1018,7 +1447,7 @@ export class BattleRenderer {
     } else if (u.kind === 'nuclear_silo') {
       this.drawNuclearSilo(ctx, u, pal, engine.scenarioElapsed);
     } else if (u.kind === 'warship') {
-      this.drawWarship(ctx, u, pal);
+      this.drawWarship(ctx, u, pal, engine.scenarioElapsed, !this.getEffectiveScenario(engine).hasOceanChannel);
     } else if (u.kind === 'coastal_battery') {
       this.drawCoastalBattery(ctx, u, pal);
     } else if (u.kind === 'drone') {
@@ -1026,18 +1455,21 @@ export class BattleRenderer {
     } else if (u.kind === 'chopper') {
       this.drawChopper(ctx, u, pal);
     } else if (u.kind === 'fighter_jet') {
-      this.drawFighterJet(ctx, u, pal);
+      this.drawFighterJet(ctx, u, pal, preset);
     }
 
     ctx.restore();
   }
 
-  private drawRifleman(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme): void {
+  private drawRifleman(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme, preset: StylePreset = 'BORDERLANDS_INK'): void {
+    const ink = this.getStyleInk(preset);
+    const isNeon = preset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = preset === 'WAR_DOC_MUTED';
     if (u.parachuteOpen) {
       ctx.save();
       const sway = Math.sin(u.hoverPhase) * 0.1;
       ctx.rotate(sway);
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.8)';
+      ctx.strokeStyle = isNeon ? '#00f5ff' : 'rgba(226, 232, 240, 0.8)';
       ctx.lineWidth = 1.6;
       for (const lx of [-28, -12, 0, 12, 28]) {
         ctx.beginPath();
@@ -1045,8 +1477,8 @@ export class BattleRenderer {
         ctx.lineTo(lx, -84);
         ctx.stroke();
       }
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = isWarDoc ? 2.4 : 3.5;
       ctx.fillStyle = pal.highlight;
       ctx.beginPath();
       ctx.arc(0, -82, 34, Math.PI, 0);
@@ -1067,8 +1499,14 @@ export class BattleRenderer {
     const crouch = u.crouchBlend;
     const crouchDrop = crouch * 12;
     const isMoving = u.alive && (u.panicRunning || (crouch < 0.3 && !u.parachuteOpen && Math.abs(u.vx) + u.moveSpeed > 5));
-    const stride = isMoving ? Math.sin(u.walkPhase) * 9 : 0;
-    const bob = isMoving ? Math.abs(Math.cos(u.walkPhase)) * 2.2 : 0;
+    // Smooth spring-shaped stride & breathing idle
+    const rawSine = Math.sin(u.walkPhase);
+    const springStride = rawSine * (0.82 + 0.18 * Math.abs(rawSine));
+    const stride = isMoving ? springStride * 9.5 : 0;
+    const bob = isMoving ? Math.abs(Math.cos(u.walkPhase)) * 2.5 : Math.sin(u.hoverPhase * 1.4) * 0.8;
+    const breath = Math.sin(u.hoverPhase * 2.1) * 0.7;
+    const torsoTilt = isMoving ? (u.panicRunning ? 0.16 : 0.09) + Math.sin(u.walkPhase * 2) * 0.025 : crouch * 0.14 + breath * 0.015;
+    const headBob = isMoving ? Math.sin(u.walkPhase * 2 + 0.4) * 1.1 : breath * 0.9;
     const hipY = -23 + crouchDrop - bob;
 
     ctx.save();
@@ -1077,8 +1515,8 @@ export class BattleRenderer {
     const drawLeg = (hipX: number, footX: number, fill: string, kneeBend: number) => {
       const kneeX = (hipX + footX) * 0.5 + kneeBend;
       const kneeY = hipY * 0.52 + crouch * 3;
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 9.5;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = isWarDoc ? 7.5 : 9.5;
       ctx.beginPath();
       ctx.moveTo(hipX, hipY);
       ctx.lineTo(kneeX, kneeY);
@@ -1094,8 +1532,8 @@ export class BattleRenderer {
       ctx.stroke();
 
       ctx.fillStyle = pal.armorShadow;
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.0;
       ctx.beginPath();
       ctx.roundRect(kneeX - 3, kneeY - 3, 6.5, 6, 2);
       ctx.fill();
@@ -1111,24 +1549,44 @@ export class BattleRenderer {
     drawLeg(-3, -6 - stride * 0.85 - crouch * 4, pal.armorShadow, 2 + crouch * 5);
     drawLeg(3, 6 + stride * 0.85 + crouch * 4, pal.armor, 3 + crouch * 6);
 
+    // Pelvis-pivoted torso tilt + breathing
+    ctx.save();
+    ctx.translate(0, hipY);
+    ctx.rotate(torsoTilt);
+    ctx.translate(0, -hipY + breath * 0.5);
+
+    // Articulated 2-segment rear/trigger arm behind torso
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 5.8;
+    ctx.beginPath();
+    ctx.moveTo(-4, hipY - 19);
+    ctx.lineTo(-9, hipY - 11);
+    ctx.lineTo(1, hipY - 15);
+    ctx.stroke();
+    ctx.strokeStyle = pal.armorShadow;
+    ctx.lineWidth = 3.0;
+    ctx.stroke();
+
     // Tactical backpack + comms antenna
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = isWarDoc ? 2.1 : 3;
     ctx.fillStyle = pal.armorShadow;
     ctx.beginPath();
     ctx.roundRect(-14, hipY - 22, 8.5, 18, 3);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = '#64748b';
+    ctx.strokeStyle = isNeon ? pal.primary : '#64748b';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(-11, hipY - 22);
     ctx.lineTo(-13, hipY - 33);
     ctx.stroke();
 
-    // Tapered athletic torso & JPC plate carrier
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3;
+    // Tapered athletic torso & JPC plate carrier (or cyber armor core)
+    ctx.strokeStyle = isNeon ? pal.primary : ink;
+    ctx.lineWidth = isWarDoc ? 2.1 : 3;
     ctx.fillStyle = u.hitFlash > 0.2 ? '#ffffff' : pal.primary;
     ctx.beginPath();
     ctx.moveTo(-6.5, hipY + 1);
@@ -1146,9 +1604,9 @@ export class BattleRenderer {
     ctx.fillRect(-3.5, hipY - 13, 9.5, 9);
     ctx.strokeRect(-3.5, hipY - 13, 9.5, 9);
 
-    // Jawline + contoured FAST helmet + Peltor ear-pro + visor
-    const headY = hipY - 30;
-    ctx.fillStyle = '#d9a47e';
+    // Jawline + FAST helmet with subtle head bob
+    const headY = hipY - 30 + headBob;
+    ctx.fillStyle = isNeon ? '#1e293b' : '#d9a47e';
     ctx.beginPath();
     ctx.moveTo(-4, headY - 3);
     ctx.lineTo(5.5, headY - 3);
@@ -1170,21 +1628,22 @@ export class BattleRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Ear-pro & helmet crest rim
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(-4.5, headY - 3.5, 4.5, 5);
     ctx.fillStyle = pal.armorHighlight;
     ctx.fillRect(-4.5, headY - 7.5, 7.5, 2.2);
     ctx.fillStyle = pal.visor;
-    ctx.fillRect(2.5, headY - 4.2, 5.5, 3);
-    ctx.strokeRect(2.5, headY - 4.2, 5.5, 3);
+    ctx.fillRect(isNeon ? 1 : 2.5, headY - 4.4, isNeon ? 7.5 : 5.5, 3.2);
+    ctx.strokeRect(isNeon ? 1 : 2.5, headY - 4.4, isNeon ? 7.5 : 5.5, 3.2);
 
     ctx.restore();
+    ctx.restore();
 
-    // Aimed Carbine + Articulated Two-Arm Reload Motion
-    const shoulderY = hipY - 18.5;
+    // Aimed Carbine OR Plasma Pulse Rifle under BLOOD_DRAGON_NEON (anchored to tilted torso shoulder)
+    const shoulderY = hipY - 18.5 + breath * 0.5;
+    const shoulderX = Math.sin(torsoTilt) * 18.5 * u.facing;
     ctx.save();
-    ctx.translate(0, shoulderY);
+    ctx.translate(shoulderX, shoulderY);
     const reloadPhase = u.reloadProgress;
     const reloadTilt = reloadPhase > 0 ? Math.sin(reloadPhase * Math.PI) * 0.48 * u.facing : 0;
     ctx.rotate(u.aimAngle + reloadTilt);
@@ -1195,9 +1654,8 @@ export class BattleRenderer {
     const recoilKick = -u.recoil * 0.42;
     ctx.translate(recoilKick, 0);
 
-    // Buttstock + detailed carbine receiver + suppressor
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = isNeon ? pal.primary : ink;
+    ctx.lineWidth = isWarDoc ? 2.0 : 2.6;
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
     ctx.moveTo(-10, -2.5);
@@ -1208,36 +1666,42 @@ export class BattleRenderer {
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#1e293b';
+    ctx.fillStyle = isNeon ? '#162447' : '#1e293b';
     ctx.beginPath();
-    ctx.roundRect(-2, -3, 29, 5.2, 1.5);
+    ctx.roundRect(-2, isNeon ? -3.8 : -3, isNeon ? 32 : 29, isNeon ? 6.6 : 5.2, 1.5);
     ctx.fill();
     ctx.stroke();
 
-    // Suppressor & EOTech optic
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(26, -2.2, 6.5, 3.6);
-    ctx.strokeRect(26, -2.2, 6.5, 3.6);
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(6, -5.8, 7.5, 2.8);
-    ctx.strokeRect(6, -5.8, 7.5, 2.8);
+    if (isNeon) {
+      // Glowing plasma rail strip along carbine barrel
+      ctx.fillStyle = pal.tracer;
+      ctx.fillRect(6, -1.6, 22, 2.4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(28, -2.2, 6, 3.6);
+    } else {
+      // Suppressor & EOTech optic
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(26, -2.2, 6.5, 3.6);
+      ctx.strokeRect(26, -2.2, 6.5, 3.6);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(6, -5.8, 7.5, 2.8);
+      ctx.strokeRect(6, -5.8, 7.5, 2.8);
+    }
 
-    // Curved magazine ejecting/seating during reload
     const magDrop =
       reloadPhase > 0.15 && reloadPhase < 0.75
         ? Math.sin(((reloadPhase - 0.15) / 0.6) * Math.PI) * 6.5
         : 0;
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = isNeon ? pal.primary : '#334155';
     ctx.fillRect(11, 2 + magDrop, 4.2, 7.5);
     ctx.strokeRect(11, 2 + magDrop, 4.2, 7.5);
 
-    // Articulated trigger arm & forward support arm (reaches to magazine during reload!)
     const supportHandX = reloadPhase > 0.2 && reloadPhase < 0.8 ? 12.5 : 19;
     const supportHandY = reloadPhase > 0.2 && reloadPhase < 0.8 ? 4 + magDrop * 0.7 : 1;
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 6.2;
     ctx.beginPath();
     ctx.moveTo(-1, 1.5);
@@ -1252,21 +1716,21 @@ export class BattleRenderer {
     ctx.lineTo(supportHandX, supportHandY);
     ctx.stroke();
 
-    // Gloved hand grip
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
     ctx.arc(supportHandX, supportHandY, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
     if (u.muzzleFlashTimer > 0) {
-      this.drawMuzzleCone(ctx, 33, -0.4, 26, '#fde047');
+      this.drawMuzzleCone(ctx, isNeon ? 35 : 33, -0.4, isNeon ? 30 : 26, isNeon ? pal.tracer : isWarDoc ? '#f59e0b' : '#fde047');
     }
 
     ctx.restore();
   }
 
-  private drawRocketTrooper(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme): void {
-    this.drawRifleman(ctx, { ...u, kind: 'rifleman', muzzleFlashTimer: 0 }, pal);
+  private drawRocketTrooper(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme, preset: StylePreset = 'BORDERLANDS_INK'): void {
+    this.drawRifleman(ctx, { ...u, kind: 'rifleman', muzzleFlashTimer: 0 }, pal, preset);
+    const isNeon = preset === 'BLOOD_DRAGON_NEON';
 
     const crouchDrop = u.crouchBlend * 12;
     ctx.save();
@@ -1276,11 +1740,17 @@ export class BattleRenderer {
 
     const kick = -u.recoil * 0.6;
     ctx.translate(kick, 0);
-    ctx.fillStyle = '#3f6212';
+    ctx.fillStyle = isNeon ? '#1a063b' : '#3f6212';
+    ctx.strokeStyle = isNeon ? pal.primary : this.getStyleInk(preset);
     ctx.beginPath();
     ctx.roundRect(-18, -5, 44, 9, 3);
     ctx.fill();
     ctx.stroke();
+
+    if (isNeon) {
+      ctx.fillStyle = pal.tracer;
+      ctx.fillRect(-10, -2, 30, 3);
+    }
 
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(-21, -6, 6, 11);
@@ -1358,48 +1828,82 @@ export class BattleRenderer {
     ctx.restore();
   }
 
-  private drawTank(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme, time = 0): void {
+  private drawTank(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme, time = 0, preset: StylePreset = 'BORDERLANDS_INK'): void {
     const isHeavy = u.kind === 'tank_heavy';
+    const isNeon = preset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = preset === 'WAR_DOC_MUTED';
+    const isFlir = preset === 'FLIR_RECON';
     const sc = isHeavy ? 1.15 : 1.0;
 
-    // Heavy recoil suspension rock + rolling pitch
+    // Heavy recoil suspension rock + hover/rolling pitch
     const suspensionPitch =
       -u.facing * Math.min(0.095, u.recoil * 0.0042) +
-      Math.sin(u.walkPhase * 1.35) * (u.moveSpeed > 0 ? 0.01 : 0);
+      Math.sin(u.walkPhase * 1.35) * (u.moveSpeed > 0 ? 0.012 : 0);
 
     ctx.save();
     ctx.scale(sc, sc);
+    if (isNeon) {
+      // Hover cyber-tank floats cleanly above ground with repulsor thrusters!
+      ctx.translate(0, -8 + Math.sin(time * 5 + u.id) * 2.5);
+    }
 
-    // Treads & roadwheels anchored firmly on terrain
     ctx.save();
     ctx.scale(u.facing, 1);
 
-    ctx.fillStyle = '#141b29';
-    ctx.beginPath();
-    ctx.roundRect(-50, -21, 100, 21, 10);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#475569';
-    const treadShift = (u.walkPhase * 4) % 12;
-    for (let tx = -40 + treadShift; tx < 42; tx += 12) {
-      ctx.fillRect(tx, -21, 5, 3);
-      ctx.fillRect(tx, -3, 5, 3);
-    }
-
-    const wheelCount = isHeavy ? 6 : 5;
-    for (let i = 0; i < wheelCount; i++) {
-      const wx = -37 + i * (74 / (wheelCount - 1));
-      ctx.fillStyle = '#475569';
+    if (isNeon) {
+      // Hover-Repulsor Thruster Pods + Glowing Neon Plasma Underglow
+      ctx.fillStyle = 'rgba(0, 245, 255, 0.28)';
       ctx.beginPath();
-      ctx.arc(wx, -10.5, 7, 0, Math.PI * 2);
+      ctx.ellipse(-28, 3, 22, 6.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(26, 3, 22, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = pal.primary;
+      ctx.lineWidth = 2.2;
+      ctx.fillStyle = '#0b0320';
+      for (const px of [-30, 26]) {
+        ctx.beginPath();
+        ctx.moveTo(px - 22, -10);
+        ctx.lineTo(px + 20, -10);
+        ctx.lineTo(px + 15, 0);
+        ctx.lineTo(px - 17, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = pal.tracer;
+        ctx.fillRect(px - 12, -3, 24, 3);
+        ctx.fillStyle = '#0b0320';
+      }
+    } else {
+      // Treads & roadwheels anchored firmly on terrain
+      ctx.fillStyle = isFlir ? '#451a03' : '#141b29';
+      ctx.beginPath();
+      ctx.roundRect(-50, -21, 100, 21, 10);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = pal.armorHighlight;
-      ctx.beginPath();
-      ctx.arc(wx, -10.5, 2.3, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = isFlir ? '#fbbf24' : '#475569';
+      const treadShift = (u.walkPhase * 4) % 12;
+      for (let tx = -40 + treadShift; tx < 42; tx += 12) {
+        ctx.fillRect(tx, -21, 5, 3);
+        ctx.fillRect(tx, -3, 5, 3);
+      }
+
+      const wheelCount = isHeavy ? 6 : 5;
+      for (let i = 0; i < wheelCount; i++) {
+        const wx = -37 + i * (74 / (wheelCount - 1));
+        ctx.fillStyle = isFlir ? '#f59e0b' : '#475569';
+        ctx.beginPath();
+        ctx.arc(wx, -10.5, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = pal.armorHighlight;
+        ctx.beginPath();
+        ctx.arc(wx, -10.5, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
 
@@ -1420,26 +1924,35 @@ export class BattleRenderer {
       hullGrad.addColorStop(1, pal.armorShadow);
       ctx.fillStyle = hullGrad;
     }
+    ctx.strokeStyle = isNeon ? pal.primary : this.getStyleInk(preset);
     ctx.beginPath();
-    ctx.moveTo(-48, -19);
-    ctx.lineTo(-40, -36);
-    ctx.lineTo(38, -36);
-    ctx.lineTo(50, -22);
-    ctx.lineTo(44, -17);
+    if (isNeon) {
+      ctx.moveTo(-52, -16);
+      ctx.lineTo(-40, -35);
+      ctx.lineTo(38, -35);
+      ctx.lineTo(54, -22);
+      ctx.lineTo(42, -13);
+    } else {
+      ctx.moveTo(-48, -19);
+      ctx.lineTo(-40, -36);
+      ctx.lineTo(38, -36);
+      ctx.lineTo(50, -22);
+      ctx.lineTo(44, -17);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // 3D-shaded top glacis bevel + underside shadow lip
+    // 3D-shaded top glacis bevel + neon trim / armor blocks
     ctx.fillStyle = pal.armorHighlight;
-    ctx.fillRect(-35, -34, 66, 4.5);
-    ctx.fillStyle = 'rgba(9, 13, 22, 0.35)';
-    ctx.fillRect(-44, -20, 86, 3);
+    ctx.fillRect(-35, -34, 66, isNeon ? 3.2 : 4.5);
+    ctx.fillStyle = isNeon ? pal.tracer : 'rgba(9, 13, 22, 0.35)';
+    ctx.fillRect(-44, -20, 86, isNeon ? 2.5 : 3);
     ctx.fillStyle = pal.primary;
     ctx.fillRect(-12, -26, 24, 5.5);
     ctx.strokeRect(-12, -26, 24, 5.5);
 
-    if (isHeavy) {
+    if (isHeavy && !isNeon) {
       ctx.fillStyle = pal.armorShadow;
       for (let rx = -34; rx <= 22; rx += 14) {
         ctx.fillRect(rx, -24, 11, 7);
@@ -1458,88 +1971,104 @@ export class BattleRenderer {
     ctx.rotate(u.turretAngle);
     ctx.translate(recoilOffset, 0);
 
-    // 3D-shaded gun barrel (upper specular highlight + deep underside shadow)
-    if (u.hitFlash > 0.2) {
-      ctx.fillStyle = '#ffffff';
-    } else {
-      const barrelGrad = ctx.createLinearGradient(0, -4.5, 0, 4.5);
-      barrelGrad.addColorStop(0, pal.armorHighlight);
-      barrelGrad.addColorStop(0.45, pal.armor);
-      barrelGrad.addColorStop(1, '#0f172a');
-      ctx.fillStyle = barrelGrad;
-    }
-    ctx.beginPath();
-    ctx.roundRect(10, -4.5, barrelLen, 9, 2);
-    ctx.fill();
-    ctx.fillStyle = pal.armorHighlight;
-    ctx.fillRect(14, -3.2, barrelLen - 10, 2.2);
-    ctx.stroke();
-
-    // Bore evacuator with 3D cylindrical rim
-    ctx.fillStyle = pal.armor;
-    ctx.beginPath();
-    ctx.roundRect(24, -6.5, 14, 13, 2);
-    ctx.fill();
-    ctx.fillStyle = pal.armorHighlight;
-    ctx.fillRect(25, -5.2, 12, 2.6);
-    ctx.stroke();
-
-    // Slotted muzzle brake
-    ctx.fillStyle = pal.armor;
-    ctx.beginPath();
-    ctx.roundRect(10 + barrelLen - 4, -7, 13, 14, 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#090d16';
-    ctx.fillRect(10 + barrelLen, -5, 3, 10);
-
-    // Rising barrel heat shimmer waves after firing
-    const heat = u.barrelHeat ?? 0;
-    if (heat > 0.05) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(0.65, heat * 0.65);
-      ctx.strokeStyle = '#fde68a';
-      ctx.lineWidth = 1.4;
-      for (let w = 0; w < 3; w++) {
-        const rise = ((time * 28 + w * 9) % 18) + 6;
-        const bxStart = 18 + w * 14;
-        ctx.beginPath();
-        ctx.moveTo(bxStart, -rise);
-        ctx.quadraticCurveTo(
-          bxStart + 7,
-          -rise - Math.sin(time * 16 + w * 2.1) * 4.5,
-          bxStart + 14,
-          -rise - 2
-        );
-        ctx.stroke();
+    if (isNeon) {
+      // Twin Railgun Barrel with glowing plasma accelerator coils!
+      ctx.strokeStyle = pal.primary;
+      ctx.lineWidth = 2.2;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(10, -7, barrelLen + 4, 4.2);
+      ctx.strokeRect(10, -7, barrelLen + 4, 4.2);
+      ctx.fillRect(10, 2.2, barrelLen + 4, 4.2);
+      ctx.strokeRect(10, 2.2, barrelLen + 4, 4.2);
+      // Glowing plasma rail core + coils
+      ctx.fillStyle = pal.tracer;
+      ctx.fillRect(12, -2.2, barrelLen, 3.8);
+      for (let cx = 20; cx < barrelLen + 6; cx += 11) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(cx, -8, 3, 15);
       }
-      ctx.restore();
-    }
+      if (u.muzzleFlashTimer > 0) {
+        this.drawMuzzleCone(ctx, 22 + barrelLen, 0, 56, pal.tracer);
+      }
+    } else {
+      // 3D-shaded conventional gun barrel (hot orange/white core in FLIR_RECON)
+      if (u.hitFlash > 0.2) {
+        ctx.fillStyle = '#ffffff';
+      } else {
+        const barrelGrad = ctx.createLinearGradient(0, -4.5, 0, 4.5);
+        barrelGrad.addColorStop(0, isFlir ? '#ffffff' : pal.armorHighlight);
+        barrelGrad.addColorStop(0.45, isFlir ? '#ffb020' : pal.armor);
+        barrelGrad.addColorStop(1, isFlir ? '#d97706' : '#0f172a');
+        ctx.fillStyle = barrelGrad;
+      }
+      ctx.beginPath();
+      ctx.roundRect(10, -4.5, barrelLen, 9, 2);
+      ctx.fill();
+      ctx.fillStyle = pal.armorHighlight;
+      ctx.fillRect(14, -3.2, barrelLen - 10, 2.2);
+      ctx.stroke();
 
-    // Muzzle-brake blast cone + side vent plumes
-    if (u.muzzleFlashTimer > 0) {
-      this.drawMuzzleCone(ctx, 22 + barrelLen, 0, 52, '#fb923c');
-      ctx.save();
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = '#fde047';
+      ctx.fillStyle = pal.armor;
       ctx.beginPath();
-      ctx.moveTo(12 + barrelLen, -6);
-      ctx.lineTo(4 + barrelLen, -24);
-      ctx.lineTo(18 + barrelLen, -18);
-      ctx.closePath();
+      ctx.roundRect(24, -6.5, 14, 13, 2);
       ctx.fill();
+      ctx.fillStyle = pal.armorHighlight;
+      ctx.fillRect(25, -5.2, 12, 2.6);
+      ctx.stroke();
+
+      ctx.fillStyle = pal.armor;
       ctx.beginPath();
-      ctx.moveTo(12 + barrelLen, 6);
-      ctx.lineTo(4 + barrelLen, 24);
-      ctx.lineTo(18 + barrelLen, 18);
-      ctx.closePath();
+      ctx.roundRect(10 + barrelLen - 4, -7, 13, 14, 2);
       ctx.fill();
-      ctx.restore();
+      ctx.stroke();
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(10 + barrelLen, -5, 3, 10);
+
+      const heat = u.barrelHeat ?? 0;
+      if (heat > 0.05) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(0.65, heat * 0.65);
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 1.4;
+        for (let w = 0; w < 3; w++) {
+          const rise = ((time * 28 + w * 9) % 18) + 6;
+          const bxStart = 18 + w * 14;
+          ctx.beginPath();
+          ctx.moveTo(bxStart, -rise);
+          ctx.quadraticCurveTo(
+            bxStart + 7,
+            -rise - Math.sin(time * 16 + w * 2.1) * 4.5,
+            bxStart + 14,
+            -rise - 2
+          );
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      if (u.muzzleFlashTimer > 0) {
+        this.drawMuzzleCone(ctx, 22 + barrelLen, 0, 52, isWarDoc ? '#f59e0b' : '#fb923c');
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = isWarDoc ? '#fbbf24' : '#fde047';
+        ctx.beginPath();
+        ctx.moveTo(12 + barrelLen, -6);
+        ctx.lineTo(4 + barrelLen, -24);
+        ctx.lineTo(18 + barrelLen, -18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(12 + barrelLen, 6);
+        ctx.lineTo(4 + barrelLen, 24);
+        ctx.lineTo(18 + barrelLen, 18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
     ctx.restore();
 
     ctx.scale(u.facing, 1);
-    // 3D-shaded cel-lit composite turret cheeks
     if (u.hitFlash > 0.2) {
       ctx.fillStyle = '#ffffff';
     } else {
@@ -1549,6 +2078,7 @@ export class BattleRenderer {
       turretGrad.addColorStop(1, pal.armorShadow);
       ctx.fillStyle = turretGrad;
     }
+    ctx.strokeStyle = isNeon ? pal.primary : this.getStyleInk(preset);
     ctx.beginPath();
     ctx.moveTo(-28, 2);
     ctx.lineTo(-22, -17);
@@ -1559,7 +2089,6 @@ export class BattleRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Cel specular bevel on roof & angled front cheek shadow
     ctx.fillStyle = pal.armorHighlight;
     ctx.beginPath();
     ctx.moveTo(-19, -15);
@@ -1578,15 +2107,13 @@ export class BattleRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Subtle reload indicator bar on turret side
     if (u.reloadProgress > 0.05) {
       ctx.fillStyle = '#090d16';
       ctx.fillRect(-16, -24, 24, 4);
-      ctx.fillStyle = '#fbbf24';
+      ctx.fillStyle = isNeon ? pal.tracer : '#fbbf24';
       ctx.fillRect(-15, -23, 22 * (1 - u.reloadProgress), 2);
     }
 
-    // Commander cupola + glowing periscope optics
     ctx.fillStyle = pal.primary;
     ctx.beginPath();
     ctx.roundRect(-12, -23, 16, 6, 2);
@@ -1600,9 +2127,13 @@ export class BattleRenderer {
     ctx.restore();
     ctx.restore();
     ctx.restore();
+
+    if (u.alive) {
+      drawTurretFlag(ctx, pal, -u.facing * 18, -50, 0.52, time, u.facing === -1, u.faction);
+    }
   }
 
-  private drawBunker(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme): void {
+  private drawBunker(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme, time = 0): void {
     ctx.save();
     ctx.scale(u.facing, 1);
 
@@ -1640,6 +2171,16 @@ export class BattleRenderer {
       this.drawMuzzleCone(ctx, 35, 0, 22, '#fb7185');
     }
     ctx.restore();
+
+    if (u.alive) {
+      drawMountedFlag(ctx, pal, -u.facing * 20, -35, 26, time, {
+        mount: 'pole',
+        staffHeight: 42,
+        flip: u.facing === -1,
+        wind: 1.05,
+        side: u.faction,
+      });
+    }
   }
 
   private drawAATurret(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme): void {
@@ -1797,14 +2338,59 @@ export class BattleRenderer {
     ctx.stroke();
   }
 
-  /** Side-view stealth warship / escort destroyer on ocean channel */
-  private drawWarship(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme): void {
+  /** Side-view stealth warship / escort destroyer OR sleek submarine on ocean channel */
+  private drawWarship(
+    ctx: CanvasRenderingContext2D,
+    u: Unit,
+    pal: FactionTheme,
+    time = 0,
+    drawLocalWaterBasin = false,
+  ): void {
     ctx.save();
     ctx.scale(u.facing, 1);
+
+    if (drawLocalWaterBasin) {
+      ctx.fillStyle = 'rgba(12, 74, 110, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 110, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Waterline foam strip
     ctx.fillStyle = 'rgba(186, 230, 253, 0.45)';
     ctx.fillRect(-74, -2, 148, 5);
+
+    if (u.isSubmarine) {
+      // Sleek submarine hull + conning tower + VLS cells
+      ctx.fillStyle = u.hitFlash > 0.2 ? '#ffffff' : '#1e293b';
+      ctx.beginPath();
+      ctx.moveTo(-76, 1);
+      ctx.quadraticCurveTo(-72, -13, -44, -13);
+      ctx.lineTo(48, -13);
+      ctx.quadraticCurveTo(78, -10, 78, 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Conning sail + glowing periscope & hatch
+      ctx.fillStyle = pal.armor;
+      ctx.beginPath();
+      ctx.roundRect(-14, -34, 30, 22, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.primary;
+      ctx.fillRect(-8, -28, 18, 4);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(2, -46, 3, 12);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(2, -46, 7, 3);
+      ctx.restore();
+
+      if (u.alive) {
+        drawMastFlag(ctx, pal, -u.facing * 4, -34, 0.48, time, u.facing === -1, u.faction);
+      }
+      return;
+    }
 
     // Hull
     ctx.fillStyle = u.hitFlash > 0.2 ? '#ffffff' : pal.armor;
@@ -1846,9 +2432,13 @@ export class BattleRenderer {
     ctx.strokeRect(46, -24, 16, 3.5);
 
     ctx.restore();
+
+    if (u.alive) {
+      drawMastFlag(ctx, pal, -u.facing * 7, -52, 0.5, time, u.facing === -1, u.faction);
+    }
   }
 
-  /** Coastal Anti-Ship / SAM TELAR Battery */
+  /** Coastal Anti-Ship / SAM TELAR Battery OR Multi-Tube MLRS Rocket Launcher */
   private drawCoastalBattery(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme): void {
     ctx.save();
     ctx.scale(u.facing, 1);
@@ -1871,17 +2461,31 @@ export class BattleRenderer {
     ctx.fillStyle = pal.visor;
     ctx.fillRect(24, -22, 10, 6);
 
-    // Elevated Missile Canisters
+    // Elevated Missile Canisters / Multi-Tube MLRS Pod
     ctx.save();
     ctx.translate(-12, -24);
-    ctx.rotate(-0.55);
-    ctx.fillStyle = '#3f6212';
-    ctx.beginPath();
-    ctx.roundRect(-18, -14, 46, 13, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = pal.primary;
-    ctx.fillRect(-10, -10, 18, 5);
+    ctx.rotate(u.isMlrs ? -0.62 : -0.55);
+    if (u.isMlrs) {
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(-20, -22, 50, 21, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.primary;
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 4; col++) {
+          ctx.fillRect(-14 + col * 10, -18 + row * 6, 7, 3.5);
+        }
+      }
+    } else {
+      ctx.fillStyle = '#3f6212';
+      ctx.beginPath();
+      ctx.roundRect(-18, -14, 46, 13, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.primary;
+      ctx.fillRect(-10, -10, 18, 5);
+    }
     ctx.restore();
 
     ctx.restore();
@@ -2026,7 +2630,10 @@ export class BattleRenderer {
     ctx.restore();
   }
 
-  private drawFighterJet(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme): void {
+  private drawFighterJet(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme, preset: StylePreset = 'BORDERLANDS_INK'): void {
+    const isNeon = preset === 'BLOOD_DRAGON_NEON';
+    const isFlir = preset === 'FLIR_RECON';
+    const ink = this.getStyleInk(preset);
     ctx.save();
     const climbTilt = Math.max(-0.28, Math.min(0.28, u.vy * 0.0022));
     ctx.rotate(climbTilt);
@@ -2036,17 +2643,17 @@ export class BattleRenderer {
     const pulse = u.afterburnerPulse ?? 0;
     const flicker = 0.85 + 0.25 * Math.sin(pulse);
 
-    // 1. Wingtip Vapor Trails (aerodynamic condensation vortices)
+    // 1. Wingtip Vapor Trails (Neon plasma ribbons in BLOOD_DRAGON_NEON)
     ctx.save();
     ctx.scale(1, bankSquash);
     for (const tipY of [-32, 32]) {
-      const trailLen = 84 + Math.sin(pulse * 0.6 + tipY) * 14;
+      const trailLen = (isNeon ? 105 : 84) + Math.sin(pulse * 0.6 + tipY) * 14;
       const vGrad = ctx.createLinearGradient(-44, tipY, -44 - trailLen, tipY);
-      vGrad.addColorStop(0, 'rgba(226, 232, 240, 0.45)');
-      vGrad.addColorStop(0.55, 'rgba(226, 232, 240, 0.16)');
+      vGrad.addColorStop(0, isNeon ? pal.tracer : 'rgba(226, 232, 240, 0.45)');
+      vGrad.addColorStop(0.55, isNeon ? 'rgba(0, 245, 255, 0.25)' : 'rgba(226, 232, 240, 0.16)');
       vGrad.addColorStop(1, 'rgba(226, 232, 240, 0)');
       ctx.strokeStyle = vGrad;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = isNeon ? 2.8 : 2.2;
       ctx.beginPath();
       ctx.moveTo(-42, tipY);
       ctx.lineTo(-42 - trailLen, tipY + Math.sin(pulse * 0.4) * 2.5);
@@ -2054,11 +2661,10 @@ export class BattleRenderer {
     }
     ctx.restore();
 
-    // 2. Dual Afterburner Plumes with Mach Shock Diamonds
+    // 2. Dual Afterburner Plumes (Plasma jets in Neon, white-hot thermal core in FLIR)
     for (const nozzleY of [-4.2, 4.2]) {
-      const plumeLen = 44 * flicker;
-      // Outer orange-amber exhaust
-      ctx.fillStyle = 'rgba(251, 146, 60, 0.88)';
+      const plumeLen = (isNeon || isFlir ? 54 : 44) * flicker;
+      ctx.fillStyle = isNeon ? pal.primary : isFlir ? '#ffb020' : 'rgba(251, 146, 60, 0.88)';
       ctx.beginPath();
       ctx.moveTo(-44, nozzleY - 3.6);
       ctx.lineTo(-44 - plumeLen, nozzleY);
@@ -2066,8 +2672,7 @@ export class BattleRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Inner blue-cyan supersonic core
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.92)';
+      ctx.fillStyle = isNeon ? '#ffffff' : isFlir ? '#ffffff' : 'rgba(56, 189, 248, 0.92)';
       ctx.beginPath();
       ctx.moveTo(-44, nozzleY - 2.1);
       ctx.lineTo(-44 - plumeLen * 0.68, nozzleY);
@@ -2075,12 +2680,11 @@ export class BattleRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // 3 crisp Mach shock diamonds
       for (let d = 0; d < 3; d++) {
         const dx = -50 - d * (10.5 * flicker);
         const dw = 4.5 - d * 0.9;
         const dh = 2.2 - d * 0.4;
-        ctx.fillStyle = d === 0 ? '#ffffff' : '#fef08a';
+        ctx.fillStyle = d === 0 ? '#ffffff' : isNeon ? pal.tracer : '#fef08a';
         ctx.beginPath();
         ctx.moveTo(dx + dw, nozzleY);
         ctx.lineTo(dx, nozzleY - dh);
@@ -2091,55 +2695,73 @@ export class BattleRenderer {
       }
     }
 
-    // 3. Far Swept Delta Wing + Under-Wing Missile Hardpoints
+    // 3. Swept Delta Wings (Forward-Cranked Plasma Interceptor geometry under BLOOD_DRAGON_NEON)
     ctx.save();
     ctx.scale(1, bankSquash);
     ctx.fillStyle = pal.armorShadow;
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = isNeon ? pal.primary : ink;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(-22, -4);
-    ctx.lineTo(-44, -33);
-    ctx.lineTo(-28, -33);
-    ctx.lineTo(14, -5);
+    if (isNeon) {
+      ctx.moveTo(-36, -5);
+      ctx.lineTo(-46, -38);
+      ctx.lineTo(-14, -34);
+      ctx.lineTo(22, -6);
+    } else {
+      ctx.moveTo(-22, -4);
+      ctx.lineTo(-44, -33);
+      ctx.lineTo(-28, -33);
+      ctx.lineTo(14, -5);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Near Swept Delta Wing (lower/outer)
     ctx.fillStyle = pal.armor;
     ctx.beginPath();
-    ctx.moveTo(-20, 4);
-    ctx.lineTo(-42, 32);
-    ctx.lineTo(-26, 32);
-    ctx.lineTo(14, 5);
+    if (isNeon) {
+      ctx.moveTo(-34, 5);
+      ctx.lineTo(-44, 38);
+      ctx.lineTo(-10, 34);
+      ctx.lineTo(22, 6);
+    } else {
+      ctx.moveTo(-20, 4);
+      ctx.lineTo(-42, 32);
+      ctx.lineTo(-26, 32);
+      ctx.lineTo(14, 5);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Wingtip missile rail + Under-wing AIM-9/AMRAAM hardpoints
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(-10, 10, 4, 5);
-    ctx.fillRect(2, 8, 4, 4);
-
-    ctx.fillStyle = '#f8fafc';
-    ctx.lineWidth = 1.8;
-    ctx.fillRect(-16, 13.5, 28, 3.6);
-    ctx.strokeRect(-16, 13.5, 28, 3.6);
-    // Missile fins & seeker head
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(-15, 11.5, 5, 7.5);
-    ctx.fillStyle = pal.tracer;
-    ctx.fillRect(7, 13.5, 5, 3.6);
-
-    // Secondary wingtip rail missile
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(-35, 30.5, 16, 2.8);
-    ctx.strokeRect(-35, 30.5, 16, 2.8);
+    if (isNeon) {
+      // Glowing neon leading-edge wing trim
+      ctx.strokeStyle = pal.tracer;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-44, 38);
+      ctx.lineTo(20, 7);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-10, 10, 4, 5);
+      ctx.fillRect(2, 8, 4, 4);
+      ctx.fillStyle = '#f8fafc';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(-16, 13.5, 28, 3.6);
+      ctx.strokeRect(-16, 13.5, 28, 3.6);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-15, 11.5, 5, 7.5);
+      ctx.fillStyle = pal.tracer;
+      ctx.fillRect(7, 13.5, 5, 3.6);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(-35, 30.5, 16, 2.8);
+      ctx.strokeRect(-35, 30.5, 16, 2.8);
+    }
     ctx.restore();
 
-    // 4. Sharper 5th-Gen Stealth Chine Fuselage
-    ctx.strokeStyle = INK;
+    // 4. Stealth Chine Fuselage
+    ctx.strokeStyle = isNeon ? pal.primary : ink;
     ctx.lineWidth = 2.8;
     ctx.fillStyle = u.hitFlash > 0.2 ? '#ffffff' : pal.armor;
     ctx.beginPath();
@@ -2147,7 +2769,7 @@ export class BattleRenderer {
     ctx.lineTo(-34, -9.5);
     ctx.lineTo(6, -9);
     ctx.lineTo(24, -6.5);
-    ctx.lineTo(56, 1.5); // sharp needle radome nose
+    ctx.lineTo(56, 1.5);
     ctx.lineTo(24, 7);
     ctx.lineTo(-10, 8);
     ctx.lineTo(-36, 7.5);
@@ -2156,23 +2778,20 @@ export class BattleRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Twin engine nozzle shrouds
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(-47, -6.5, 5, 4.5);
     ctx.fillRect(-47, 2, 5, 4.5);
 
-    // Air intake splitter & fuselage chine highlight
     ctx.fillStyle = pal.armorHighlight;
     ctx.fillRect(-26, -7, 46, 2.8);
     ctx.fillStyle = pal.primary;
     ctx.fillRect(-26, 0, 24, 3.8);
     ctx.strokeRect(-26, 0, 24, 3.8);
 
-    // Belly Countermeasure Flare Dispenser Pod
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(-28, 7.5, 16, 3.5);
     ctx.strokeRect(-28, 7.5, 16, 3.5);
-    ctx.fillStyle = '#f59e0b';
+    ctx.fillStyle = isNeon ? pal.tracer : '#f59e0b';
     ctx.fillRect(-26, 8.2, 3, 2);
     ctx.fillRect(-21, 8.2, 3, 2);
     ctx.fillRect(-16, 8.2, 3, 2);
@@ -2188,12 +2807,18 @@ export class BattleRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // 6. Gold-Tinted Stealth Cockpit Canopy with Specular Glint
+    // 6. Stealth Cockpit Canopy (Cyber Neon Visor in Blood Dragon)
     const canopyGrad = ctx.createLinearGradient(8, -16, 32, -4);
-    canopyGrad.addColorStop(0, '#92400e');
-    canopyGrad.addColorStop(0.45, '#f59e0b');
-    canopyGrad.addColorStop(0.8, '#fde047');
-    canopyGrad.addColorStop(1, '#b45309');
+    if (isNeon) {
+      canopyGrad.addColorStop(0, pal.armorShadow);
+      canopyGrad.addColorStop(0.5, pal.tracer);
+      canopyGrad.addColorStop(1, '#ffffff');
+    } else {
+      canopyGrad.addColorStop(0, '#92400e');
+      canopyGrad.addColorStop(0.45, '#f59e0b');
+      canopyGrad.addColorStop(0.8, '#fde047');
+      canopyGrad.addColorStop(1, '#b45309');
+    }
     ctx.fillStyle = canopyGrad;
     ctx.beginPath();
     ctx.moveTo(6, -7.5);
@@ -2203,7 +2828,6 @@ export class BattleRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Crisp diagonal canopy glint
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -2212,7 +2836,7 @@ export class BattleRenderer {
     ctx.stroke();
 
     if (u.muzzleFlashTimer > 0) {
-      this.drawMuzzleCone(ctx, 34, 7, 22, '#fef08a');
+      this.drawMuzzleCone(ctx, 34, 7, 22, isNeon ? pal.tracer : '#fef08a');
     }
 
     ctx.restore();
@@ -2354,48 +2978,94 @@ export class BattleRenderer {
     engine: BattleEngine
   ): void {
     const angle = Math.atan2(p.vy, p.vx);
-    const theme = engine.factionThemes[p.faction];
+    const preset = engine.stylePreset;
+    const isNeon = preset === 'BLOOD_DRAGON_NEON';
+    const isFlir = preset === 'FLIR_RECON';
+    const theme = this.getEffectiveFactionTheme(engine.factionThemes[p.faction], p.faction, preset);
 
     if (p.kind === 'bullet' || p.kind === 'tracer_red' || p.kind === 'tracer_cyan') {
-      const color =
-        p.kind === 'tracer_cyan' || p.kind === 'tracer_red' ? theme.tracer : '#fef08a';
-      const len = p.kind === 'bullet' ? 22 : 34;
+      const color = isNeon
+        ? theme.tracer
+        : isFlir
+          ? '#ffffff'
+          : p.kind === 'tracer_cyan' || p.kind === 'tracer_red'
+            ? theme.tracer
+            : '#fef08a';
+      const len = isNeon ? 42 : p.kind === 'bullet' ? 22 : 34;
 
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(angle);
 
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = p.kind === 'bullet' ? 5 : 6.5;
-      ctx.beginPath();
-      ctx.moveTo(-len, 0);
-      ctx.lineTo(0, 0);
-      ctx.stroke();
+      if (isNeon) {
+        // Glowing cyan/magenta laser bolt with additive halo & white plasma core
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.48;
+        ctx.lineWidth = 8.5;
+        ctx.beginPath();
+        ctx.moveTo(-len, 0);
+        ctx.lineTo(4, 0);
+        ctx.stroke();
 
-      ctx.strokeStyle = color;
-      ctx.lineWidth = p.kind === 'bullet' ? 2.5 : 3.5;
-      ctx.beginPath();
-      ctx.moveTo(-len, 0);
-      ctx.lineTo(0, 0);
-      ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.moveTo(-len, 0);
+        ctx.lineTo(4, 0);
+        ctx.stroke();
 
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-len * 0.72, 0);
+        ctx.lineTo(5, 0);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = this.getStyleInk(preset);
+        ctx.lineWidth = p.kind === 'bullet' ? 5 : 6.5;
+        ctx.beginPath();
+        ctx.moveTo(-len, 0);
+        ctx.lineTo(0, 0);
+        ctx.stroke();
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = p.kind === 'bullet' ? 2.5 : 3.5;
+        ctx.beginPath();
+        ctx.moveTo(-len, 0);
+        ctx.lineTo(0, 0);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
       return;
+    }
+
+    // Angled ground shadow underneath missiles, artillery & tank shells
+    const gy = engine.getGroundY(p.x);
+    const alt = gy - p.y;
+    if (alt >= 0 && alt < 520) {
+      const shAlpha = Math.max(0.1, 0.36 * (1 - alt / 520));
+      ctx.save();
+      ctx.fillStyle = `rgba(9, 13, 22, ${shAlpha})`;
+      ctx.beginPath();
+      ctx.ellipse(p.x + 12 + alt * 0.08, gy + 5, p.isNuclear ? 28 : 16, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(angle);
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = isNeon ? theme.primary : this.getStyleInk(preset);
     ctx.lineWidth = 2.8;
 
     if (p.kind === 'ballistic_nuke') {
-      // Heavy ICBM Warhead + fiery plasma plume
-      ctx.fillStyle = '#fb923c';
+      ctx.fillStyle = isNeon ? theme.tracer : '#fb923c';
       ctx.beginPath();
       ctx.moveTo(-18, -7);
       ctx.lineTo(-56 - Math.random() * 14, 0);
@@ -2403,14 +3073,13 @@ export class BattleRenderer {
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = isNeon ? '#1a063b' : '#f8fafc';
       ctx.beginPath();
       ctx.roundRect(-20, -6, 36, 12, 3);
       ctx.fill();
       ctx.stroke();
 
-      // Crimson warhead tip
-      ctx.fillStyle = '#ef4444';
+      ctx.fillStyle = isNeon ? '#ff2a85' : '#ef4444';
       ctx.beginPath();
       ctx.moveTo(16, -6);
       ctx.lineTo(30, 0);
@@ -2419,7 +3088,7 @@ export class BattleRenderer {
       ctx.fill();
       ctx.stroke();
     } else if (p.kind === 'rocket' || p.kind === 'sam_interceptor' || p.kind === 'aa_missile') {
-      ctx.fillStyle = p.kind === 'sam_interceptor' ? theme.tracer : '#fb923c';
+      ctx.fillStyle = isNeon ? theme.tracer : p.kind === 'sam_interceptor' ? theme.tracer : '#fb923c';
       ctx.beginPath();
       ctx.moveTo(-8, -3.5);
       ctx.lineTo(-28 - Math.random() * 10, 0);
@@ -2427,55 +3096,73 @@ export class BattleRenderer {
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = p.kind === 'sam_interceptor' ? theme.highlight : '#f8fafc';
+      ctx.fillStyle = isNeon ? '#0f172a' : p.kind === 'sam_interceptor' ? theme.highlight : '#f8fafc';
       ctx.beginPath();
       ctx.roundRect(-8, -3.5, 22, 7, 2);
       ctx.fill();
       ctx.stroke();
     } else if (p.kind === 'flak_burst') {
-      ctx.fillStyle = '#f97316';
+      ctx.fillStyle = isNeon ? theme.tracer : '#f97316';
       ctx.beginPath();
       ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     } else if (p.kind === 'shell') {
-      // APFSDS penetrator dart + supersonic shock cone & orange tracer tail
-      ctx.strokeStyle = 'rgba(251, 146, 60, 0.85)';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(-28, 0);
-      ctx.lineTo(-6, 0);
-      ctx.stroke();
+      if (isNeon) {
+        // Plasma Railgun Spear + Energy Ring Trail
+        ctx.strokeStyle = theme.tracer;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-36, 0);
+        ctx.lineTo(18, 0);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-18, 0);
+        ctx.lineTo(22, 0);
+        ctx.stroke();
+        ctx.strokeStyle = theme.primary;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(-10, 0, 3, 7.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = isFlir ? '#ffb020' : 'rgba(251, 146, 60, 0.85)';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(-28, 0);
+        ctx.lineTo(-6, 0);
+        ctx.stroke();
 
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.6;
-      // Stabilizer fins
-      ctx.fillStyle = '#fb923c';
-      ctx.beginPath();
-      ctx.moveTo(-12, -5);
-      ctx.lineTo(-3, -2);
-      ctx.lineTo(-3, 2);
-      ctx.lineTo(-12, 5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+        ctx.strokeStyle = this.getStyleInk(preset);
+        ctx.lineWidth = 2.6;
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(-12, -5);
+        ctx.lineTo(-3, -2);
+        ctx.lineTo(-3, 2);
+        ctx.lineTo(-12, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
 
-      // Tungsten penetrator body + bright core
-      ctx.fillStyle = '#e2e8f0';
-      ctx.beginPath();
-      ctx.moveTo(-8, -2.5);
-      ctx.lineTo(12, -2.2);
-      ctx.lineTo(20, 0);
-      ctx.lineTo(12, 2.2);
-      ctx.lineTo(-8, 2.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.moveTo(-8, -2.5);
+        ctx.lineTo(12, -2.2);
+        ctx.lineTo(20, 0);
+        ctx.lineTo(12, 2.2);
+        ctx.lineTo(-8, 2.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
 
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-4, -0.9, 16, 1.8);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-4, -0.9, 16, 1.8);
+      }
     } else {
-      ctx.fillStyle = p.kind === 'mortar' ? '#f59e0b' : '#fef08a';
+      ctx.fillStyle = isNeon ? theme.tracer : p.kind === 'mortar' ? '#f59e0b' : '#fef08a';
       ctx.beginPath();
       ctx.ellipse(0, 0, 9.5, 4.8, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -6875,37 +7562,36 @@ export class BattleRenderer {
     ctx.scale(cam.zoom, cam.zoom);
     ctx.translate(-cam.x, -CAMERA_PIVOT_Y);
 
-    // Biome-specific top-down geography across [0..WORLD_W]
+    // Biome-specific top-down geography across [0..WORLD_W] (3600px)
     if (s.id === 'hormuz') {
       ctx.fillStyle = '#182230';
-      ctx.fillRect(-300, -500, 860, 2600);
-      ctx.fillRect(1840, -500, 860, 2600);
+      ctx.fillRect(-500, -500, 1320, 2600);
+      ctx.fillRect(2780, -500, 1320, 2600);
       ctx.fillStyle = '#092035';
-      ctx.fillRect(560, -500, 1280, 2600);
+      ctx.fillRect(820, -500, 1960, 2600);
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
       ctx.lineWidth = 3;
       for (let wy = -300; wy < 1900; wy += 95) {
         ctx.beginPath();
-        for (let wx = 580; wx <= 1820; wx += 70) {
+        for (let wx = 840; wx <= 2760; wx += 70) {
           const waveY = wy + Math.sin(wx * 0.015 + time * 2.1 + wy) * 8;
-          if (wx === 580) ctx.moveTo(wx, waveY);
+          if (wx === 840) ctx.moveTo(wx, waveY);
           else ctx.lineTo(wx, waveY);
         }
         ctx.stroke();
       }
     } else if (s.id === 'taiwan') {
       ctx.fillStyle = '#092035';
-      ctx.fillRect(-300, -500, 1040, 2600);
+      ctx.fillRect(-500, -500, 1620, 2600);
       ctx.fillStyle = '#292524';
-      ctx.fillRect(740, -500, 75, 2600);
+      ctx.fillRect(1120, -500, 90, 2600);
       ctx.fillStyle = '#141e27';
-      ctx.fillRect(815, -500, 1900, 2600);
+      ctx.fillRect(1210, -500, 2900, 2600);
     } else if (s.id === 'city_skyline') {
       ctx.fillStyle = '#0c1320';
-      ctx.fillRect(-300, -500, 3000, 2600);
-      // City road & avenues
+      ctx.fillRect(-500, -500, WORLD_W + 1000, 2600);
       ctx.fillStyle = '#161e2e';
-      ctx.fillRect(-300, CAMERA_PIVOT_Y - 58, 3000, 116);
+      ctx.fillRect(-500, CAMERA_PIVOT_Y - 58, WORLD_W + 1000, 116);
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.25)';
       ctx.lineWidth = 3;
       ctx.setLineDash([28, 24]);
@@ -6916,14 +7602,14 @@ export class BattleRenderer {
       ctx.setLineDash([]);
     } else if (s.id === 'antarctica') {
       ctx.fillStyle = '#16283d';
-      ctx.fillRect(-300, -500, 3000, 2600);
+      ctx.fillRect(-500, -500, WORLD_W + 1000, 2600);
       ctx.fillStyle = '#1e354d';
-      ctx.fillRect(-200, CAMERA_PIVOT_Y - 260, 2800, 520);
+      ctx.fillRect(-200, CAMERA_PIVOT_Y - 260, WORLD_W + 400, 520);
     } else {
       ctx.fillStyle = '#18181b';
-      ctx.fillRect(-300, -500, 3000, 2600);
+      ctx.fillRect(-500, -500, WORLD_W + 1000, 2600);
       ctx.fillStyle = '#27201a';
-      ctx.fillRect(-200, CAMERA_PIVOT_Y - 120, 2800, 240);
+      ctx.fillRect(-200, CAMERA_PIVOT_Y - 120, WORLD_W + 400, 240);
     }
 
     // Subtle tactical grid overlay
@@ -7472,6 +8158,160 @@ export class BattleRenderer {
       }
     }
     ctx.restore();
+  }
+
+  /** Style Pack Post-Pass: BORDERLANDS_INK | WAR_DOC_MUTED | BLOOD_DRAGON_NEON | FLIR_RECON */
+  private applyStylePresetPostPass(
+    ctx: CanvasRenderingContext2D,
+    engine: BattleEngine,
+    isBirdsEye: boolean,
+  ): void {
+    const preset = engine.stylePreset;
+
+    if (preset === 'BORDERLANDS_INK') {
+      // Comic halftone dot vignette accents in upper sky & corners (cached 16x16 pattern)
+      if (!this.halftonePattern && typeof document !== 'undefined') {
+        const hc = document.createElement('canvas');
+        hc.width = 16;
+        hc.height = 16;
+        const hctx = hc.getContext('2d');
+        if (hctx) {
+          hctx.fillStyle = 'rgba(9, 13, 22, 0.24)';
+          hctx.beginPath();
+          hctx.arc(4, 4, 2.1, 0, Math.PI * 2);
+          hctx.arc(12, 12, 2.1, 0, Math.PI * 2);
+          hctx.fill();
+          this.halftonePattern = ctx.createPattern(hc, 'repeat');
+        }
+      }
+      if (this.halftonePattern) {
+        ctx.save();
+        ctx.globalAlpha = 0.34;
+        ctx.fillStyle = this.halftonePattern;
+        ctx.fillRect(0, 0, CANVAS_W, 240);
+        ctx.fillRect(0, CANVAS_H - 220, CANVAS_W, 220);
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (preset === 'WAR_DOC_MUTED') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'saturation';
+      ctx.globalAlpha = 0.42;
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      // Warm tungsten/amber documentary highlight wash + soft film vignette
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = 0.12;
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      const docVig = ctx.createRadialGradient(
+        CANVAS_W * 0.5,
+        CANVAS_H * 0.48,
+        360,
+        CANVAS_W * 0.5,
+        CANVAS_H * 0.48,
+        1040,
+      );
+      docVig.addColorStop(0, 'rgba(15, 23, 42, 0)');
+      docVig.addColorStop(1, 'rgba(15, 23, 42, 0.44)');
+      ctx.fillStyle = docVig;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.restore();
+      return;
+    }
+
+    if (preset === 'BLOOD_DRAGON_NEON') {
+      const cam = engine.camera;
+      // Neon rim halos around active combat units
+      ctx.save();
+      ctx.translate(CANVAS_W * 0.5 + cam.shakeX, CAMERA_PIVOT_Y + cam.shakeY);
+      ctx.rotate(cam.shakeAngle);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-cam.x, isBirdsEye ? -CAMERA_PIVOT_Y : -cam.y);
+      ctx.globalCompositeOperation = 'lighter';
+      for (const u of engine.units) {
+        if (!u.alive) continue;
+        const uy = isBirdsEye ? CAMERA_PIVOT_Y : u.y - 22;
+        const rimColor = u.faction === 'blue' ? 'rgba(0, 245, 255, 0.24)' : 'rgba(255, 42, 133, 0.26)';
+        ctx.fillStyle = rimColor;
+        ctx.beginPath();
+        ctx.ellipse(u.x, uy, 40 * u.scale, 24 * u.scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Subtle CRT scanlines + cyan/magenta rim vignette
+      ctx.save();
+      ctx.fillStyle = 'rgba(11, 3, 32, 0.24)';
+      for (let sy = 0; sy < CANVAS_H; sy += 5) {
+        ctx.fillRect(0, sy, CANVAS_W, 1.5);
+      }
+      const neonVig = ctx.createRadialGradient(
+        CANVAS_W * 0.5,
+        CANVAS_H * 0.46,
+        380,
+        CANVAS_W * 0.5,
+        CANVAS_H * 0.46,
+        1040,
+      );
+      neonVig.addColorStop(0, 'rgba(11, 3, 32, 0)');
+      neonVig.addColorStop(1, 'rgba(255, 42, 133, 0.18)');
+      ctx.fillStyle = neonVig;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.restore();
+      return;
+    }
+
+    if (preset === 'FLIR_RECON' && engine.opticsMode === 'TAC_COLOR') {
+      const cam = engine.camera;
+      // Amber + White-Hot thermal heat bloom around active engines/muzzles/units
+      ctx.save();
+      ctx.translate(CANVAS_W * 0.5 + cam.shakeX, CAMERA_PIVOT_Y + cam.shakeY);
+      ctx.rotate(cam.shakeAngle);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-cam.x, isBirdsEye ? -CAMERA_PIVOT_Y : -cam.y);
+      for (const u of engine.units) {
+        if (!u.alive) continue;
+        const uy = isBirdsEye ? CAMERA_PIVOT_Y : u.y - 18;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = 'rgba(255, 176, 32, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(u.x, uy, 30 * u.scale, 18 * u.scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(u.x, uy, 14 * u.scale, 7 * u.scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // Clean Recon Reticle HUD crosshairs & corner brackets
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 176, 32, 0.58)';
+      ctx.lineWidth = 1.6;
+      const rcx = CANVAS_W * 0.5;
+      const rcy = CAMERA_PIVOT_Y;
+      ctx.beginPath();
+      ctx.arc(rcx, rcy, 88, 0, Math.PI * 2);
+      ctx.moveTo(rcx - 130, rcy);
+      ctx.lineTo(rcx - 42, rcy);
+      ctx.moveTo(rcx + 42, rcy);
+      ctx.lineTo(rcx + 130, rcy);
+      ctx.moveTo(rcx, rcy - 130);
+      ctx.lineTo(rcx, rcy - 42);
+      ctx.moveTo(rcx, rcy + 42);
+      ctx.lineTo(rcx, rcy + 130);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   /** FX Layer 1: Optics / Vision Mode (TAC_COLOR | FLIR_WHOT | NVG_GREEN) using fast Canvas2D compositing */

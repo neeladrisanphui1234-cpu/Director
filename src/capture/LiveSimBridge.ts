@@ -2,8 +2,8 @@ import { SoundEngine } from '../audio/SoundEngine';
 import { BattleEngine, WORLD_W } from '../sim/BattleEngine';
 import { BattleRenderer } from '../sim/Renderer';
 import { SCENARIOS } from '../sim/scenarios';
-import type { SceneId } from '../sim/sceneCatalog';
-import type { Faction, FactionTheme, ScenarioId } from '../sim/types';
+import { isForgeSceneId, parseForgeSceneId, type SceneId } from '../sim/sceneCatalog';
+import type { BeatGrade, CameraMode, Faction, FactionTheme, ScenarioId, StylePreset } from '../sim/types';
 
 export type SimThemes = Record<Faction, FactionTheme>;
 
@@ -15,6 +15,9 @@ interface LiveSimSlot {
   sceneId: SceneId;
   scenarioId: ScenarioId;
   themes: SimThemes;
+  cameraMode?: CameraMode;
+  grade?: BeatGrade;
+  stylePreset: StylePreset;
   engine: BattleEngine;
   renderer: BattleRenderer;
   simT: number;
@@ -27,7 +30,7 @@ const slotCache = new Map<string, LiveSimSlot>();
 let useCounter = 0;
 
 export function isLiveSimScene(sceneId: SceneId): boolean {
-  return sceneId.startsWith('SIM_');
+  return sceneId.startsWith('SIM_') || isForgeSceneId(sceneId);
 }
 
 export function disposeLiveSimCache(): void {
@@ -63,6 +66,10 @@ function inferScenarioId(
   explicitScenarioId?: ScenarioId,
   theaterLabel?: string,
 ): ScenarioId {
+  const forgeParsed = parseForgeSceneId(sceneId);
+  if (forgeParsed) {
+    return forgeParsed.scenarioId;
+  }
   let base: ScenarioId = explicitScenarioId ?? 'ladakh';
   if (!explicitScenarioId && theaterLabel) {
     const u = theaterLabel.toUpperCase();
@@ -86,17 +93,19 @@ function stepSeconds(slot: LiveSimSlot, seconds: number): void {
 }
 
 function ensureFrontlineChaos(engine: BattleEngine, sceneId: SceneId): void {
+  if (isForgeSceneId(sceneId)) return;
+
   const alive = engine.units.filter((u) => u.alive);
   if (sceneId === 'SIM_DRONE_SWARM') {
     const drones = alive.filter((u) => u.kind === 'drone').length;
     if (drones < 6) {
-      engine.dropUnitAtWorldX('drone_swarm', 860, 'blue');
-      engine.dropUnitAtWorldX('drone_swarm', 1520, 'red');
+      engine.dropUnitAtWorldX('drone_swarm', 1120, 'blue');
+      engine.dropUnitAtWorldX('drone_swarm', 2380, 'red');
     }
     const sams = alive.filter((u) => u.kind === 'sam_dome' || u.kind === 'aa_turret').length;
     if (sams < 2) {
-      engine.dropUnitAtWorldX('sam_dome', 560, 'blue');
-      engine.dropUnitAtWorldX('sam_dome', 1840, 'red');
+      engine.dropUnitAtWorldX('sam_dome', 720, 'blue');
+      engine.dropUnitAtWorldX('sam_dome', 2840, 'red');
     }
     return;
   }
@@ -105,12 +114,12 @@ function ensureFrontlineChaos(engine: BattleEngine, sceneId: SceneId): void {
     const blueJets = alive.filter((u) => u.faction === 'blue' && u.kind === 'fighter_jet').length;
     const redJets = alive.filter((u) => u.faction === 'red' && u.kind === 'fighter_jet').length;
     if (blueJets === 0) {
-      const j = engine.spawnUnit('blue', 'fighter_jet', 680, 340);
+      const j = engine.spawnUnit('blue', 'fighter_jet', 840, 340);
       j.flareCooldown = 0.15;
       engine.camera.jetFocusUnitId = j.id;
     }
     if (redJets === 0) {
-      const rj = engine.spawnUnit('red', 'fighter_jet', 1700, 360);
+      const rj = engine.spawnUnit('red', 'fighter_jet', 2680, 360);
       rj.flareCooldown = 0.25;
     }
     return;
@@ -119,8 +128,8 @@ function ensureFrontlineChaos(engine: BattleEngine, sceneId: SceneId): void {
   if (sceneId === 'SIM_TROOPS_SAM_CHAOS') {
     const airTargets = alive.filter((u) => u.kind === 'drone' || u.kind === 'chopper').length;
     if (airTargets < 3) {
-      engine.dropUnitAtWorldX('drone_swarm', 1420, 'red');
-      engine.spawnUnit('blue', 'chopper', 620, 420);
+      engine.dropUnitAtWorldX('drone_swarm', 2240, 'red');
+      engine.spawnUnit('blue', 'chopper', 920, 420);
     }
   }
 
@@ -149,7 +158,22 @@ function initializeSlot(slot: LiveSimSlot): void {
     engine.setFactionTheme('blue', themes.blue);
     engine.setFactionTheme('red', themes.red);
     engine.setOpticsMode('TAC_COLOR');
+    engine.setStylePreset(slot.stylePreset);
     engine.setCameraMode('PAN_CLASH');
+
+    const forgeParsed = parseForgeSceneId(sceneId);
+    if (forgeParsed) {
+      engine.startForgeVignette(forgeParsed.mapId, forgeParsed.unitA, forgeParsed.unitB, {
+        cameraMode: slot.cameraMode,
+        stylePreset: slot.stylePreset,
+      });
+      engine.autoCycleEnabled = false;
+      engine.setHeroCutsceneMode('MANUAL_ONLY');
+      if (slot.grade === 'NVG_GREEN') engine.setOpticsMode('NVG_GREEN');
+      else if (slot.grade === 'FLIR_WHOT') engine.setOpticsMode('FLIR_WHOT');
+      return;
+    }
+
     engine.selectScenario(scenarioId);
     engine.autoCycleEnabled = false;
     engine.setHeroCutsceneMode('MANUAL_ONLY');
@@ -161,8 +185,8 @@ function initializeSlot(slot: LiveSimSlot): void {
         engine.spawnTacticalPreset('armor_column', 'red');
         engine.spawnTacticalPreset('infantry_wave', 'blue');
         engine.spawnTacticalPreset('infantry_wave', 'red');
-        engine.spawnUnit('blue', 'fighter_jet', 520, 320);
-        engine.spawnUnit('red', 'fighter_jet', 1840, 360);
+        engine.spawnUnit('blue', 'fighter_jet', 780, 320);
+        engine.spawnUnit('red', 'fighter_jet', 2780, 360);
         stepSeconds(slot, 2.4);
         break;
       }
@@ -222,12 +246,12 @@ function initializeSlot(slot: LiveSimSlot): void {
 
       case 'SIM_DOGFIGHT_JET_GIMBAL': {
         engine.setCameraMode('JET_CLOSEUP');
-        const jB2 = engine.spawnUnit('blue', 'fighter_jet', 900, 320);
-        const jR2 = engine.spawnUnit('red', 'fighter_jet', 1520, 360);
+        const jB2 = engine.spawnUnit('blue', 'fighter_jet', 1240, 320);
+        const jR2 = engine.spawnUnit('red', 'fighter_jet', 2360, 360);
         jB2.flareCooldown = 0.08;
         jR2.flareCooldown = 0.14;
-        engine.spawnUnit('blue', 'sam_dome', 520);
-        engine.spawnUnit('red', 'sam_dome', 1860);
+        engine.spawnUnit('blue', 'sam_dome', 720);
+        engine.spawnUnit('red', 'sam_dome', 2840);
         stepSeconds(slot, 0.75);
         break;
       }
@@ -246,7 +270,7 @@ function initializeSlot(slot: LiveSimSlot): void {
       }
 
       case 'SIM_CHOPPER_MAYDAY': {
-        const chopper = engine.spawnUnit('blue', 'chopper', 760, 360);
+        const chopper = engine.spawnUnit('blue', 'chopper', 1180, 360);
         stepSeconds(slot, 0.8);
         engine.triggerChopperMaydayCutscene(chopper, true);
         break;
@@ -300,8 +324,8 @@ function initializeSlot(slot: LiveSimSlot): void {
         engine.spawnTacticalPreset('sam_umbrella', 'red');
         engine.spawnTacticalPreset('drone_blitz', 'blue');
         engine.spawnTacticalPreset('drone_blitz', 'red');
-        engine.spawnUnit('blue', 'aa_turret', 920);
-        engine.spawnUnit('red', 'aa_turret', 1480);
+        engine.spawnUnit('blue', 'aa_turret', 1240);
+        engine.spawnUnit('red', 'aa_turret', 2360);
         stepSeconds(slot, 1.35);
         ensureFrontlineChaos(engine, sceneId);
         break;
@@ -318,6 +342,15 @@ function initializeSlot(slot: LiveSimSlot): void {
         stepSeconds(slot, 1.8);
         break;
     }
+
+    if (slot.cameraMode) {
+      engine.setCameraMode(slot.cameraMode);
+    }
+    if (slot.grade === 'NVG_GREEN') {
+      engine.setOpticsMode('NVG_GREEN');
+    } else if (slot.grade === 'FLIR_WHOT') {
+      engine.setOpticsMode('FLIR_WHOT');
+    }
   });
 }
 
@@ -326,6 +359,9 @@ function getOrCreateSlot(
   scenarioId: ScenarioId,
   themes: SimThemes,
   cacheTag: string,
+  cameraMode?: CameraMode,
+  grade?: BeatGrade,
+  stylePreset: StylePreset = 'BORDERLANDS_INK',
 ): LiveSimSlot {
   const key = [
     cacheTag,
@@ -335,6 +371,9 @@ function getOrCreateSlot(
     themes.blue.primary,
     themes.red.id,
     themes.red.primary,
+    cameraMode ?? '',
+    grade ?? '',
+    stylePreset,
   ].join('|');
 
   let slot = slotCache.get(key);
@@ -363,6 +402,9 @@ function getOrCreateSlot(
     sceneId,
     scenarioId,
     themes: { blue: themes.blue, red: themes.red },
+    cameraMode,
+    grade,
+    stylePreset,
     engine,
     renderer,
     simT: 0,
@@ -394,7 +436,7 @@ function resolveTargetSimTime(sceneId: SceneId, t: number, effectiveDuration: nu
 }
 
 /**
- * Renders any `SIM_*` scene onto a 1080×1920 context using a cached headless
+ * Renders any `SIM_*` or `FORGE:*` scene onto a 1080×1920 context using a cached headless
  * `BattleEngine` + `BattleRenderer` stepped cleanly in `1/60s` increments.
  */
 export function renderLiveSimScene(
@@ -403,10 +445,25 @@ export function renderLiveSimScene(
   t: number,
   effectiveDuration: number,
   themes: SimThemes,
-  opts: { scenarioId?: ScenarioId; theaterLabel?: string; cacheTag?: string } = {},
+  opts: {
+    scenarioId?: ScenarioId;
+    theaterLabel?: string;
+    cacheTag?: string;
+    cameraMode?: CameraMode;
+    grade?: BeatGrade;
+    stylePreset?: StylePreset;
+  } = {},
 ): void {
   const scenarioId = inferScenarioId(sceneId, opts.scenarioId, opts.theaterLabel);
-  const slot = getOrCreateSlot(sceneId, scenarioId, themes, opts.cacheTag ?? 'main');
+  const slot = getOrCreateSlot(
+    sceneId,
+    scenarioId,
+    themes,
+    opts.cacheTag ?? 'main',
+    opts.cameraMode,
+    opts.grade,
+    opts.stylePreset ?? 'BORDERLANDS_INK',
+  );
   const targetSimT = resolveTargetSimTime(sceneId, t, effectiveDuration);
 
   // If scrubbed backward or looped back to start, deterministically reset & step forward

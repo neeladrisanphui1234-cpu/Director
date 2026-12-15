@@ -1,4 +1,4 @@
-import type { Faction, FactionTheme } from './types';
+import type { Faction, FactionTheme, StylePreset } from './types';
 import {
   drawMastFlag,
   drawMountedFlag,
@@ -52,6 +52,10 @@ export interface SceneRenderOptions {
   progressOffset?: number;
   /** Optional short hook badge override displayed during the first 2s. */
   hookLabel?: string;
+  /** Whether to burn in captions (default true). */
+  burnInCaptions?: boolean;
+  /** Visual Style Pack applied natively to terrain, units, outlines, and post-FX. */
+  stylePreset?: StylePreset;
 }
 
 type C = CanvasRenderingContext2D;
@@ -62,6 +66,7 @@ interface S {
   b: FactionTheme;
   r: FactionTheme;
   p: SceneParams;
+  stylePreset: StylePreset;
 }
 
 function sideOf(s: S, th: FactionTheme): Faction {
@@ -78,16 +83,93 @@ const LIGHTS: Record<LightPreset, { top: string; bot: string; glow: string; grou
   deep: { top: '#04243f', bot: '#0b5d86', glow: '#6fd6ff', ground: '#0a2230' },
 };
 
-// ───────────────────────── shared primitives ─────────────────────────
+// ───────────────────────── style pack helpers & shared primitives ─────────────────────────
+
+let _activeStyle: StylePreset = 'BORDERLANDS_INK';
+
+function styleInk(preset: StylePreset = _activeStyle): string {
+  switch (preset) {
+    case 'WAR_DOC_MUTED':
+      return '#26303d';
+    case 'BLOOD_DRAGON_NEON':
+      return '#050816';
+    case 'FLIR_RECON':
+      return '#1a2332';
+    default:
+      return INK;
+  }
+}
+
+function styleLwScale(preset: StylePreset = _activeStyle): number {
+  switch (preset) {
+    case 'WAR_DOC_MUTED':
+      return 0.78;
+    case 'BLOOD_DRAGON_NEON':
+      return 0.94;
+    case 'FLIR_RECON':
+      return 0.85;
+    default:
+      return 1.14;
+  }
+}
+
+function styleTheme(s: S, th: FactionTheme): FactionTheme {
+  const side = sideOf(s, th);
+  if (s.stylePreset === 'BLOOD_DRAGON_NEON') {
+    const isBlue = side === 'blue';
+    return {
+      ...th,
+      primary: isBlue ? '#00f5ff' : '#ff2a85',
+      highlight: isBlue ? '#7ef9ff' : '#ff7ab8',
+      shadow: isBlue ? '#0b1838' : '#2c0b2e',
+      armor: isBlue ? '#131d3d' : '#261238',
+      armorHighlight: isBlue ? '#1f3b6e' : '#4a1959',
+      armorShadow: isBlue ? '#0a1026' : '#160824',
+      visor: isBlue ? '#00f5ff' : '#ff2a85',
+      tracer: isBlue ? '#00f5ff' : '#ff2a85',
+    };
+  }
+  if (s.stylePreset === 'WAR_DOC_MUTED') {
+    const isBlue = side === 'blue';
+    return {
+      ...th,
+      primary: isBlue ? '#5b718a' : '#855852',
+      highlight: isBlue ? '#9fb0c2' : '#c2928a',
+      shadow: '#1e242c',
+      armor: isBlue ? '#495563' : '#574848',
+      armorHighlight: isBlue ? '#6e7c8c' : '#7b6868',
+      armorShadow: '#2a3038',
+      visor: '#f59e0b',
+      tracer: '#fbbf24',
+    };
+  }
+  if (s.stylePreset === 'FLIR_RECON') {
+    const isBlue = side === 'blue';
+    return {
+      ...th,
+      primary: isBlue ? '#cbd5e1' : '#ffb020',
+      highlight: '#fef3c7',
+      shadow: '#090d14',
+      armor: isBlue ? '#283444' : '#3a2d24',
+      armorHighlight: isBlue ? '#475569' : '#6b4c2e',
+      armorShadow: '#111824',
+      visor: '#fde047',
+      tracer: '#ffb020',
+    };
+  }
+  return th;
+}
 
 function fs(c: C, fill: string, lw = 3) {
   c.fillStyle = fill;
   c.fill();
-  c.strokeStyle = INK;
-  c.lineWidth = lw;
-  c.lineJoin = 'round';
-  c.lineCap = 'round';
-  c.stroke();
+  if (lw > 0) {
+    c.strokeStyle = styleInk();
+    c.lineWidth = lw * styleLwScale();
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.stroke();
+  }
 }
 
 function poly(c: C, pts: number[][], fill: string, lw = 3) {
@@ -104,9 +186,94 @@ function rrect(c: C, x: number, y: number, w: number, h: number, r: number, fill
 }
 
 function backdrop(s: S, horizon = 0.62) {
-  const { c, p, t } = s;
+  const { c, p, t, stylePreset } = s;
   const L = LIGHTS[p.light];
   const hy = SCENE_H * horizon;
+
+  if (stylePreset === 'BLOOD_DRAGON_NEON') {
+    const g = c.createLinearGradient(0, 0, 0, SCENE_H);
+    g.addColorStop(0, '#070216');
+    g.addColorStop(Math.max(0.08, horizon * 0.45), '#0b0320');
+    g.addColorStop(Math.max(0.15, horizon - 0.14), '#2a0948');
+    g.addColorStop(horizon, '#ff2a85');
+    g.addColorStop(Math.min(0.98, horizon + 0.08), '#100526');
+    g.addColorStop(1, '#050110');
+    c.fillStyle = g;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+    // Segmented retro synthwave horizon sun
+    const sunX = p.light === 'dawn' ? 300 : p.light === 'dusk' ? 780 : CX;
+    const sunY = hy - 34;
+    const sunR = 165;
+    glowAt(c, sunX, sunY, 520, '#ff2a85', 0.34);
+    c.save();
+    c.beginPath();
+    c.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+    c.clip();
+    const sg = c.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
+    sg.addColorStop(0, '#fde047');
+    sg.addColorStop(0.45, '#ff6b35');
+    sg.addColorStop(1, '#ff2a85');
+    c.fillStyle = sg;
+    c.fillRect(sunX - sunR, sunY - sunR, sunR * 2, sunR * 2);
+    c.fillStyle = '#180533';
+    for (let bar = 0; bar < 7; bar++) {
+      const by = sunY + 12 + bar * 22;
+      c.fillRect(sunX - sunR, by, sunR * 2, 4 + bar * 1.9);
+    }
+    c.restore();
+
+    // Neon stars
+    for (let i = 0; i < 88; i++) {
+      const x = (i * 197 + 31) % SCENE_W;
+      const y = (i * 331 + 17) % (hy * 0.84);
+      const tw = 0.45 + 0.55 * Math.sin(t * (2.1 + (i % 4) * 0.5) + i);
+      c.fillStyle = i % 3 === 0 ? '#00f5ff' : i % 5 === 0 ? '#ff2a85' : '#e0f2fe';
+      c.globalAlpha = 0.25 + tw * 0.7;
+      c.fillRect(x, y, i % 7 === 0 ? 3.5 : 2, i % 7 === 0 ? 3.5 : 2);
+    }
+    c.globalAlpha = 1;
+    return;
+  }
+
+  if (stylePreset === 'WAR_DOC_MUTED') {
+    const g = c.createLinearGradient(0, 0, 0, SCENE_H);
+    g.addColorStop(0, '#181e26');
+    g.addColorStop(Math.max(0.08, horizon * 0.44), '#2c3540');
+    g.addColorStop(Math.max(0.15, horizon - 0.14), '#545e6a');
+    g.addColorStop(horizon, '#948e82');
+    g.addColorStop(Math.min(0.98, horizon + 0.08), '#2e3338');
+    g.addColorStop(1, '#15181c');
+    c.fillStyle = g;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+    const sunX = p.light === 'dawn' ? 240 : p.light === 'dusk' ? 840 : CX;
+    glowAt(c, sunX, hy, 520, '#f59e0b', 0.18);
+    // Heavy documentary drifting ash & smoke veil
+    for (let i = 0; i < 24; i++) {
+      const px = ((i * 163 + t * (22 + (i % 4) * 7)) % (SCENE_W + 60)) - 30;
+      const py = hy - 320 + ((i * 97 + Math.sin(t * 0.7 + i) * 38) % 620);
+      c.fillStyle = `rgba(203,213,225,${0.12 + (i % 3) * 0.05})`;
+      c.beginPath();
+      c.arc(px, py, 2 + (i % 3) * 1.1, 0, Math.PI * 2);
+      c.fill();
+    }
+    return;
+  }
+
+  if (stylePreset === 'FLIR_RECON') {
+    const g = c.createLinearGradient(0, 0, 0, SCENE_H);
+    g.addColorStop(0, '#04070d');
+    g.addColorStop(Math.max(0.08, horizon * 0.45), '#0a101a');
+    g.addColorStop(Math.max(0.15, horizon - 0.14), '#16202e');
+    g.addColorStop(horizon, '#2a3748');
+    g.addColorStop(Math.min(0.98, horizon + 0.08), '#0c1118');
+    g.addColorStop(1, '#04060a');
+    c.fillStyle = g;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+    glowAt(c, CX, hy, 480, '#ffb020', 0.12);
+    return;
+  }
+
   const g = c.createLinearGradient(0, 0, 0, SCENE_H);
   g.addColorStop(0, shadeHex(L.top, -0.18));
   g.addColorStop(Math.max(0.08, horizon * 0.42), L.top);
@@ -163,10 +330,17 @@ function glowAt(c: C, x: number, y: number, r: number, color: string, a = 0.6) {
 }
 
 function contactShadow(c: C, x: number, y: number, rx: number, ry: number, a = 0.45) {
+  // 2.5D dual-pass contact + angled directional ground shadow
+  c.save();
+  c.fillStyle = `rgba(0,0,0,${a * 0.55})`;
+  c.beginPath();
+  c.ellipse(x + rx * 0.24, y + ry * 0.35, rx * 1.16, ry * 0.88, -0.06, 0, Math.PI * 2);
+  c.fill();
   c.fillStyle = `rgba(0,0,0,${a})`;
   c.beginPath();
   c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
   c.fill();
+  c.restore();
 }
 
 function muzzleFlash(c: C, x: number, y: number, ang: number, k: number, t: number, color = '#ffbe55') {
@@ -235,9 +409,17 @@ function clouds(s: S, y: number, n = 5, alpha = 0.18) {
   }
 }
 
-function mountains(s: S, base: number, color: string, amp: number, seed: number, snow = false) {
-  const { c, p } = s;
+function mountains(s: S, base: number, rawColor: string, amp: number, seed: number, snow = false) {
+  const { c, p, stylePreset } = s;
   const L = LIGHTS[p.light];
+  const color =
+    stylePreset === 'BLOOD_DRAGON_NEON'
+      ? '#120630'
+      : stylePreset === 'WAR_DOC_MUTED'
+        ? '#353e48'
+        : stylePreset === 'FLIR_RECON'
+          ? '#16202e'
+          : rawColor;
 
   // Distant parallax hazy silhouette ridge
   c.beginPath();
@@ -248,8 +430,16 @@ function mountains(s: S, base: number, color: string, amp: number, seed: number,
   }
   c.lineTo(SCENE_W + 100, base);
   c.closePath();
-  c.fillStyle = withAlpha(shadeHex(color, 0.22), 0.45);
+  c.fillStyle =
+    stylePreset === 'BLOOD_DRAGON_NEON'
+      ? 'rgba(26, 7, 66, 0.72)'
+      : withAlpha(shadeHex(color, 0.22), 0.45);
   c.fill();
+  if (stylePreset === 'BLOOD_DRAGON_NEON') {
+    c.strokeStyle = 'rgba(0, 245, 255, 0.5)';
+    c.lineWidth = 2;
+    c.stroke();
+  }
 
   // Primary foreground mountain range with crisp ink & cel-shaded ridge facets
   c.beginPath();
@@ -263,22 +453,44 @@ function mountains(s: S, base: number, color: string, amp: number, seed: number,
   c.lineTo(SCENE_W + 84, base);
   c.closePath();
   const mg = c.createLinearGradient(0, base - amp, 0, base);
-  mg.addColorStop(0, shadeHex(color, 0.14));
-  mg.addColorStop(0.6, color);
-  mg.addColorStop(1, shadeHex(color, -0.28));
+  if (stylePreset === 'BLOOD_DRAGON_NEON') {
+    mg.addColorStop(0, '#1e0b48');
+    mg.addColorStop(0.65, '#11062b');
+    mg.addColorStop(1, '#08021a');
+  } else {
+    mg.addColorStop(0, shadeHex(color, 0.14));
+    mg.addColorStop(0.6, color);
+    mg.addColorStop(1, shadeHex(color, -0.28));
+  }
   c.fillStyle = mg;
   c.fill();
-  c.strokeStyle = INK;
-  c.lineWidth = 3.2;
+  c.strokeStyle = stylePreset === 'BLOOD_DRAGON_NEON' ? '#ff2a85' : styleInk(stylePreset);
+  c.lineWidth = stylePreset === 'BLOOD_DRAGON_NEON' ? 3 : 3.2 * styleLwScale(stylePreset);
   c.lineJoin = 'round';
   c.stroke();
+
+  if (stylePreset === 'BLOOD_DRAGON_NEON') {
+    // Synthwave wireframe triangulation ribs
+    c.strokeStyle = 'rgba(0, 245, 255, 0.48)';
+    c.lineWidth = 1.6;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [px, py] = pts[i];
+      c.beginPath();
+      c.moveTo(px, py);
+      c.lineTo(px + 28, base);
+      c.moveTo(px, py);
+      c.lineTo(px - 36, base - (base - py) * 0.45);
+      c.stroke();
+    }
+    return;
+  }
 
   // Faceted cel shadow slopes & rim highlights on peaks
   for (let i = 1; i < pts.length - 1; i++) {
     const [px, py] = pts[i];
     const [nx, ny] = pts[i + 1];
     if (py < pts[i - 1][1] && py <= ny) {
-      c.fillStyle = 'rgba(6,10,18,0.28)';
+      c.fillStyle = stylePreset === 'WAR_DOC_MUTED' ? 'rgba(10,14,20,0.2)' : 'rgba(6,10,18,0.28)';
       c.beginPath();
       c.moveTo(px, py);
       c.lineTo(nx, ny);
@@ -287,7 +499,7 @@ function mountains(s: S, base: number, color: string, amp: number, seed: number,
       c.closePath();
       c.fill();
 
-      c.strokeStyle = withAlpha(L.glow, 0.36);
+      c.strokeStyle = stylePreset === 'FLIR_RECON' ? 'rgba(255,176,32,0.52)' : withAlpha(L.glow, 0.36);
       c.lineWidth = 2.2;
       c.beginPath();
       c.moveTo(pts[i - 1][0], pts[i - 1][1]);
@@ -296,10 +508,10 @@ function mountains(s: S, base: number, color: string, amp: number, seed: number,
     }
   }
 
-  if (snow) {
+  if (snow && stylePreset !== 'FLIR_RECON') {
     pts.forEach(([x, y], i) => {
       if (i === 0 || i === pts.length - 1) return;
-      c.fillStyle = 'rgba(244,250,255,0.88)';
+      c.fillStyle = stylePreset === 'WAR_DOC_MUTED' ? 'rgba(218,225,232,0.72)' : 'rgba(244,250,255,0.88)';
       c.beginPath();
       c.moveTo(x - 36, y + 36);
       c.lineTo(x, y);
@@ -323,14 +535,31 @@ function mountains(s: S, base: number, color: string, amp: number, seed: number,
   // Foot-of-mountain atmospheric mist fade
   const mist = c.createLinearGradient(0, base - 70, 0, base + 12);
   mist.addColorStop(0, 'rgba(255,255,255,0)');
-  mist.addColorStop(1, withAlpha(L.glow, p.light === 'night' ? 0.08 : 0.18));
+  mist.addColorStop(1, withAlpha(stylePreset === 'FLIR_RECON' ? '#64748b' : L.glow, p.light === 'night' ? 0.08 : 0.18));
   c.fillStyle = mist;
   c.fillRect(0, base - 70, SCENE_W, 82);
 }
 
-function sea(s: S, y: number, top: string, bot: string, amp = 8) {
-  const { c, t, p } = s;
+function sea(s: S, y: number, rawTop: string, rawBot: string, amp = 8) {
+  const { c, t, p, stylePreset } = s;
   const L = LIGHTS[p.light];
+  const top =
+    stylePreset === 'BLOOD_DRAGON_NEON'
+      ? '#160738'
+      : stylePreset === 'WAR_DOC_MUTED'
+        ? '#2d3d4a'
+        : stylePreset === 'FLIR_RECON'
+          ? '#0b131e'
+          : rawTop;
+  const bot =
+    stylePreset === 'BLOOD_DRAGON_NEON'
+      ? '#060214'
+      : stylePreset === 'WAR_DOC_MUTED'
+        ? '#121921'
+        : stylePreset === 'FLIR_RECON'
+          ? '#04070c'
+          : rawBot;
+
   const g = c.createLinearGradient(0, y, 0, SCENE_H);
   g.addColorStop(0, shadeHex(top, 0.14));
   g.addColorStop(0.24, top);
@@ -339,9 +568,32 @@ function sea(s: S, y: number, top: string, bot: string, amp = 8) {
   c.fillStyle = g;
   c.fillRect(0, y, SCENE_W, SCENE_H - y);
 
+  if (stylePreset === 'BLOOD_DRAGON_NEON') {
+    c.strokeStyle = 'rgba(0, 245, 255, 0.25)';
+    c.lineWidth = 1.6;
+    for (let i = -8; i <= 8; i++) {
+      c.beginPath();
+      c.moveTo(CX + i * 24, y);
+      c.lineTo(CX + i * 160, SCENE_H);
+      c.stroke();
+    }
+    c.strokeStyle = '#ff2a85';
+    c.lineWidth = 2.6;
+    c.beginPath();
+    c.moveTo(0, y);
+    c.lineTo(SCENE_W, y);
+    c.stroke();
+  }
+
   // Horizon water glint band
   const sheen = c.createLinearGradient(0, y, 0, y + 90);
-  sheen.addColorStop(0, withAlpha(L.glow, p.light === 'night' ? 0.18 : 0.34));
+  sheen.addColorStop(
+    0,
+    withAlpha(
+      stylePreset === 'BLOOD_DRAGON_NEON' ? '#00f5ff' : stylePreset === 'FLIR_RECON' ? '#ffb020' : L.glow,
+      p.light === 'night' ? 0.18 : 0.34,
+    ),
+  );
   sheen.addColorStop(1, 'rgba(255,255,255,0)');
   c.fillStyle = sheen;
   c.fillRect(0, y, SCENE_W, 90);
@@ -360,7 +612,12 @@ function sea(s: S, y: number, top: string, bot: string, amp = 8) {
     }
     c.stroke();
 
-    c.strokeStyle = withAlpha('#e6f4ff', 0.16 + (k % 2) * 0.12);
+    c.strokeStyle =
+      stylePreset === 'BLOOD_DRAGON_NEON'
+        ? withAlpha(k % 2 === 0 ? '#00f5ff' : '#ff2a85', 0.34)
+        : stylePreset === 'FLIR_RECON'
+          ? 'rgba(148,163,184,0.22)'
+          : withAlpha('#e6f4ff', 0.16 + (k % 2) * 0.12);
     c.lineWidth = 2.2;
     c.beginPath();
     for (let x = 0; x <= SCENE_W; x += 24) {
@@ -374,7 +631,10 @@ function sea(s: S, y: number, top: string, bot: string, amp = 8) {
     for (let gIdx = 0; gIdx < 5; gIdx++) {
       const gx = ((gIdx * 237 + k * 93 + t * (18 + k * 6)) % (SCENE_W - 60)) + 30;
       const gy = wy + Math.sin(gx * 0.02 + t * 1.6 + k) * wAmp;
-      c.fillStyle = withAlpha(L.glow, 0.25 + 0.2 * Math.sin(t * 4 + gIdx + k));
+      c.fillStyle = withAlpha(
+        stylePreset === 'BLOOD_DRAGON_NEON' ? '#00f5ff' : stylePreset === 'FLIR_RECON' ? '#ffb020' : L.glow,
+        0.25 + 0.2 * Math.sin(t * 4 + gIdx + k),
+      );
       c.fillRect(gx, gy - 1.5, 22 + k * 4, 2.5);
     }
   }
@@ -428,15 +688,16 @@ function caption(s: S) {
   c.restore();
 }
 
-function drawBeatOneHook(s: S, realT: number) {
+function drawBeatOneHook(s: S, realT: number, opts: SceneRenderOptions) {
   const { c } = s;
+  if (opts.burnInCaptions === false) return;
   if (realT >= 2.0) return;
   const alpha = realT > 1.55 ? Math.max(0, 1 - (realT - 1.55) / 0.45) : 1;
   const burstFade = Math.max(0.18, 1 - realT / 1.9);
 
   c.save();
   c.globalAlpha = alpha;
-  // Subtle opening focal bloom (no global brackets or duplicate top title pill)
+  // Subtle opening focal bloom
   glowAt(c, CX, 820, 360, '#f59e0b', 0.16 * burstFade);
   c.restore();
 }
@@ -452,27 +713,320 @@ function vignette(c: C, a = 0.55) {
   c.fillRect(0, 0, SCENE_W, SCENE_H);
 }
 
+// ───────────────────────── 2.5D Parallax & Raw Chaos Helpers ─────────────────────────
+
+function angledShadow25D(c: C, x: number, y: number, rx: number, ry: number, tiltX = 24, a = 0.48) {
+  c.save();
+  c.fillStyle = `rgba(2,5,12,${a * 0.52})`;
+  c.beginPath();
+  c.ellipse(x + tiltX, y + ry * 0.42, rx * 1.18, ry * 0.85, -0.08, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = `rgba(2,5,12,${a})`;
+  c.beginPath();
+  c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+}
+
+function explosionLightSpill25D(
+  c: C,
+  ex: number,
+  ey: number,
+  radius: number,
+  groundY: number,
+  color: string,
+  intensity = 0.72,
+) {
+  if (intensity <= 0.01) return;
+  glowAt(c, ex, ey, radius, color, intensity * 0.82);
+  glowAt(c, ex, ey, radius * 0.36, '#fff7d6', intensity * 0.9);
+  if (groundY > 0 && groundY < SCENE_H) {
+    const spillRx = radius * 1.45;
+    const spillRy = Math.max(24, radius * 0.24);
+    const rg = c.createRadialGradient(ex, groundY, 4, ex, groundY, spillRx);
+    rg.addColorStop(0, withAlpha(color, Math.min(0.62, intensity * 0.68)));
+    rg.addColorStop(0.45, withAlpha('#ff8c38', intensity * 0.26));
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = rg;
+    c.beginPath();
+    c.ellipse(ex, groundY, spillRx, spillRy, 0, 0, Math.PI * 2);
+    c.fill();
+  }
+}
+
+function recoilOffset(t: number, rateHz = 1.6, kick = 14): number {
+  const phase = (t * rateHz) % 1;
+  return phase < 0.14 ? -kick * (1 - phase / 0.14) : 0;
+}
+
+function parallaxMidground25D(
+  s: S,
+  horizonY: number,
+  opts: { samSilhouettes?: boolean; smokePlumes?: number; shiftDir?: number; isArctic?: boolean } = {},
+) {
+  const { c, t, p, stylePreset } = s;
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+  const isFlir = stylePreset === 'FLIR_RECON';
+  const shiftDir = opts.shiftDir ?? 1;
+  const farShift = ((t * 14 * shiftDir) % 360) - 180;
+  const midShift = ((t * 38 * shiftDir) % 420) - 210;
+  const L = LIGHTS[p.light];
+
+  // Layer (a) 0.2x far atmospheric horizon ridge silhouette + haze band
+  c.save();
+  c.fillStyle = isNeon
+    ? 'rgba(28, 10, 62, 0.72)'
+    : isFlir
+      ? 'rgba(18, 26, 36, 0.72)'
+      : isWarDoc
+        ? withAlpha('#485260', 0.48)
+        : withAlpha(opts.isArctic ? '#6f859f' : shadeHex(L.bot, -0.35), 0.38);
+  c.beginPath();
+  c.moveTo(-220, horizonY);
+  for (let x = -220; x <= SCENE_W + 240; x += 120) {
+    const h = 110 + 75 * Math.abs(Math.sin((x + farShift * 0.2) * 0.0058));
+    c.lineTo(x, horizonY - h);
+  }
+  c.lineTo(SCENE_W + 240, horizonY);
+  c.closePath();
+  c.fill();
+  if (isNeon) {
+    c.strokeStyle = 'rgba(255, 42, 133, 0.75)';
+    c.lineWidth = 2.2;
+    c.stroke();
+  }
+
+  // Layer (b) 0.6x midground ridge silhouette + distant SAM launchers / radar towers & smoke plumes
+  const midCol = isNeon
+    ? '#12052c'
+    : isFlir
+      ? '#0d141d'
+      : isWarDoc
+        ? '#353e4a'
+        : opts.isArctic
+          ? '#4d6076'
+          : shadeHex(L.ground, -0.26);
+  c.fillStyle = withAlpha(midCol, isNeon || isFlir ? 0.88 : 0.72);
+  c.beginPath();
+  c.moveTo(-240, horizonY + 12);
+  for (let x = -240; x <= SCENE_W + 260; x += 90) {
+    const h = 44 + 62 * Math.abs(Math.sin((x + midShift * 0.6) * 0.0085 + 1.4));
+    c.lineTo(x, horizonY - h);
+  }
+  c.lineTo(SCENE_W + 260, horizonY + 12);
+  c.closePath();
+  c.fill();
+  if (isNeon) {
+    c.strokeStyle = 'rgba(0, 245, 255, 0.72)';
+    c.lineWidth = 2;
+    c.stroke();
+  }
+
+  if (opts.samSilhouettes !== false) {
+    for (const sx of [165, 515, 865]) {
+      const rx = sx + midShift * 0.12;
+      const ry = horizonY - 38;
+      c.fillStyle = isNeon ? '#1e0a42' : isFlir ? '#1e293b' : 'rgba(12,18,28,0.68)';
+      c.fillRect(rx - 14, ry, 28, 22);
+      c.strokeStyle = isNeon ? '#00f5ff' : isFlir ? '#ffb020' : 'rgba(12,18,28,0.72)';
+      c.lineWidth = isNeon ? 2.8 : 4;
+      c.beginPath();
+      c.moveTo(rx - 6, ry + 4);
+      c.lineTo(rx - 22, ry - 18);
+      c.moveTo(rx + 6, ry + 4);
+      c.lineTo(rx + 22, ry - 18);
+      c.stroke();
+    }
+  }
+
+  const plumes = (opts.smokePlumes ?? 3) + (isWarDoc ? 2 : 0);
+  for (let i = 0; i < plumes; i++) {
+    const px = 190 + i * (isWarDoc ? 225 : 310) + midShift * 0.18;
+    for (let k = 0; k < 5; k++) {
+      const f = (t * 0.22 + i * 0.29 + k * 0.2) % 1;
+      c.fillStyle = isNeon
+        ? `rgba(147,51,234,${0.26 * (1 - f)})`
+        : isFlir
+          ? `rgba(255,176,32,${0.26 * (1 - f)})`
+          : isWarDoc
+            ? `rgba(54,60,68,${0.38 * (1 - f)})`
+            : `rgba(22,26,34,${0.28 * (1 - f)})`;
+      c.beginPath();
+      c.arc(px + f * 48, horizonY - 14 - f * 175, 18 + f * 38, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+  c.restore();
+}
+
+function chaosTracersAndDebris25D(s: S, groundY: number, intensity = 0.85, seed = 1) {
+  const { c, t, stylePreset } = s;
+  const sb = styleTheme(s, s.b);
+  const sr = styleTheme(s, s.r);
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
+  c.save();
+  // Rapid tracer bursts crossing between Blue (left) and Red (right)
+  const tracerCount = Math.max(4, Math.round(8 * intensity));
+  for (let i = 0; i < tracerCount; i++) {
+    const fromBlue = i % 2 === 0;
+    const prog = (t * (1.85 + (i % 3) * 0.45) + i * 0.23 + seed * 0.17) % 1;
+    const x0 = fromBlue ? 120 + (i % 3) * 75 : SCENE_W - 120 - (i % 3) * 75;
+    const x1 = fromBlue ? 880 - (i % 2) * 140 : 190 + (i % 2) * 140;
+    const y0 = groundY - 48 - (i % 4) * 32;
+    const y1 = groundY - 76 - ((i * 37) % 140);
+    const hx = lerp(x0, x1, prog);
+    const hy = lerp(y0, y1, prog) - Math.sin(prog * Math.PI) * (32 + (i % 3) * 16);
+    const tx = lerp(x0, x1, Math.max(0, prog - 0.11));
+    const ty = lerp(y0, y1, Math.max(0, prog - 0.11)) - Math.sin(Math.max(0, prog - 0.11) * Math.PI) * (32 + (i % 3) * 16);
+    const col = fromBlue ? sb.tracer : sr.tracer;
+    if (isNeon) {
+      c.strokeStyle = withAlpha(col, 0.35);
+      c.lineWidth = 8.5;
+      c.beginPath();
+      c.moveTo(tx, ty);
+      c.lineTo(hx, hy);
+      c.stroke();
+    }
+    c.strokeStyle = withAlpha(col, isFlir ? 0.92 : 0.85);
+    c.lineWidth = isNeon ? 3.2 : 3.6;
+    c.beginPath();
+    c.moveTo(tx, ty);
+    c.lineTo(hx, hy);
+    c.stroke();
+    c.fillStyle = isNeon ? '#ffffff' : isFlir ? '#fef08a' : '#fffce0';
+    c.beginPath();
+    c.arc(hx, hy, isNeon ? 4.2 : 3.2, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  // Tumbling shrapnel/debris shards kicked up by impacts
+  const shardCount = Math.max(5, Math.round(10 * intensity));
+  for (let i = 0; i < shardCount; i++) {
+    const phase = (t * (0.95 + (i % 3) * 0.25) + i * 0.31) % 1;
+    const originX = 320 + ((i * 173 + seed * 41) % 440);
+    const vx = ((i % 2 === 0 ? 1 : -1) * (45 + (i % 4) * 35));
+    const sx = originX + vx * phase;
+    const sy = groundY - 12 - Math.sin(phase * Math.PI) * (85 + (i % 5) * 34);
+    c.save();
+    c.translate(sx, sy);
+    c.rotate(t * 7 + i * 1.4);
+    c.fillStyle = isNeon
+      ? i % 2 === 0 ? '#00f5ff' : '#ff2a85'
+      : isFlir
+        ? i % 3 === 0 ? '#fde047' : '#ffb020'
+        : i % 3 === 0 ? '#f97316' : '#334155';
+    c.strokeStyle = styleInk();
+    c.lineWidth = 1.6 * styleLwScale();
+    c.fillRect(-5, -2.5, 10, 5);
+    c.strokeRect(-5, -2.5, 10, 5);
+    c.restore();
+  }
+  c.restore();
+}
+
+function foregroundChaos25D(s: S, intensity = 0.72, isNightOptics = false) {
+  const { c, t, b, r, p } = s;
+  c.save();
+  // Layer (d) 1.3x parallax drifting dust & ember sparks near camera
+  const motes = Math.round(18 * intensity);
+  for (let i = 0; i < motes; i++) {
+    const px = ((i * 193 + t * 185 * (1.1 + (i % 3) * 0.22)) % (SCENE_W + 120)) - 60;
+    const py = 460 + ((i * 137 + Math.sin(t * 1.8 + i) * 44 - t * 38) % 1080 + 1080) % 1080;
+    const isEmber = i % 3 === 0 && p.light !== 'day';
+    c.fillStyle = isEmber
+      ? `rgba(255,${140 + (i % 5) * 20},48,${0.48 * intensity})`
+      : `rgba(220,210,195,${0.14 * intensity})`;
+    c.beginPath();
+    c.ellipse(px, py, isEmber ? 3.2 : 18 + (i % 4) * 7, isEmber ? 2.2 : 6 + (i % 3) * 3, -0.2, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  // Occasional close-foreground fast tracer streak (1.3x speed)
+  if (intensity >= 0.65) {
+    for (let i = 0; i < 2; i++) {
+      const f = (t * 1.65 + i * 0.51) % 1;
+      if (f < 0.35) {
+        const k = f / 0.35;
+        const x0 = i === 0 ? -40 : SCENE_W + 40;
+        const x1 = i === 0 ? SCENE_W + 40 : -40;
+        const y0 = 1120 + i * 180;
+        const hx = lerp(x0, x1, k);
+        const tx = lerp(x0, x1, Math.max(0, k - 0.18));
+        c.strokeStyle = withAlpha(i === 0 ? b.tracer : r.tracer, 0.55);
+        c.lineWidth = 4.2;
+        c.beginPath();
+        c.moveTo(tx, y0 + 28);
+        c.lineTo(hx, y0 - 24);
+        c.stroke();
+      }
+    }
+  }
+
+  if (isNightOptics || p.light === 'night' || p.light === 'thermal') {
+    const og = c.createRadialGradient(CX, CY, 520, CX, CY, 1180);
+    og.addColorStop(0, 'rgba(0,0,0,0)');
+    og.addColorStop(1, isNightOptics ? 'rgba(4,28,12,0.34)' : 'rgba(2,6,14,0.28)');
+    c.fillStyle = og;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+  }
+  c.restore();
+}
+
+function isQuietOrInteriorVariant(variant: string): boolean {
+  return (
+    variant.startsWith('WAR_ROOM') ||
+    variant.startsWith('EMERGENCY_CABINET') ||
+    variant.startsWith('RED_PHONE') ||
+    variant.startsWith('GENERAL_MAP_PIN') ||
+    variant.startsWith('UN_COUNCIL') ||
+    variant.startsWith('TICKER_') ||
+    variant.startsWith('SWIFT_') ||
+    variant.startsWith('CLEANROOM_') ||
+    variant.startsWith('SANCTIONS_') ||
+    variant.startsWith('BREAKING_NEWS') ||
+    variant.startsWith('TIMELINE_WAR') ||
+    variant.startsWith('CEASEFIRE_') ||
+    variant.startsWith('COMMAND_BUNKER') ||
+    variant.startsWith('DEFCON_') ||
+    variant.startsWith('METRO_BUNKER') ||
+    variant.startsWith('AIS_TRANSPONDER') ||
+    variant.startsWith('SAT_COMMS_DISH_JAM') ||
+    variant.startsWith('LNG_VALVE') ||
+    variant.startsWith('CYBER_OPS') ||
+    variant.startsWith('LIFE_') ||
+    variant === 'CUTSCENE_HOME_FRONT_WAIT' ||
+    variant === 'CUTSCENE_LAST_TRANSMISSION' ||
+    variant === 'CUTSCENE_WAR_ROOM_SATIRE' ||
+    variant === 'CUTSCENE_EMPTY_OUTPOST_DAWN'
+  );
+}
+
 // ───────────────────────── unit silhouettes (faction-skinned) ─────────────────────────
 
 /** Pass 1-grade 5th-gen delta-wing fighter: vapor trails, dual Mach shock diamonds, gold canopy glint, missile hardpoints & flare pod. */
-function jet(s: S, th: FactionTheme, x: number, y: number, k: number, flip = false, burn = 1) {
-  const { c, t } = s;
-  const side = sideOf(s, th);
+function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false, burn = 1) {
+  const { c, t, stylePreset } = s;
+  const side = sideOf(s, rawTh);
+  const th = styleTheme(s, rawTh);
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
   const flicker = 0.85 + 0.25 * Math.sin(t * 28);
   const tremor = Math.sin(t * 52 + x * 0.05) * 0.7;
   c.save();
   c.translate(x, y + tremor);
   c.scale(flip ? -k : k, k);
 
-  // 1. Wingtip aerodynamic condensation trails
+  // 1. Wingtip aerodynamic condensation / plasma trails
   for (const tipY of [-30, 30]) {
     const trailLen = 96 + Math.sin(t * 18 + tipY) * 18;
     const vGrad = c.createLinearGradient(-44, tipY, -44 - trailLen, tipY);
-    vGrad.addColorStop(0, 'rgba(235, 245, 255, 0.65)');
-    vGrad.addColorStop(0.55, 'rgba(226, 232, 240, 0.22)');
+    vGrad.addColorStop(0, isNeon ? withAlpha(th.primary, 0.85) : 'rgba(235, 245, 255, 0.65)');
+    vGrad.addColorStop(0.55, isNeon ? withAlpha(th.primary, 0.28) : 'rgba(226, 232, 240, 0.22)');
     vGrad.addColorStop(1, 'rgba(226, 232, 240, 0)');
     c.strokeStyle = vGrad;
-    c.lineWidth = 2.6;
+    c.lineWidth = isNeon ? 3.2 : 2.6;
     c.beginPath();
     c.moveTo(-42, tipY);
     c.quadraticCurveTo(-42 - trailLen * 0.5, tipY + Math.sin(t * 11 + tipY) * 2.5, -42 - trailLen, tipY + Math.cos(t * 9) * 3.5);
@@ -481,12 +1035,13 @@ function jet(s: S, th: FactionTheme, x: number, y: number, k: number, flip = fal
 
   // 2. Dual afterburner plumes + light spill + Mach shock diamonds
   if (burn > 0) {
-    glowAt(c, -60, 0, 56 * burn, '#fb923c', 0.36 * Math.min(1.2, burn));
+    const burnGlow = isNeon ? th.primary : isFlir ? '#fff3c4' : '#fb923c';
+    glowAt(c, -60, 0, (isFlir ? 74 : 56) * burn, burnGlow, isFlir ? 0.62 : 0.36 * Math.min(1.2, burn));
     for (const nozzleY of [-4.5, 4.5]) {
       const plumeLen = 58 * burn * flicker;
       const g = c.createLinearGradient(-46, nozzleY, -46 - plumeLen, nozzleY);
-      g.addColorStop(0, '#fff9d6');
-      g.addColorStop(0.42, 'rgba(251, 146, 60, 0.92)');
+      g.addColorStop(0, isNeon ? '#ffffff' : isFlir ? '#ffffff' : '#fff9d6');
+      g.addColorStop(0.42, isNeon ? withAlpha(th.primary, 0.92) : isFlir ? 'rgba(255, 196, 60, 0.95)' : 'rgba(251, 146, 60, 0.92)');
       g.addColorStop(1, 'rgba(251, 146, 60, 0)');
       c.fillStyle = g;
       c.beginPath();
@@ -496,7 +1051,7 @@ function jet(s: S, th: FactionTheme, x: number, y: number, k: number, flip = fal
       c.closePath();
       c.fill();
 
-      c.fillStyle = 'rgba(56, 189, 248, 0.92)';
+      c.fillStyle = isNeon ? withAlpha(th.highlight, 0.95) : 'rgba(56, 189, 248, 0.92)';
       c.beginPath();
       c.moveTo(-46, nozzleY - 2.4);
       c.lineTo(-46 - plumeLen * 0.68, nozzleY);
@@ -508,7 +1063,7 @@ function jet(s: S, th: FactionTheme, x: number, y: number, k: number, flip = fal
         const dx = -52 - d * (12 * flicker);
         const dw = 4.8 - d * 0.9;
         const dh = 2.4 - d * 0.4;
-        c.fillStyle = d === 0 ? '#ffffff' : '#fef08a';
+        c.fillStyle = d === 0 ? '#ffffff' : isNeon ? th.primary : '#fef08a';
         c.beginPath();
         c.moveTo(dx + dw, nozzleY);
         c.lineTo(dx, nozzleY - dh);
@@ -520,8 +1075,12 @@ function jet(s: S, th: FactionTheme, x: number, y: number, k: number, flip = fal
     }
   }
 
-  // 3. Far swept delta wing
-  poly(c, [[-22, -4], [-44, -30], [-28, -30], [16, -5]], th.armorShadow, 2.5);
+  // 3. Far swept delta wing (forward-cranked plasma wing in Blood Dragon Neon)
+  if (isNeon) {
+    poly(c, [[-28, -4], [-54, -34], [-18, -32], [22, -5]], th.armorShadow, 2.5);
+  } else {
+    poly(c, [[-22, -4], [-44, -30], [-28, -30], [16, -5]], th.armorShadow, 2.5);
+  }
 
   // 4. Vertical tail fin with faction flag livery
   const fin = new Path2D();
@@ -530,12 +1089,12 @@ function jet(s: S, th: FactionTheme, x: number, y: number, k: number, flip = fal
   fin.lineTo(-60, -44);
   fin.lineTo(-52, -8);
   fin.closePath();
-  fillPathWithFlag(c, th, fin, -60, -44, 36, 36, side);
-  c.strokeStyle = INK;
-  c.lineWidth = 2.4;
+  fillPathWithFlag(c, rawTh, fin, -60, -44, 36, 36, side);
+  c.strokeStyle = isNeon ? th.primary : styleInk();
+  c.lineWidth = 2.4 * styleLwScale();
   c.stroke(fin);
 
-  // 5. 5th-gen stealth chine fuselage + needle radome nose
+  // 5. 5th-gen stealth / plasma interceptor fuselage
   const body = new Path2D();
   body.moveTo(76, 1.5);
   body.lineTo(36, -6.5);
@@ -548,210 +1107,244 @@ function jet(s: S, th: FactionTheme, x: number, y: number, k: number, flip = fal
   body.closePath();
   c.fillStyle = th.armor;
   c.fill(body);
-  c.strokeStyle = INK;
-  c.lineWidth = 3;
+  c.strokeStyle = isNeon ? th.primary : styleInk();
+  c.lineWidth = 3 * styleLwScale();
   c.lineJoin = 'round';
   c.stroke(body);
 
   // Panel seam lines & top rim highlight
-  c.strokeStyle = 'rgba(255,255,255,0.58)';
+  c.strokeStyle = isNeon ? th.highlight : isFlir ? '#ffb020' : 'rgba(255,255,255,0.58)';
   c.lineWidth = 1.6;
   c.beginPath();
   c.moveTo(-26, -8.5);
   c.lineTo(35, -5.8);
   c.lineTo(68, 0.5);
   c.stroke();
-  c.strokeStyle = 'rgba(9,13,22,0.55)';
-  c.lineWidth = 1.2;
-  c.beginPath();
-  c.moveTo(36, -6);
-  c.lineTo(32, 7);
-  c.moveTo(-8, -9);
-  c.lineTo(-8, 7.5);
-  c.stroke();
 
-  // Twin engine nozzle shrouds + chine highlight + intake accent
-  c.fillStyle = '#0f172a';
+  c.fillStyle = isFlir ? '#ffb020' : '#0f172a';
   c.fillRect(-48, -6.8, 5, 4.6);
   c.fillRect(-48, 2.2, 5, 4.6);
   c.fillStyle = th.armorHighlight;
   c.fillRect(-26, -7, 48, 2.8);
   c.fillStyle = th.primary;
   c.fillRect(-24, 0, 24, 3.8);
-  c.strokeRect(-24, 0, 24, 3.8);
 
-  // Belly countermeasure flare dispenser pod
-  c.fillStyle = '#1e293b';
-  c.fillRect(-26, 7.5, 16, 3.6);
-  c.strokeRect(-26, 7.5, 16, 3.6);
-  c.fillStyle = '#f59e0b';
-  c.fillRect(-24, 8.3, 3, 2);
-  c.fillRect(-19, 8.3, 3, 2);
-  c.fillRect(-14, 8.3, 3, 2);
+  // 6. Near swept delta wing + missiles/plasma emitters
+  if (isNeon) {
+    poly(c, [[-26, 4], [-52, 34], [-14, 32], [22, 5]], th.armorHighlight, 2.6);
+    c.strokeStyle = th.primary;
+    c.lineWidth = 2.2;
+    c.beginPath();
+    c.moveTo(-48, 32);
+    c.lineTo(16, 6);
+    c.stroke();
+    // Plasma wingtip emitter pod
+    c.fillStyle = th.visor;
+    c.fillRect(-38, 29, 22, 4);
+  } else {
+    poly(c, [[-20, 4], [-42, 30], [-26, 30], [16, 5]], th.armorHighlight, 2.8);
+    c.strokeStyle = 'rgba(9,13,22,0.45)';
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.moveTo(-34, 24);
+    c.lineTo(-4, 6);
+    c.stroke();
+    c.fillStyle = '#f8fafc';
+    c.fillRect(-16, 13.5, 28, 3.6);
+    c.fillStyle = th.tracer;
+    c.fillRect(7, 13.5, 5, 3.6);
+  }
 
-  // 6. Near swept delta wing + panel seam + AIM-9/AMRAAM hardpoints + wingtip rail
-  poly(c, [[-20, 4], [-42, 30], [-26, 30], [16, 5]], th.armorHighlight, 2.8);
-  c.strokeStyle = 'rgba(9,13,22,0.45)';
-  c.lineWidth = 1.2;
-  c.beginPath();
-  c.moveTo(-34, 24);
-  c.lineTo(-4, 6);
-  c.stroke();
-  c.fillStyle = '#334155';
-  c.fillRect(-10, 10, 4, 5);
-  c.fillRect(2, 8, 4, 4);
-  c.fillStyle = '#f8fafc';
-  c.lineWidth = 1.6;
-  c.fillRect(-16, 13.5, 28, 3.6);
-  c.strokeRect(-16, 13.5, 28, 3.6);
-  c.fillStyle = '#1e293b';
-  c.fillRect(-15, 11.5, 5, 7.5);
-  c.fillStyle = th.tracer;
-  c.fillRect(7, 13.5, 5, 3.6);
-  c.fillStyle = '#e2e8f0';
-  c.fillRect(-35, 28.5, 16, 2.8);
-  c.strokeRect(-35, 28.5, 16, 2.8);
-
-  // 7. Gold-tinted stealth cockpit canopy + specular glint
+  // 7. Canopy
   const canopyGrad = c.createLinearGradient(6, -18, 36, -4);
-  canopyGrad.addColorStop(0, '#92400e');
-  canopyGrad.addColorStop(0.45, '#f59e0b');
-  canopyGrad.addColorStop(0.8, '#fde047');
-  canopyGrad.addColorStop(1, '#b45309');
+  if (isNeon) {
+    canopyGrad.addColorStop(0, th.shadow);
+    canopyGrad.addColorStop(0.5, th.visor);
+    canopyGrad.addColorStop(1, '#ffffff');
+  } else if (isFlir) {
+    canopyGrad.addColorStop(0, '#92400e');
+    canopyGrad.addColorStop(0.6, '#fde047');
+    canopyGrad.addColorStop(1, '#ffffff');
+  } else {
+    canopyGrad.addColorStop(0, '#92400e');
+    canopyGrad.addColorStop(0.45, '#f59e0b');
+    canopyGrad.addColorStop(0.8, '#fde047');
+    canopyGrad.addColorStop(1, '#b45309');
+  }
   c.beginPath();
   c.moveTo(4, -7.5);
   c.quadraticCurveTo(20, -21, 38, -4.5);
   c.lineTo(10, -4.5);
   c.closePath();
-  fs(c, '#f59e0b', 2.2);
+  fs(c, isNeon ? th.visor : '#f59e0b', 2.2);
   c.fillStyle = canopyGrad;
   c.fill();
-  c.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-  c.lineWidth = 2;
-  c.beginPath();
-  c.moveTo(12, -12);
-  c.lineTo(24, -10.8);
-  c.stroke();
 
   c.restore();
 }
 
-function tank(s: S, th: FactionTheme, x: number, y: number, k: number, flip = false, gun = 0, flag = true) {
-  const { c, t } = s;
-  const vibe = Math.sin(t * 28 + x * 0.1) * 0.9;
+function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false, gun = 0, flag = true) {
+  const { c, t, stylePreset } = s;
+  const th = styleTheme(s, rawTh);
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
+  const vibe = isNeon ? Math.sin(t * 5.2 + x * 0.05) * 2.4 : Math.sin(t * 28 + x * 0.1) * 0.9;
   const wheelAng = t * 8.5;
   c.save();
   c.translate(x, y);
   c.scale(flip ? -k : k, k);
 
-  // Grounded contact shadow beneath tracks
-  contactShadow(c, 0, 39, 98, 12, 0.48);
+  // Grounded contact shadow beneath hull/tracks
+  contactShadow(c, 0, 39, 98, 12, isNeon ? 0.35 : 0.48);
+  if (isNeon) {
+    glowAt(c, -48, 32, 42, th.primary, 0.5);
+    glowAt(c, 48, 32, 42, th.primary, 0.5);
+  } else if (isFlir) {
+    // Thermal rear engine heat bloom
+    glowAt(c, -62, 6, 48, '#ffb020', 0.55);
+  }
 
   c.translate(0, vibe);
 
-  // Armored track housing with animated tread link ticks
-  rrect(c, -88, 6, 176, 34, 17, '#1b2028', 3.5);
-  const treadShift = (t * 48) % 14;
-  c.strokeStyle = '#3a4250';
-  c.lineWidth = 2.4;
-  for (let tx = -74 + treadShift; tx < 74; tx += 14) {
+  if (isNeon) {
+    // Hover-repulsor cyber-tank pods instead of steel treads
+    for (const px of [-54, 48]) {
+      rrect(c, px - 34, 8, 68, 22, 10, '#120a2c', 2.8);
+      c.fillStyle = th.primary;
+      c.fillRect(px - 22, 24, 44, 5);
+    }
+    poly(c, [[-88, 6], [-72, -20], [74, -20], [96, 4], [78, 14], [-80, 14]], th.armor, 3);
+    c.strokeStyle = th.primary;
+    c.lineWidth = 2.4;
     c.beginPath();
-    c.moveTo(tx, 7);
-    c.lineTo(tx, 12);
-    c.moveTo(74 - (tx + 74), 34);
-    c.lineTo(74 - (tx + 74), 39);
+    c.moveTo(-72, -20);
+    c.lineTo(74, -20);
+    c.lineTo(96, 4);
+    c.stroke();
+
+    // Twin magnetic plasma railgun barrel
+    c.save();
+    c.translate(14, -32);
+    c.rotate(gun);
+    rrect(c, 18, -9, 108, 6, 2, '#1f294a', 2.2);
+    rrect(c, 18, 1, 108, 6, 2, '#1f294a', 2.2);
+    c.fillStyle = th.primary;
+    c.fillRect(24, -2, 98, 3);
+    for (const cx of [44, 74, 104]) {
+      c.fillStyle = th.highlight;
+      c.fillRect(cx, -10, 6, 18);
+    }
+    c.restore();
+
+    poly(c, [[-50, -18], [-32, -48], [40, -48], [56, -24], [46, -18]], th.armorHighlight, 3);
+    c.fillStyle = th.visor;
+    c.fillRect(-10, -40, 26, 7);
+    c.strokeStyle = th.primary;
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(-32, -48);
+    c.lineTo(40, -48);
+    c.stroke();
+  } else {
+    // Armored track housing with animated tread link ticks
+    rrect(c, -88, 6, 176, 34, 17, '#1b2028', 3.5);
+    const treadShift = (t * 48) % 14;
+    c.strokeStyle = '#3a4250';
+    c.lineWidth = 2.4;
+    for (let tx = -74 + treadShift; tx < 74; tx += 14) {
+      c.beginPath();
+      c.moveTo(tx, 7);
+      c.lineTo(tx, 12);
+      c.moveTo(74 - (tx + 74), 34);
+      c.lineTo(74 - (tx + 74), 39);
+      c.stroke();
+    }
+
+    // Spinning spoked roadwheels + drive sprockets
+    for (let i = -66; i <= 66; i += 22) {
+      c.beginPath();
+      c.arc(i, 24, 10, 0, Math.PI * 2);
+      fs(c, '#323a46', 2.2);
+      c.strokeStyle = '#687385';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.moveTo(i + Math.cos(wheelAng) * 7, 24 + Math.sin(wheelAng) * 7);
+      c.lineTo(i - Math.cos(wheelAng) * 7, 24 - Math.sin(wheelAng) * 7);
+      c.moveTo(i - Math.sin(wheelAng) * 7, 24 + Math.cos(wheelAng) * 7);
+      c.lineTo(i + Math.sin(wheelAng) * 7, 24 - Math.cos(wheelAng) * 7);
+      c.stroke();
+      c.fillStyle = '#141820';
+      c.beginPath();
+      c.arc(i, 24, 3.2, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Sloped composite lower/upper glacis hull + reactive side skirts
+    poly(c, [[-86, 8], [-74, -18], [76, -18], [92, 6], [82, 12], [-84, 12]], th.armor, 3.5);
+    c.fillStyle = shadeHex(th.armor, -0.18);
+    c.fillRect(-76, -1, 148, 12);
+    c.strokeStyle = styleInk();
+    c.lineWidth = 2 * styleLwScale();
+    c.strokeRect(-76, -1, 148, 12);
+    for (let sx = -52; sx <= 52; sx += 26) {
+      c.beginPath();
+      c.moveTo(sx, -1);
+      c.lineTo(sx, 11);
+      c.stroke();
+    }
+    c.fillStyle = th.primary;
+    c.fillRect(-70, -14, 44, 6);
+    c.fillStyle = '#fff5cc';
+    c.fillRect(80, -8, 8, 5);
+
+    // Main barrel with thermal barrel bloom in FLIR mode
+    c.save();
+    c.translate(14, -32);
+    c.rotate(gun);
+    const barrelCol = isFlir ? '#f59e0b' : shadeHex(th.armor, -0.4);
+    rrect(c, 22, -5.5, 108, 10, 3, barrelCol, 2.8);
+    rrect(c, 58, -8, 28, 15, 4, isFlir ? '#fbbf24' : shadeHex(th.armor, -0.22), 2.5);
+    rrect(c, 122, -7.5, 15, 14, 3, isFlir ? '#fef08a' : '#1a2029', 2.4);
+    c.strokeStyle = 'rgba(255,255,255,0.45)';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(26, -3.5);
+    c.lineTo(118, -3.5);
+    c.stroke();
+    c.restore();
+
+    poly(c, [[-46, -18], [-34, -46], [36, -46], [52, -26], [46, -18]], th.armorHighlight, 3.5);
+    poly(c, [[24, -44], [36, -46], [52, -26], [46, -18], [26, -18]], shadeHex(th.armor, -0.22), 2);
+    rrect(c, -62, -39, 20, 16, 3, '#252c38', 2.4);
+    rrect(c, -18, -54, 24, 9, 3, shadeHex(th.armor, -0.15), 2.4);
+    c.fillStyle = th.visor;
+    c.fillRect(-10, -40, 22, 6);
+    c.strokeStyle = styleInk();
+    c.lineWidth = 1.6 * styleLwScale();
+    c.strokeRect(-10, -40, 22, 6);
+    c.strokeStyle = isFlir ? '#ffb020' : 'rgba(255,255,255,0.68)';
+    c.lineWidth = 2.2;
+    c.beginPath();
+    c.moveTo(-32, -44.5);
+    c.lineTo(34, -44.5);
+    c.moveTo(-72, -16.5);
+    c.lineTo(74, -16.5);
     c.stroke();
   }
-
-  // Spinning spoked roadwheels + drive sprockets
-  for (let i = -66; i <= 66; i += 22) {
-    c.beginPath();
-    c.arc(i, 24, 10, 0, Math.PI * 2);
-    fs(c, '#323a46', 2.2);
-    c.strokeStyle = '#687385';
-    c.lineWidth = 1.6;
-    c.beginPath();
-    c.moveTo(i + Math.cos(wheelAng) * 7, 24 + Math.sin(wheelAng) * 7);
-    c.lineTo(i - Math.cos(wheelAng) * 7, 24 - Math.sin(wheelAng) * 7);
-    c.moveTo(i - Math.sin(wheelAng) * 7, 24 + Math.cos(wheelAng) * 7);
-    c.lineTo(i + Math.sin(wheelAng) * 7, 24 - Math.cos(wheelAng) * 7);
-    c.stroke();
-    c.fillStyle = '#141820';
-    c.beginPath();
-    c.arc(i, 24, 3.2, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  // Sloped composite lower/upper glacis hull + reactive side skirts
-  poly(c, [[-86, 8], [-74, -18], [76, -18], [92, 6], [82, 12], [-84, 12]], th.armor, 3.5);
-  // Reactive armor skirt tiles & seam lines
-  c.fillStyle = shadeHex(th.armor, -0.18);
-  c.fillRect(-76, -1, 148, 12);
-  c.strokeStyle = INK;
-  c.lineWidth = 2;
-  c.strokeRect(-76, -1, 148, 12);
-  for (let sx = -52; sx <= 52; sx += 26) {
-    c.beginPath();
-    c.moveTo(sx, -1);
-    c.lineTo(sx, 11);
-    c.stroke();
-  }
-  // Faction stripe & glowing headlight
-  c.fillStyle = th.primary;
-  c.fillRect(-70, -14, 44, 6);
-  c.fillStyle = '#fff5cc';
-  c.fillRect(80, -8, 8, 5);
-
-  // Main barrel (drawn behind turret cheek) with bore evacuator & muzzle brake
-  c.save();
-  c.translate(14, -32);
-  c.rotate(gun);
-  rrect(c, 22, -5.5, 108, 10, 3, shadeHex(th.armor, -0.4), 2.8);
-  // Bore evacuator sleeve
-  rrect(c, 58, -8, 28, 15, 4, shadeHex(th.armor, -0.22), 2.5);
-  // Muzzle brake + top metallic rim glint
-  rrect(c, 122, -7.5, 15, 14, 3, '#1a2029', 2.4);
-  c.strokeStyle = 'rgba(255,255,255,0.45)';
-  c.lineWidth = 1.5;
-  c.beginPath();
-  c.moveTo(26, -3.5);
-  c.lineTo(118, -3.5);
-  c.stroke();
-  c.restore();
-
-  // Angular Borderlands-inked turret with bustle rack, optics cupola & smoke launchers
-  poly(c, [[-46, -18], [-34, -46], [36, -46], [52, -26], [46, -18]], th.armorHighlight, 3.5);
-  // Turret shadow cheek & seam line
-  poly(c, [[24, -44], [36, -46], [52, -26], [46, -18], [26, -18]], shadeHex(th.armor, -0.22), 2);
-  // Rear bustle stowage rack & commander cupola
-  rrect(c, -62, -39, 20, 16, 3, '#252c38', 2.4);
-  rrect(c, -18, -54, 24, 9, 3, shadeHex(th.armor, -0.15), 2.4);
-  // Glowing optics visor
-  c.fillStyle = th.visor;
-  c.fillRect(-10, -40, 22, 6);
-  c.strokeStyle = INK;
-  c.lineWidth = 1.6;
-  c.strokeRect(-10, -40, 22, 6);
-  // Directional top rim lighting along turret roof & hull brow
-  c.strokeStyle = 'rgba(255,255,255,0.68)';
-  c.lineWidth = 2.2;
-  c.beginPath();
-  c.moveTo(-32, -44.5);
-  c.lineTo(34, -44.5);
-  c.moveTo(-72, -16.5);
-  c.lineTo(74, -16.5);
-  c.stroke();
 
   c.restore();
   // Turret flag drawn in upright world/screen coordinates after c.restore() to avoid double-flip distortion
   if (flag) {
     const dir = flip ? -1 : 1;
-    drawTurretFlag(c, th, x - dir * 26 * k, y - 46 * k + vibe * k, k, t, flip, sideOf(s, th));
+    drawTurretFlag(c, rawTh, x - dir * 26 * k, y - 46 * k + vibe * k, k, t, flip, sideOf(s, rawTh));
   }
 }
 
-function ship(s: S, th: FactionTheme, x: number, y: number, k: number, flip = false) {
-  const { c, t } = s;
+function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false) {
+  const { c, t, stylePreset } = s;
+  const th = styleTheme(s, rawTh);
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
   const bob = Math.sin(t * 2.4 + x * 0.01) * 3;
   const pitch = Math.cos(t * 2.1 + x * 0.01) * 0.012;
   c.save();
@@ -763,41 +1356,45 @@ function ship(s: S, th: FactionTheme, x: number, y: number, k: number, flip = fa
   contactShadow(c, 10, 26, 178, 12, 0.42);
   for (let w = 0; w < 5; w++) {
     const wf = (t * 0.9 + w * 0.2) % 1;
-    c.fillStyle = `rgba(235,248,255,${0.52 * (1 - wf)})`;
+    c.fillStyle = isNeon
+      ? withAlpha(th.primary, 0.55 * (1 - wf))
+      : isFlir
+        ? `rgba(255,176,32,${0.4 * (1 - wf)})`
+        : `rgba(235,248,255,${0.52 * (1 - wf)})`;
     c.beginPath();
     c.ellipse(-168 - wf * 115, 19 + (w % 2) * 4, 24 + wf * 26, 5 + wf * 4, 0, 0, Math.PI * 2);
     c.fill();
   }
   // Bow splash foam spray
-  c.fillStyle = 'rgba(240,250,255,0.72)';
+  c.fillStyle = isNeon ? withAlpha(th.visor, 0.72) : isFlir ? 'rgba(255,176,32,0.52)' : 'rgba(240,250,255,0.72)';
   c.beginPath();
   c.ellipse(174, 14, 22 + Math.sin(t * 9) * 4, 7, -0.25, 0, Math.PI * 2);
   c.fill();
 
-  // Armored destroyer hull with dark red anti-fouling lower boot & hull panels
+  // Armored destroyer hull with dark anti-fouling lower boot & hull panels
   poly(c, [[-174, -22], [156, -22], [202, -52], [182, -6], [130, 22], [-156, 22]], th.armor, 3.8);
-  poly(c, [[-160, 12], [146, 12], [130, 22], [-156, 22]], '#4b1f24', 2.4);
+  poly(c, [[-160, 12], [146, 12], [130, 22], [-156, 22]], isNeon ? '#1a0b38' : isFlir ? '#1e293b' : '#4b1f24', 2.4);
   c.fillStyle = th.primary;
   c.fillRect(-162, -9, 312, 6);
 
-  // Forward naval 5-inch deck gun turret + VLS cells
+  // Forward naval deck gun / neon railgun turret
   rrect(c, 82, -34, 34, 14, 4, th.armorHighlight, 2.5);
-  c.strokeStyle = INK;
-  c.lineWidth = 4.5;
+  c.strokeStyle = isNeon ? th.visor : styleInk();
+  c.lineWidth = (isNeon ? 3.5 : 4.5) * styleLwScale();
   c.beginPath();
   c.moveTo(114, -28);
-  c.lineTo(148, -36);
+  c.lineTo(isNeon ? 158 : 148, -36);
   c.stroke();
 
   // Multi-tier stealth superstructure with panel seams & phased-array radar panels
   poly(c, [[-82, -22], [-64, -70], [46, -70], [72, -22]], th.armorHighlight, 3.2);
   poly(c, [[-34, -70], [-22, -100], [28, -100], [40, -70]], th.armor, 3);
-  // Phased array SPY radar octagons
-  rrect(c, -8, -62, 22, 16, 3, '#3c495c', 2);
-  // Smoke funnel + radar mast
-  poly(c, [[-64, -70], [-58, -94], [-38, -94], [-36, -70]], '#202733', 2.5);
-  c.strokeStyle = INK;
-  c.lineWidth = 4;
+  rrect(c, -8, -62, 22, 16, 3, isNeon ? th.shadow : isFlir ? '#f59e0b' : '#3c495c', 2);
+  // Smoke funnel + radar mast (hot thermal bloom in FLIR)
+  poly(c, [[-64, -70], [-58, -94], [-38, -94], [-36, -70]], isFlir ? '#fde047' : '#202733', 2.5);
+  if (isFlir) glowAt(c, -48, -90, 46, '#ffb020', 0.65);
+  c.strokeStyle = styleInk();
+  c.lineWidth = 4 * styleLwScale();
   c.beginPath();
   c.moveTo(2, -100);
   c.lineTo(2, -126);
@@ -810,7 +1407,7 @@ function ship(s: S, th: FactionTheme, x: number, y: number, k: number, flip = fa
   for (let i = -54; i < 48; i += 17) c.fillRect(i, -58, 10, 6);
 
   // Directional top rim lighting
-  c.strokeStyle = 'rgba(255,255,255,0.62)';
+  c.strokeStyle = isNeon ? th.visor : isFlir ? '#fef08a' : 'rgba(255,255,255,0.62)';
   c.lineWidth = 2.2;
   c.beginPath();
   c.moveTo(-62, -68.5);
@@ -822,16 +1419,188 @@ function ship(s: S, th: FactionTheme, x: number, y: number, k: number, flip = fa
   c.restore();
   // mast flag drawn upright in screen space so the cloth never mirrors
   const mx = x + (flip ? -1 : 1) * 4 * k;
-  drawMastFlag(c, th, mx, y + bob - 102 * k, k, t, flip, sideOf(s, th));
+  drawMastFlag(c, rawTh, mx, y + bob - 102 * k, k, t, flip, sideOf(s, rawTh));
 }
 
-function soldier(s: S, th: FactionTheme, x: number, y: number, k: number, ph: number, carry: 'rifle' | 'flag' | 'none' = 'rifle', flip = false) {
-  const { c, t } = s;
-  const side = sideOf(s, th);
-  const stride = Math.sin(t * 7.2 + ph);
+function springWave(theta: number): number {
+  const s = Math.sin(theta);
+  return s * (0.78 + 0.22 * Math.abs(s));
+}
+
+function drawArticulatedLimb25D(
+  c: C,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  width: number,
+  fillCol: string,
+  inkCol: string,
+) {
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  c.strokeStyle = inkCol;
+  c.lineWidth = (width + 4.5) * styleLwScale();
+  c.beginPath();
+  c.moveTo(x0, y0);
+  c.lineTo(x1, y1);
+  c.lineTo(x2, y2);
+  c.stroke();
+
+  c.strokeStyle = fillCol;
+  c.lineWidth = width;
+  c.beginPath();
+  c.moveTo(x0, y0);
+  c.lineTo(x1, y1);
+  c.lineTo(x2, y2);
+  c.stroke();
+}
+
+export interface ArticulatedPersonOpts {
+  x: number;
+  y: number;
+  scale?: number;
+  phase?: number;
+  flip?: boolean;
+  walkSpeed?: number;
+  torsoTilt?: number;
+  torsoColor?: string;
+  pantsColor?: string;
+  skinColor?: string;
+  hairColor?: string;
+  apronColor?: string;
+  frontArmTarget?: [number, number];
+  backArmTarget?: [number, number];
+  headTilt?: number;
+  squat?: number;
+}
+
+/**
+ * 3-joint articulated 2.5D character rig:
+ * - Pelvis pivot + torso tilt + subtle breathing idle
+ * - Neck + head bob
+ * - Articulated upper/lower arms (shoulder -> elbow -> hand)
+ * - Articulated upper/lower legs (hip -> knee -> ankle)
+ */
+function articulatedPerson25D(s: S, opts: ArticulatedPersonOpts) {
+  const { c, t, stylePreset } = s;
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
+  const k = opts.scale ?? 1;
+  const ph = opts.phase ?? 0;
+  const walk = opts.walkSpeed ?? 0;
+  const squat = opts.squat ?? 0;
+
+  const stride = walk > 0 ? springWave(t * walk + ph) : 0;
+  const sw = stride * 12;
+  const bounce = walk > 0 ? Math.abs(stride) * 3.2 : 0;
+  const breath = Math.sin(t * 2.6 + ph) * 1.6;
+  const torsoTilt = (opts.torsoTilt ?? 0) + (walk > 0 ? 0.08 + Math.sin(t * walk * 2 + ph) * 0.025 : breath * 0.014);
+  const headBob = Math.sin(t * (walk > 0 ? walk * 2 : 2.6) + ph + 0.5) * 1.4;
+
+  const ink = isNeon ? '#00f5ff' : styleInk();
+  const bodyCol = isFlir ? '#f59e0b' : (opts.torsoColor ?? '#3b82f6');
+  const pantsCol = isFlir ? '#d97706' : (opts.pantsColor ?? '#1e293b');
+  const skinCol = isFlir ? '#fef08a' : (opts.skinColor ?? '#d9b08c');
+  const hairCol = isFlir ? '#f59e0b' : (opts.hairColor ?? '#1e1b18');
+
+  const hipY = -32 - bounce + squat * 10;
+
+  c.save();
+  c.translate(opts.x, opts.y);
+  c.scale(opts.flip ? -k : k, k);
+
+  contactShadow(c, 0, 2, 22, 6, 0.42);
+
+  // Back leg (hip -> knee -> ankle)
+  const backFootX = -sw - 3;
+  const backFootY = -stride > 0 ? -3.5 : 0;
+  const backKneeX = backFootX * 0.52 + 3 + squat * 6;
+  const backKneeY = hipY * 0.52 - (-stride > 0 ? 3 : 0);
+  drawArticulatedLimb25D(c, -3, hipY, backKneeX, backKneeY, backFootX, backFootY, 7.5, shadeHex(pantsCol, -0.22), ink);
+  rrect(c, backFootX - 4, backFootY - 5, 13, 6, 2.5, '#141820', 2);
+
+  // Front leg (hip -> knee -> ankle)
+  const frontFootX = sw + 3;
+  const frontFootY = stride > 0 ? -3.5 : 0;
+  const frontKneeX = frontFootX * 0.52 + 4 + squat * 7;
+  const frontKneeY = hipY * 0.52 - (stride > 0 ? 3 : 0);
+  drawArticulatedLimb25D(c, 3, hipY, frontKneeX, frontKneeY, frontFootX, frontFootY, 7.5, pantsCol, ink);
+  rrect(c, frontFootX - 4, frontFootY - 5, 13, 6, 2.5, '#1e293b', 2);
+
+  // Pelvis-pivoted torso + shoulders
+  c.save();
+  c.translate(0, hipY);
+  c.rotate(torsoTilt);
+  c.translate(0, breath * 0.7);
+
+  // Back arm (shoulder -> elbow -> hand)
+  const bHand = opts.backArmTarget ?? [-sw * 0.65 - 6, 4];
+  const bElbowX = (-4 + bHand[0]) * 0.5 - 5;
+  const bElbowY = (-38 + bHand[1]) * 0.5 + 4;
+  drawArticulatedLimb25D(c, -4, -38, bElbowX, bElbowY, bHand[0], bHand[1], 6, shadeHex(bodyCol, -0.22), ink);
+  c.beginPath();
+  c.arc(bHand[0], bHand[1], 4.2, 0, Math.PI * 2);
+  fs(c, skinCol, 1.8);
+
+  // Torso body
+  rrect(c, -14, -46, 28, 48, 9, bodyCol, 2.8);
+  if (opts.apronColor) {
+    poly(c, [[-11, -34], [11, -34], [13, 4], [-13, 4]], opts.apronColor, 2.2);
+  }
+  c.strokeStyle = isNeon ? '#00f5ff' : 'rgba(255,255,255,0.45)';
+  c.lineWidth = 1.6;
+  c.beginPath();
+  c.moveTo(-11, -44);
+  c.lineTo(11, -44);
+  c.stroke();
+
+  // Articulated neck + head bob
+  c.save();
+  c.translate(1, -48 + headBob);
+  c.rotate(opts.headTilt ?? Math.sin(t * 1.9 + ph) * 0.04);
+  rrect(c, -4, -6, 8, 9, 2, skinCol, 1.8);
+  c.beginPath();
+  c.arc(0, -14, 12.5, 0, Math.PI * 2);
+  fs(c, skinCol, 2.6);
+  c.fillStyle = hairCol;
+  c.beginPath();
+  c.arc(-1, -17.5, 13, Math.PI * 0.88, Math.PI * 2.04);
+  c.closePath();
+  c.fill();
+  c.restore();
+
+  // Front arm (shoulder -> elbow -> hand)
+  const fHand = opts.frontArmTarget ?? [sw * 0.65 + 8, 5];
+  const fElbowX = (4 + fHand[0]) * 0.5 - 4;
+  const fElbowY = (-38 + fHand[1]) * 0.5 + 5;
+  drawArticulatedLimb25D(c, 4, -38, fElbowX, fElbowY, fHand[0], fHand[1], 6.4, bodyCol, ink);
+  c.beginPath();
+  c.arc(fHand[0], fHand[1], 4.5, 0, Math.PI * 2);
+  fs(c, skinCol, 1.8);
+
+  c.restore();
+  c.restore();
+}
+
+function soldier(s: S, rawTh: FactionTheme, x: number, y: number, k: number, ph: number, carry: 'rifle' | 'flag' | 'none' = 'rifle', flip = false) {
+  const { c, t, stylePreset } = s;
+  const side = sideOf(s, rawTh);
+  const th = styleTheme(s, rawTh);
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
+  const bodyCol = isFlir ? '#e2e8f0' : th.armor;
+  const headCol = isFlir ? '#fef08a' : th.armorHighlight;
+  const stride = springWave(t * 7.2 + ph);
   const sw = stride * 13;
   const bounce = Math.abs(stride) * 3.5;
   const breath = Math.sin(t * 3.2 + ph) * 1.4;
+  const torsoTilt = (carry === 'rifle' ? 0.08 : 0.04) + Math.sin(t * 7.2 * 2 + ph) * 0.025 + breath * 0.012;
+  const headBob = Math.sin(t * 14.4 + ph + 0.5) * 1.3;
+  const ink = isNeon ? th.primary : styleInk();
+
   c.save();
   c.translate(x, y);
   c.scale(flip ? -k : k, k);
@@ -842,113 +1611,92 @@ function soldier(s: S, th: FactionTheme, x: number, y: number, k: number, ph: nu
   c.lineCap = 'round';
   c.lineJoin = 'round';
 
-  // Articulated two-segment legs (thigh + shin + combat boot)
+  // Articulated two-segment legs (hip -> knee -> ankle + combat boot)
   for (const d of [-1, 1]) {
     const lx = d * sw;
     const kneeX = lx * 0.55 + (d > 0 ? 4 : -2);
     const kneeY = -16 - (d * stride > 0 ? 3 : 0);
     const footY = d * stride > 0 ? -3 : 0;
-
-    c.strokeStyle = INK;
-    c.lineWidth = 13;
-    c.beginPath();
-    c.moveTo(d * 4, -32 - bounce);
-    c.lineTo(kneeX, kneeY);
-    c.lineTo(lx, footY);
-    c.stroke();
-    c.strokeStyle = d < 0 ? shadeHex(th.armor, -0.34) : shadeHex(th.armor, -0.18);
-    c.lineWidth = 7.5;
-    c.stroke();
-
-    // Combat boot
+    const legCol = isFlir ? '#cbd5e1' : d < 0 ? shadeHex(bodyCol, -0.34) : shadeHex(bodyCol, -0.18);
+    drawArticulatedLimb25D(c, d * 4, -32 - bounce, kneeX, kneeY, lx, footY, 7.5, legCol, ink);
     rrect(c, lx - 5, footY - 5, 13, 6, 2, '#141820', 2);
   }
 
-  c.translate(0, -bounce);
+  // Pelvis-pivoted torso tilt + breathing
+  c.save();
+  c.translate(0, -32 - bounce);
+  c.rotate(torsoTilt);
+  c.translate(0, 32 + breath);
+
+  // Articulated 2-segment rear/off-hand arm behind torso
+  const backArmAngle = carry === 'rifle' ? 0.15 : -sw * 0.04;
+  const bElbowX = -5 - Math.sin(backArmAngle) * 10;
+  const bElbowY = -55 + Math.cos(backArmAngle) * 2;
+  const bHandX = carry === 'rifle' ? 8 : -sw * 0.75;
+  const bHandY = carry === 'rifle' ? -58 : -38;
+  drawArticulatedLimb25D(c, -2, -68, bElbowX, bElbowY, bHandX, bHandY, 5.5, shadeHex(bodyCol, -0.25), ink);
 
   // Tactical backpack behind torso
-  rrect(c, -21, -74 + breath, 12, 34, 4, shadeHex(th.armor, -0.35), 2.5);
+  rrect(c, -21, -74, 12, 34, 4, isFlir ? '#94a3b8' : shadeHex(bodyCol, -0.35), 2.5);
 
   // Plate carrier torso + faction shoulder stripe & ammo pouches
-  rrect(c, -15, -78 + breath, 30, 50, 9, th.armor, 3.2);
-  rrect(c, -11, -72 + breath, 22, 26, 4, shadeHex(th.armor, -0.16), 2);
-  c.fillStyle = th.primary;
-  c.fillRect(-14, -56 + breath, 28, 6);
-  // Belt & pouches
+  rrect(c, -15, -78, 30, 50, 9, bodyCol, 3.2);
+  rrect(c, -11, -72, 22, 26, 4, isFlir ? '#fde68a' : shadeHex(bodyCol, -0.16), 2);
+  c.fillStyle = isNeon ? th.primary : isFlir ? '#ffb020' : th.primary;
+  c.fillRect(-14, -56, 28, 6);
   c.fillStyle = '#181e28';
-  c.fillRect(-15, -38 + breath, 30, 6);
+  c.fillRect(-15, -38, 30, 6);
 
-  // Combat helmet with tactical visor & NVG mount
+  // Combat helmet with head bob & tactical visor
+  const hy = -90 + headBob;
   c.beginPath();
-  c.arc(1, -90 + breath, 13.5, 0, Math.PI * 2);
-  fs(c, th.armorHighlight, 3);
-  // Helmet shadow half
-  c.fillStyle = 'rgba(0,0,0,0.22)';
-  c.beginPath();
-  c.arc(1, -90 + breath, 12, Math.PI * 0.65, Math.PI * 1.45);
-  c.fill();
-  // Glowing visor lens + rim highlight
+  c.arc(1, hy, 13.5, 0, Math.PI * 2);
+  fs(c, headCol, 3);
   c.fillStyle = th.visor;
-  c.fillRect(1, -94 + breath, 13, 5.5);
-  c.strokeStyle = INK;
+  c.fillRect(1, hy - 4, 13, 5.5);
+  c.strokeStyle = isNeon ? th.primary : styleInk();
   c.lineWidth = 1.6;
-  c.strokeRect(1, -94 + breath, 13, 5.5);
+  c.strokeRect(1, hy - 4, 13, 5.5);
   c.strokeStyle = 'rgba(255,255,255,0.68)';
   c.lineWidth = 1.8;
   c.beginPath();
-  c.arc(1, -90 + breath, 11.5, Math.PI * 1.15, Math.PI * 1.85);
+  c.arc(1, hy, 11.5, Math.PI * 1.15, Math.PI * 1.85);
   c.stroke();
 
-  // Articulated arms & detailed assault rifle
+  // Articulated 2-segment front arm & assault / plasma laser rifle
   if (carry === 'rifle') {
     const aimBob = Math.sin(t * 4.5 + ph) * 0.04;
     c.save();
-    c.translate(4, -64 + breath);
+    c.translate(4, -64);
     c.rotate(aimBob);
-    // Support arm
-    c.strokeStyle = INK;
-    c.lineWidth = 10;
-    c.beginPath();
-    c.moveTo(-6, -4);
-    c.lineTo(14, 4);
-    c.lineTo(26, -1);
-    c.stroke();
-    c.strokeStyle = shadeHex(th.armor, 0.05);
-    c.lineWidth = 5.5;
-    c.stroke();
-    // Rifle receiver, stock, curved magazine, barrel & optic
+    drawArticulatedLimb25D(c, -6, -4, 14, 5, 26, -1, 5.5, isFlir ? '#f1f5f9' : shadeHex(bodyCol, 0.05), ink);
     rrect(c, -12, -5, 44, 8, 2.5, '#1e242e', 2.2);
-    rrect(c, 32, -3.5, 22, 4.5, 1.5, '#12161d', 1.8);
-    poly(c, [[10, 3], [16, 3], [19, 14], [12, 14]], '#2c3340', 1.8);
+    rrect(c, 32, -3.5, 22, 4.5, 1.5, isNeon ? th.primary : '#12161d', 1.8);
+    if (isNeon) {
+      c.fillStyle = th.primary;
+      c.fillRect(4, -2.5, 24, 3);
+    } else {
+      poly(c, [[10, 3], [16, 3], [19, 14], [12, 14]], '#2c3340', 1.8);
+    }
     rrect(c, 4, -10, 12, 5, 1.5, '#334155', 1.5);
-    c.strokeStyle = 'rgba(255,255,255,0.42)';
-    c.lineWidth = 1.2;
-    c.beginPath();
-    c.moveTo(-8, -3.8);
-    c.lineTo(28, -3.8);
-    c.stroke();
     c.restore();
   } else {
-    // Swinging arm when unarmed or flag-bearing
-    c.strokeStyle = INK;
-    c.lineWidth = 10;
-    c.beginPath();
-    c.moveTo(0, -68 + breath);
-    c.lineTo(carry === 'flag' ? 18 : -sw * 0.6, carry === 'flag' ? -56 + breath : -42 + breath);
-    c.stroke();
-    c.strokeStyle = th.armor;
-    c.lineWidth = 5.5;
-    c.stroke();
+    const fHandX = carry === 'flag' ? 19 : sw * 0.72;
+    const fHandY = carry === 'flag' ? -56 : -39;
+    const fElbowX = carry === 'flag' ? 7 : sw * 0.32 - 3;
+    const fElbowY = carry === 'flag' ? -52 : -52;
+    drawArticulatedLimb25D(c, 2, -68, fElbowX, fElbowY, fHandX, fHandY, 5.5, bodyCol, ink);
   }
 
   c.restore();
+  c.restore();
   if (carry === 'flag') {
     const dir = flip ? -1 : 1;
-    drawMountedFlag(c, th, x + dir * 22 * k, y - 10 * k, 54 * k, t, { mount: 'pole', staffHeight: 190 * k, flip, side });
+    drawMountedFlag(c, rawTh, x + dir * 22 * k, y - 10 * k, 54 * k, t, { mount: 'pole', staffHeight: 190 * k, flip, side });
   }
 }
 
-/** Distinct non-helmeted civilian silhouette (no combat helmet or tactical visor). */
+/** Distinct non-helmeted 3-joint articulated civilian rig (no combat helmet or tactical visor). */
 function civilian(
   s: S,
   x: number,
@@ -964,9 +1712,13 @@ function civilian(
   const coat = style === 'suit' ? '#1f2937' : style === 'medic' ? '#f8fafc' : jacketColors[Math.abs(seed) % jacketColors.length];
   const pants = style === 'suit' ? '#111827' : '#334155';
   const hair = ['#1e1b18', '#4a3525', '#785a3a', '#2c2520'][Math.abs(seed) % 4];
-  const stride = Math.sin(t * 5.2 + ph);
-  const sw = stride * 10;
-  const bounce = Math.abs(stride) * 2.5;
+  const stride = springWave(t * 5.2 + ph);
+  const sw = stride * 10.5;
+  const bounce = Math.abs(stride) * 2.8;
+  const breath = Math.sin(t * 2.8 + ph) * 1.4;
+  const torsoTilt = 0.05 + Math.sin(t * 10.4 + ph) * 0.02 + breath * 0.012;
+  const headBob = Math.sin(t * 10.4 + ph + 0.5) * 1.2;
+
   c.save();
   c.translate(x, y);
   c.scale(flip ? -k : k, k);
@@ -974,25 +1726,24 @@ function civilian(
   // Grounded contact shadow
   contactShadow(c, 0, 2, 19, 5, 0.42);
 
-  c.lineCap = 'round';
-  c.strokeStyle = INK;
-  c.lineWidth = 11;
+  // 2-segment articulated legs (hip -> knee -> ankle)
   for (const d of [-1, 1]) {
-    c.beginPath();
-    c.moveTo(d * 3, -28 - bounce);
-    c.lineTo(d * sw, 0);
-    c.stroke();
-  }
-  c.strokeStyle = pants;
-  c.lineWidth = 6.5;
-  for (const d of [-1, 1]) {
-    c.beginPath();
-    c.moveTo(d * 3, -28 - bounce);
-    c.lineTo(d * sw, 0);
-    c.stroke();
+    const lx = d * sw;
+    const kneeX = lx * 0.52 + (d > 0 ? 3.5 : -2);
+    const kneeY = -14 - (d * stride > 0 ? 2.5 : 0);
+    const footY = d * stride > 0 ? -2.5 : 0;
+    drawArticulatedLimb25D(c, d * 3, -28 - bounce, kneeX, kneeY, lx, footY, 6.5, d < 0 ? shadeHex(pants, -0.22) : pants, INK);
+    rrect(c, lx - 4, footY - 4, 11, 5, 2, '#141820', 1.8);
   }
 
-  c.translate(0, -bounce);
+  c.save();
+  c.translate(0, -28 - bounce);
+  c.rotate(torsoTilt);
+  c.translate(0, 28 + breath * 0.7);
+
+  // Articulated 2-segment back arm
+  drawArticulatedLimb25D(c, -4, -68, -7 - sw * 0.35, -52, -sw * 0.75, -36, 5.2, shadeHex(coat, -0.22), INK);
+
   if (style === 'pack') {
     rrect(c, -22, -74, 14, 34, 4, '#6b5344', 2.5);
   }
@@ -1015,29 +1766,40 @@ function civilian(
   c.lineTo(11, -74.5);
   c.stroke();
 
-  // Natural head & hair silhouette with rim glint
+  // Natural head & hair silhouette with head bob & rim glint
+  const hy = -89 + headBob;
   c.beginPath();
-  c.arc(0, -89, 12, 0, Math.PI * 2);
+  c.arc(0, hy, 12, 0, Math.PI * 2);
   fs(c, '#d9b896', 2.8);
   c.fillStyle = hair;
   c.beginPath();
-  c.arc(-1, -93, 12.5, Math.PI * 0.92, Math.PI * 2.02);
+  c.arc(-1, hy - 4, 12.5, Math.PI * 0.92, Math.PI * 2.02);
   c.closePath();
   c.fill();
+
+  // Articulated 2-segment front arm
+  const fHandX = style === 'suit' ? 14 : sw * 0.72 + 4;
+  const fHandY = style === 'suit' ? -35 : -37;
+  drawArticulatedLimb25D(c, 5, -68, 7 + sw * 0.3, -52, fHandX, fHandY, 5.5, coat, INK);
+
+  c.restore();
   c.restore();
 }
 
 function missile(c: C, x: number, y: number, ang: number, k: number, body: string, t: number, flame = true) {
+  const isNeon = _activeStyle === 'BLOOD_DRAGON_NEON';
+  const isFlir = _activeStyle === 'FLIR_RECON';
   c.save();
   c.translate(x, y);
   c.rotate(ang);
   c.scale(k, k);
   if (flame) {
     const flen = 98 + Math.sin(t * 58) * 16;
-    glowAt(c, -46, 0, 54, '#ff8a2a', 0.58);
+    const plumeGlow = isNeon ? '#00f5ff' : isFlir ? '#fef08a' : '#ff8a2a';
+    glowAt(c, -46, 0, isFlir ? 72 : 54, plumeGlow, isFlir ? 0.78 : 0.58);
     const g = c.createLinearGradient(-30, 0, -30 - flen, 0);
-    g.addColorStop(0, '#fff9d6');
-    g.addColorStop(0.35, 'rgba(255,165,45,0.92)');
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.35, isNeon ? 'rgba(0,245,255,0.92)' : isFlir ? 'rgba(255,190,48,0.95)' : 'rgba(255,165,45,0.92)');
     g.addColorStop(1, 'rgba(255,80,20,0)');
     c.fillStyle = g;
     c.beginPath();
@@ -1046,7 +1808,6 @@ function missile(c: C, x: number, y: number, ang: number, k: number, body: strin
     c.lineTo(-30, 7.5);
     c.closePath();
     c.fill();
-    // Bright shock diamond core
     c.fillStyle = '#ffffff';
     c.beginPath();
     c.moveTo(-30, -3);
@@ -1055,14 +1816,13 @@ function missile(c: C, x: number, y: number, ang: number, k: number, body: strin
     c.closePath();
     c.fill();
   }
-  poly(c, [[-30, -9], [-16, -9], [-24, -24], [-35, -24]], '#cfd5df', 2.4);
-  poly(c, [[-30, 9], [-16, 9], [-24, 24], [-35, 24]], '#cfd5df', 2.4);
+  poly(c, [[-30, -9], [-16, -9], [-24, -24], [-35, -24]], isNeon ? '#00f5ff' : '#cfd5df', 2.4);
+  poly(c, [[-30, 9], [-16, 9], [-24, 24], [-35, 24]], isNeon ? '#00f5ff' : '#cfd5df', 2.4);
   c.beginPath();
   c.roundRect(-34, -8.5, 62, 17, 5);
-  fs(c, body, 2.8);
-  poly(c, [[28, -8.5], [54, 0], [28, 8.5]], '#e8edf5', 2.6);
-  // Crisp top specular rim along missile fuselage
-  c.strokeStyle = 'rgba(255,255,255,0.72)';
+  fs(c, isNeon ? '#1e0b48' : isFlir ? '#f59e0b' : body, 2.8);
+  poly(c, [[28, -8.5], [54, 0], [28, 8.5]], isNeon ? '#ff2a85' : isFlir ? '#fef08a' : '#e8edf5', 2.6);
+  c.strokeStyle = isNeon ? '#00f5ff' : 'rgba(255,255,255,0.72)';
   c.lineWidth = 1.8;
   c.beginPath();
   c.moveTo(-30, -6);
@@ -1125,23 +1885,27 @@ function satellite(s: S, th: FactionTheme, x: number, y: number, k: number, rot:
 }
 
 function building(c: C, x: number, y: number, w: number, h: number, color: string, lit: string, litChance: number, seed = 0) {
-  rrect(c, x, y - h, w, h, 3, color, 2.8);
+  const isNeon = _activeStyle === 'BLOOD_DRAGON_NEON';
+  const isMuted = _activeStyle === 'WAR_DOC_MUTED';
+  const isFlir = _activeStyle === 'FLIR_RECON';
+  const bColor = isNeon ? '#10072b' : isMuted ? '#303742' : isFlir ? '#0f1724' : color;
+  const bLit = isNeon ? (seed % 2 === 0 ? '#00f5ff' : '#ff2a85') : isFlir ? '#ffb020' : isMuted ? '#f59e0b' : lit;
+  rrect(c, x, y - h, w, h, 3, bColor, 2.8);
   // Side architectural shadow strip & top rim highlight
   c.fillStyle = 'rgba(0,0,0,0.28)';
   c.fillRect(x + w * 0.72, y - h + 2, w * 0.28 - 2, h - 4);
-  c.strokeStyle = 'rgba(255,255,255,0.2)';
+  c.strokeStyle = isNeon ? '#00f5ff' : 'rgba(255,255,255,0.2)';
   c.lineWidth = 2;
   c.beginPath();
   c.moveTo(x + 2, y - h + 2);
   c.lineTo(x + w - 2, y - h + 2);
   c.stroke();
-  // Rooftop antenna / HVAC unit
   if (seed % 3 === 0) {
-    c.fillStyle = shadeHex(color, -0.2);
+    c.fillStyle = shadeHex(bColor, -0.2);
     c.fillRect(x + w * 0.22, y - h - 10, w * 0.34, 10);
   }
   if (seed % 5 === 0) {
-    c.strokeStyle = INK;
+    c.strokeStyle = isNeon ? '#ff2a85' : styleInk();
     c.lineWidth = 2.5;
     c.beginPath();
     c.moveTo(x + w * 0.5, y - h);
@@ -1150,22 +1914,30 @@ function building(c: C, x: number, y: number, w: number, h: number, color: strin
   }
   for (let wy = y - h + 14; wy < y - 14; wy += 24) {
     for (let wx = x + 10; wx < x + w - 12; wx += 20) {
-      const on = ((wx * 13 + wy * 7 + seed) % 100) / 100 < litChance;
-      c.fillStyle = on ? lit : 'rgba(0,0,0,0.38)';
+      const on = ((wx * 13 + wy * 7 + seed) % 100) / 100 < (isFlir ? litChance * 0.45 : litChance);
+      c.fillStyle = on ? bLit : 'rgba(0,0,0,0.38)';
       c.fillRect(wx, wy, 10, 12);
     }
   }
 }
 
 function skyline(s: S, base: number, litChance: number, tint: string) {
-  const { c } = s;
+  const { c, stylePreset } = s;
+  const effTint =
+    stylePreset === 'BLOOD_DRAGON_NEON'
+      ? '#120733'
+      : stylePreset === 'WAR_DOC_MUTED'
+        ? '#2c333d'
+        : stylePreset === 'FLIR_RECON'
+          ? '#0f1724'
+          : tint;
   // Distant background skyline silhouette layer for atmospheric depth
   let bx = -10;
   let bi = 0;
   while (bx < SCENE_W) {
     const bw = 64 + ((bi * 43) % 58);
     const bh = 180 + ((bi * 97) % 290);
-    c.fillStyle = withAlpha(shadeHex(tint, 0.16), 0.52);
+    c.fillStyle = withAlpha(shadeHex(effTint, 0.16), 0.52);
     c.fillRect(bx, base - bh, bw, bh);
     bx += bw + 12;
     bi++;
@@ -1176,7 +1948,7 @@ function skyline(s: S, base: number, litChance: number, tint: string) {
   while (x < SCENE_W) {
     const w = 70 + ((i * 37) % 60);
     const h = 150 + ((i * 83) % 250);
-    building(c, x, base, w, h, tint, '#ffd98a', litChance, i * 11);
+    building(c, x, base, w, h, effTint, '#ffd98a', litChance, i * 11);
     x += w + 6;
     i++;
   }
@@ -1214,6 +1986,11 @@ function sparks(c: C, x: number, y: number, t: number, n: number, color: string,
 }
 
 const ease = (v: number) => v * v * (3 - 2 * v);
+const springEase = (v: number) => {
+  const c = clamp01(v);
+  const smooth = c * c * (3 - 2 * c);
+  return smooth + Math.sin(c * Math.PI) * 0.08 * (1 - c);
+};
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
@@ -1434,6 +2211,7 @@ function airOrbital(s: S) {
       break;
     }
     case 'CARRIER_CATAPULT': {
+      parallaxMidground25D(s, 960, { samSilhouettes: false, smokePlumes: 2, shiftDir: -1 });
       clouds(s, 420, 4, 0.2);
       sea(s, 1080, shadeHex(b.shadow, -0.2), '#05111d', 7);
 
@@ -1442,15 +2220,14 @@ function airOrbital(s: S) {
       const jx = 300 + launch * 640;
       const lift = Math.max(0, u - 0.56) * 2.3 * 125;
       const climbAngle = Math.max(0, u - 0.56) * -0.26;
-      const shake = u < 0.72 ? Math.sin(t * 78) * (3.2 + launch * 3) : 0;
+      const shake = u < 0.78 ? Math.sin(t * 82) * (3.6 + launch * 4.2) : Math.sin(t * 36) * 1.4;
 
       c.save();
-      c.translate(shake * 0.6, shake);
+      c.translate(shake * 0.65, shake);
 
       // Carrier hull side & overhanging flight deck with perspective markings
       poly(c, [[40, deckY + 52], [1040, deckY + 52], [1000, deckY + 120], [80, deckY + 120]], '#252c38', 4);
       poly(c, [[30, deckY], [1050, deckY], [1020, deckY + 62], [60, deckY + 62]], '#3e4654', 4.5);
-      // Deck rim highlight & yellow/white foul lines
       c.strokeStyle = 'rgba(255,255,255,0.38)';
       c.lineWidth = 3;
       c.beginPath();
@@ -1466,38 +2243,38 @@ function airOrbital(s: S) {
       c.stroke();
       c.setLineDash([]);
 
-      // Detailed carrier island aft-left with radar tower & bridge glazing
+      // Detailed carrier island aft-left with angled deck shadow
+      angledShadow25D(c, 190, deckY + 8, 105, 16, 26, 0.42);
       poly(c, [[76, deckY], [96, deckY - 126], [238, deckY - 126], [262, deckY]], b.armorHighlight, 3.8);
       rrect(c, 114, deckY - 108, 96, 18, 3, '#102438', 2.5);
       c.fillStyle = b.visor;
       c.fillRect(118, deckY - 104, 88, 10);
       rrect(c, 146, deckY - 178, 34, 52, 4, b.armor, 3);
-      // Spinning radar bar
       c.fillStyle = '#dfe6f0';
       c.fillRect(163 - Math.abs(Math.cos(t * 4)) * 34, deckY - 186, Math.abs(Math.cos(t * 4)) * 68 + 8, 7);
       drawMastFlag(c, b, 198, deckY - 126, 1.15, t, false, 'blue');
 
-      // Raised Jet Blast Deflector (JBD) catching afterburner flame
+      // Raised Jet Blast Deflector (JBD) + radial afterburner light-spill onto wet flight deck
       poly(c, [[236, deckY], [254, deckY - 34], [274, deckY - 34], [268, deckY]], '#262d38', 3);
-      glowAt(c, jx - 76, deckY - 34 - lift, 115, '#ff8828', 0.55);
+      explosionLightSpill25D(c, jx - 76, deckY - 34 - lift, 145, deckY + 16, '#ff8828', 0.65);
 
-      // Swirling catapult steam plume along the track
-      for (let i = 0; i < 9; i++) {
-        const px = 265 + ((i * 74 + t * 140) % Math.max(80, jx - 240));
-        const rSteam = 16 + (i % 3) * 10;
-        c.fillStyle = `rgba(240,248,255,${0.34 - (i % 4) * 0.06})`;
+      // Swirling pressurized catapult steam plume along track
+      for (let i = 0; i < 12; i++) {
+        const px = 265 + ((i * 68 + t * 175) % Math.max(90, jx - 230));
+        const rSteam = 16 + (i % 3) * 11;
+        c.fillStyle = `rgba(240,248,255,${0.36 - (i % 4) * 0.06})`;
         c.beginPath();
-        c.arc(px, deckY - 4 - (i % 3) * 8, rSteam, 0, Math.PI * 2);
+        c.arc(px, deckY - 6 - (i % 3) * 10, rSteam, 0, Math.PI * 2);
         c.fill();
       }
-      // Deck contact shadow under jet before liftoff
-      if (lift < 45) contactShadow(c, jx, deckY + 12, 86 * (1 - lift / 55), 11, 0.45 * (1 - lift / 55));
+      if (lift < 48) angledShadow25D(c, jx, deckY + 14, 92 * (1 - lift / 58), 12, 24, 0.48 * (1 - lift / 58));
 
       c.save();
       c.translate(jx, deckY - 40 - lift);
       c.rotate(climbAngle);
-      jet(s, b, 0, 0, 1.28, false, 1.5);
+      jet(s, b, 0, 0, 1.28, false, 1.6);
       c.restore();
+      sparks(c, jx - 86, deckY - 32 - lift * 0.4, t, 14, '#ffae42', 85);
       c.restore();
       break;
     }
@@ -1560,13 +2337,26 @@ function airOrbital(s: S) {
       break;
     }
     case 'HYPERSONIC_DROP': {
-      // High-stratosphere Earth limb curvature & plasma reentry heat
+      const impact = clamp01((u - 0.74) * 3.85);
+      const impactShake = impact > 0 && impact < 0.9 ? Math.sin(t * 98) * (11 * (1 - impact)) : 0;
+
+      // High-stratosphere Earth limb curvature & target ridge below
       c.beginPath();
       c.arc(CX, 2240, 1180, Math.PI * 1.15, Math.PI * 1.85);
-      c.strokeStyle = 'rgba(110,195,255,0.55)';
+      c.strokeStyle = s.stylePreset === 'BLOOD_DRAGON_NEON' ? 'rgba(0,245,255,0.65)' : 'rgba(110,195,255,0.55)';
       c.lineWidth = 10;
       c.stroke();
-      clouds(s, 1180, 5, 0.16);
+      clouds(s, 1100, 5, 0.16);
+      mountains(s, 1265, shadeHex(r.shadow, -0.35), 180, 3.6);
+      ground(s, 1255, -0.15);
+
+      // Red fortified command/radar compound waiting at lower right
+      const tx = 815;
+      const ty = 1235;
+      angledShadow25D(c, tx, ty + 28, 125, 16, 28, 0.5);
+      rrect(c, tx - 86, ty - 34, 172, 58, 6, '#2e3542', 3.5);
+      rrect(c, tx - 44, ty - 62, 88, 30, 5, r.armor, 3);
+      drawMountedFlag(c, r, tx + 78, ty + 18, 42, t, { mount: 'pole', staffHeight: 145, flip: true, side: 'red' });
 
       // Launch carrier banking away at upper left
       c.save();
@@ -1575,49 +2365,72 @@ function airOrbital(s: S) {
       jet(s, b, 0, 0, 0.78, false, 0.7);
       c.restore();
 
-      const k = ease(clamp01(u * 1.15));
-      const gx = 370 + k * 425;
-      const gy = 495 + k * 635;
-      const ang = Math.atan2(635, 425);
-      const machShake = Math.sin(t * 88) * (2.5 + k * 4.5);
+      const k = ease(clamp01(u / 0.76));
+      const gx = lerp(355, tx - 14, k);
+      const gy = lerp(485, ty - 28, k);
+      const ang = Math.atan2(ty - 28 - 485, tx - 14 - 355);
+      const machShake = impact > 0 ? impactShake : Math.sin(t * 88) * (2.5 + k * 4.5);
 
       c.save();
       c.translate(machShake, machShake * 0.5);
-      // Ionized orange-white hypersonic plasma trail & shock rings
-      for (let i = 0; i < 16; i++) {
-        const q = i / 16;
-        const px = gx - Math.cos(ang) * q * 340;
-        const py = gy - Math.sin(ang) * q * 340;
-        glowAt(c, px, py, 82 * (1 - q) + 12, q < 0.25 ? '#fff1b8' : '#ff6a22', 0.58 * (1 - q));
+      if (impact < 0.25) {
+        // Ionized orange-white hypersonic plasma trail & shock rings
+        for (let i = 0; i < 16; i++) {
+          const q = i / 16;
+          const px = gx - Math.cos(ang) * q * 340;
+          const py = gy - Math.sin(ang) * q * 340;
+          glowAt(
+            c,
+            px,
+            py,
+            82 * (1 - q) + 12,
+            s.stylePreset === 'BLOOD_DRAGON_NEON' ? '#00f5ff' : q < 0.25 ? '#fff1b8' : '#ff6a22',
+            0.58 * (1 - q),
+          );
+        }
+
+        // Mach bow-shock cone & sleek faceted hypersonic glide vehicle
+        c.save();
+        c.translate(gx, gy);
+        c.rotate(ang);
+        const coneG = c.createLinearGradient(76, 0, -140, 0);
+        coneG.addColorStop(0, 'rgba(255,248,210,0.88)');
+        coneG.addColorStop(0.4, s.stylePreset === 'BLOOD_DRAGON_NEON' ? 'rgba(0,245,255,0.48)' : 'rgba(255,120,40,0.42)');
+        coneG.addColorStop(1, 'rgba(255,80,20,0)');
+        c.strokeStyle = coneG;
+        c.lineWidth = 8;
+        c.beginPath();
+        c.moveTo(-135, -88);
+        c.quadraticCurveTo(65, -16, 86, 0);
+        c.quadraticCurveTo(65, 16, -135, 88);
+        c.stroke();
+
+        c.scale(1.65, 1.65);
+        poly(c, [[66, 0], [-18, -17], [-54, -36], [-44, 0], [-54, 36], [-18, 17]], r.armor, 3.2);
+        poly(c, [[66, 0], [-18, -17], [-44, 0]], r.armorHighlight, 2);
+        c.fillStyle = r.primary;
+        c.fillRect(-32, -3.5, 54, 7);
+        glowAt(c, 58, 0, 32, '#fff5cc', 0.92);
+        c.restore();
+
+        sparks(c, gx - Math.cos(ang) * 45, gy - Math.sin(ang) * 45, t, 12, '#ffd070', 75);
       }
 
-      // Mach bow-shock cone & sleek faceted hypersonic glide vehicle
-      c.save();
-      c.translate(gx, gy);
-      c.rotate(ang);
-      // Glowing Mach shockwave cone
-      const coneG = c.createLinearGradient(76, 0, -140, 0);
-      coneG.addColorStop(0, 'rgba(255,248,210,0.88)');
-      coneG.addColorStop(0.4, 'rgba(255,120,40,0.42)');
-      coneG.addColorStop(1, 'rgba(255,80,20,0)');
-      c.strokeStyle = coneG;
-      c.lineWidth = 8;
-      c.beginPath();
-      c.moveTo(-135, -88);
-      c.quadraticCurveTo(65, -16, 86, 0);
-      c.quadraticCurveTo(65, 16, -135, 88);
-      c.stroke();
-
-      c.scale(1.65, 1.65);
-      poly(c, [[66, 0], [-18, -17], [-54, -36], [-44, 0], [-54, 36], [-18, 17]], r.armor, 3.2);
-      poly(c, [[66, 0], [-18, -17], [-44, 0]], r.armorHighlight, 2);
-      c.fillStyle = r.primary;
-      c.fillRect(-32, -3.5, 54, 7);
-      // White-hot leading nose glow
-      glowAt(c, 58, 0, 32, '#fff5cc', 0.92);
-      c.restore();
-
-      sparks(c, gx - Math.cos(ang) * 45, gy - Math.sin(ang) * 45, t, 12, '#ffd070', 75);
+      if (impact > 0) {
+        // Kinetic impact fireball, Mach shockwave rings & debris burst on target compound
+        explosionLightSpill25D(
+          c,
+          tx,
+          ty - 20,
+          310 * (0.55 + impact * 0.65),
+          ty + 34,
+          s.stylePreset === 'BLOOD_DRAGON_NEON' ? '#ff2a85' : '#ff7b24',
+          1.0 - impact * 0.25,
+        );
+        ring(c, tx, ty - 20, 48 + impact * 340, '#fde047', 0.92 * (1 - impact), 6);
+        ring(c, tx, ty - 20, 26 + impact * 210, '#ffffff', 0.78 * (1 - impact), 3.5);
+        sparks(c, tx, ty - 26, t, 30, '#ffd066', 230);
+      }
       c.restore();
       break;
     }
@@ -1719,14 +2532,21 @@ function airOrbital(s: S) {
       break;
     }
     case 'SEAD_RADAR_LOCK': {
+      const m = clamp01((u - 0.16) * 1.32);
+      const impact = clamp01((u - 0.82) * 5.5);
+      const shake = impact > 0 && impact < 0.9 ? Math.sin(t * 95) * (9 * (1 - impact)) : 0;
+
+      c.save();
+      c.translate(shake, shake * 0.65);
       clouds(s, 360, 4, 0.14);
+      parallaxMidground25D(s, 1290, { samSilhouettes: true, smokePlumes: 3, shiftDir: -1 });
       mountains(s, 1340, shadeHex(r.shadow, -0.42), 290, 1.3);
       ground(s, 1290, -0.15);
 
-      // Enemy SAM radar bunker revetment with grounded shadow & rotating phased-array dish
+      // Enemy SAM radar bunker revetment with angled 2.5D shadow & spinning dish
       const dx = 785;
       const dy = 1205;
-      contactShadow(c, dx, dy + 56, 98, 16, 0.5);
+      angledShadow25D(c, dx, dy + 56, 112, 18, 32, 0.52);
       poly(c, [[dx - 92, dy + 54], [dx - 68, dy - 6], [dx + 68, dy - 6], [dx + 92, dy + 54]], '#2d3440', 4);
       rrect(c, dx - 48, dy - 2, 96, 48, 6, '#3b4352', 3.2);
       c.save();
@@ -1748,27 +2568,34 @@ function airOrbital(s: S) {
         ring(c, dx, dy - 62, 42 + k * 340, r.tracer, 0.75 * (1 - k), 3.2);
       }
 
-      // Wild Weasel Blue jet launching anti-radiation HARM missile
-      const jx = 290 + u * 110;
-      const jy = 500 + Math.sin(t * 1.8) * 10;
-      jet(s, b, jx, jy, 1.26, false, 1.1);
+      // Live AA tracer chaos & debris around target ridge
+      chaosTracersAndDebris25D(s, dy + 42, 0.78, 7);
 
-      const m = clamp01((u - 0.22) * 1.4);
-      if (m > 0) {
-        const mx = jx + 86 + m * (dx - jx - 125);
-        const my = jy + 26 + m * (dy - 80 - jy);
-        // Corkscrew white smoke contrail behind HARM missile
-        c.strokeStyle = 'rgba(240,245,255,0.55)';
-        c.lineWidth = 6;
+      // Wild Weasel Blue jet launching anti-radiation HARM missile
+      const jx = 290 + u * 115;
+      const jy = 500 + Math.sin(t * 1.8) * 10;
+      angledShadow25D(c, jx, 1295, 74, 10, 26, 0.22);
+      jet(s, b, jx, jy, 1.26, false, 1.2);
+
+      if (m > 0 && u < 0.88) {
+        const mx = jx + 86 + m * (dx - jx - 100);
+        const my = jy + 26 + m * (dy - 64 - jy);
+        c.strokeStyle = 'rgba(240,245,255,0.6)';
+        c.lineWidth = 6.5;
         c.beginPath();
         c.moveTo(jx + 82, jy + 26);
         c.lineTo(mx, my);
         c.stroke();
-        missile(c, mx, my, Math.atan2(dy - 80 - jy, dx - jx - 125), 0.92, '#f5c542', t, true);
-        if (m < 0.25) muzzleFlash(c, jx + 86, jy + 26, 0.55, 0.9, t, '#ffd066');
+        missile(c, mx, my, Math.atan2(dy - 64 - jy, dx - jx - 100), 0.96, '#f5c542', t, true);
+        if (m < 0.22) muzzleFlash(c, jx + 86, jy + 26, 0.55, 0.95, t, '#ffd066');
       }
-      // Laser/radiation lock-on vector & snapping red brackets
-      c.strokeStyle = withAlpha('#ff4242', 0.42);
+      if (impact > 0) {
+        explosionLightSpill25D(c, dx, dy - 26, 260 * (0.6 + impact * 0.5), dy + 58, '#ff7b24', 0.96 * (1 - impact * 0.3));
+        ring(c, dx, dy - 26, 40 + impact * 280, '#fde047', 0.85 * (1 - impact), 5);
+        sparks(c, dx, dy - 24, t, 28, '#ffd066', 180);
+      }
+      // Radiation lock-on vector & snapping red brackets
+      c.strokeStyle = withAlpha('#ff4242', 0.45);
       c.setLineDash([12, 10]);
       c.lineWidth = 2.5;
       c.beginPath();
@@ -1777,11 +2604,17 @@ function airOrbital(s: S) {
       c.stroke();
       c.setLineDash([]);
       brackets(c, dx, dy - 62, 74 + (1 - m) * 46, '#ff4545', 4.5);
+      c.restore();
       break;
     }
     default: {
-      // ASAT_ORBIT_ALIGN — dramatic low-Earth orbit terminator, glowing limb & kinetic intercept
-      glowAt(c, CX, 1580, 960, '#38bdf8', 0.42);
+      // ASAT_ORBIT_ALIGN — 4-layer orbital depth, debris drift, RCS thrust & terminal kinetic flash
+      const hitPhase = clamp01((u - 0.78) * 4.5);
+      const shake = hitPhase > 0 && hitPhase < 0.95 ? Math.sin(t * 92) * (10 * (1 - hitPhase)) : 0;
+      c.save();
+      c.translate(shake, -shake * 0.5);
+
+      glowAt(c, CX, 1580, 960, '#38bdf8', 0.44);
       c.beginPath();
       c.arc(CX, 2140, 1040, 0, Math.PI * 2);
       const eg = c.createRadialGradient(CX - 180, 1340, 120, CX, 2140, 1040);
@@ -1790,20 +2623,18 @@ function airOrbital(s: S) {
       eg.addColorStop(1, '#051024');
       c.fillStyle = eg;
       c.fill();
-      // Glowing atmospheric limb halo
       c.strokeStyle = 'rgba(125,211,252,0.92)';
       c.lineWidth = 9;
       c.stroke();
 
-      // Twinkling orbital city clusters on dark Earth curvature
-      for (let i = 0; i < 24; i++) {
-        const cx = 200 + ((i * 89) % 680);
-        const cy = 1150 + ((i * 37) % 140);
+      // Layer (a/b) 0.2x/0.6x drifting orbital cloud & city light bands
+      for (let i = 0; i < 28; i++) {
+        const cx = 180 + ((i * 89 + t * 8) % 720);
+        const cy = 1140 + ((i * 37) % 160);
         c.fillStyle = `rgba(255,214,120,${0.25 + 0.35 * Math.sin(t * 2 + i)})`;
         c.fillRect(cx, cy, 4, 3);
       }
 
-      // Orbital trajectory ring with range ticks
       c.setLineDash([16, 12]);
       c.strokeStyle = 'rgba(186,230,253,0.45)';
       c.lineWidth = 2.4;
@@ -1814,17 +2645,24 @@ function airOrbital(s: S) {
 
       const targetX = CX + Math.cos(Math.PI * 1.15) * 420;
       const targetY = 930 + Math.sin(Math.PI * 1.15) * 215;
-      const a1 = -Math.PI * 0.88 + ease(u) * 1.15;
+      const a1 = -Math.PI * 0.82 + ease(clamp01(u / 0.8)) * 0.94;
       const huntX = CX + Math.cos(a1) * 420;
       const huntY = 930 + Math.sin(a1) * 215;
 
-      // RCS thruster burst behind hunter satellite
-      glowAt(c, huntX - 42, huntY + 12, 54, '#67e8f9', 0.65);
-      satellite(s, r, targetX, targetY, 1.05, 0.22);
-      satellite(s, b, huntX, huntY, 1.05, -0.2);
+      if (hitPhase < 0.25) {
+        glowAt(c, huntX - 42, huntY + 12, 58, '#67e8f9', 0.68);
+        satellite(s, r, targetX, targetY, 1.08, 0.22);
+        satellite(s, b, huntX, huntY, 1.08, -0.2);
+      }
+      if (hitPhase > 0) {
+        const impX = lerp(huntX, targetX, 0.72);
+        const impY = lerp(huntY, targetY, 0.72);
+        explosionLightSpill25D(c, impX, impY, 320, 1220, '#38bdf8', 0.9 * (1 - hitPhase * 0.35));
+        ring(c, impX, impY, 35 + hitPhase * 340, '#fde047', 0.9 * (1 - hitPhase), 5);
+        sparks(c, impX, impY, t, 30, '#ffd166', 220);
+      }
 
-      // Intercept lock vector & pulsing red target brackets
-      c.strokeStyle = withAlpha('#ff4d4d', 0.6);
+      c.strokeStyle = withAlpha('#ff4d4d', 0.65);
       c.setLineDash([10, 8]);
       c.lineWidth = 2.5;
       c.beginPath();
@@ -1832,6 +2670,7 @@ function airOrbital(s: S) {
       c.lineTo(targetX, targetY);
       c.stroke();
       c.setLineDash([]);
+      c.restore();
       break;
     }
   }
@@ -1957,99 +2796,145 @@ function naval(s: S) {
       break;
     }
     case 'TORPEDO_FLOOD_FIRE': {
-      const fireP = clamp01((u - 0.52) / 0.48);
-      const launchShake = fireP > 0 && fireP < 0.35 ? Math.sin(t * 95) * (1 - fireP / 0.35) * 9 : 0;
+      if (u < 0.56) {
+        const cu = u / 0.56;
+        const fireP = clamp01((cu - 0.58) / 0.42);
+        const launchShake = fireP > 0 && fireP < 0.45 ? Math.sin(t * 95) * (1 - fireP / 0.45) * 9 : 0;
 
-      c.save();
-      c.translate(launchShake, launchShake * 0.6);
-      // Pressurized submarine torpedo compartment steel interior
-      const bg = c.createLinearGradient(0, 0, 0, SCENE_H);
-      bg.addColorStop(0, '#0a1019');
-      bg.addColorStop(0.5, '#151e2c');
-      bg.addColorStop(1, '#080c12');
-      c.fillStyle = bg;
-      c.fillRect(-20, -20, SCENE_W + 40, SCENE_H + 40);
+        c.save();
+        c.translate(launchShake, launchShake * 0.6);
+        const bg = c.createLinearGradient(0, 0, 0, SCENE_H);
+        bg.addColorStop(0, '#0a1019');
+        bg.addColorStop(0.5, '#151e2c');
+        bg.addColorStop(1, '#080c12');
+        c.fillStyle = bg;
+        c.fillRect(-20, -20, SCENE_W + 40, SCENE_H + 40);
 
-      // Warning red battle-stations cabin glow
-      glowAt(c, CX, 560, 420, '#ff3a2a', 0.18 + 0.12 * Math.sin(t * 8));
-
-      // Heavy bolted steel torpedo tube housing
-      rrect(c, 84, 680, 912, 340, 34, '#242f3f', 5.5);
-      // Rivets along steel housing
-      c.fillStyle = '#536278';
-      for (let rx = 128; rx <= 952; rx += 54) {
-        c.beginPath();
-        c.arc(rx, 700, 5, 0, Math.PI * 2);
-        c.arc(rx, 1000, 5, 0, Math.PI * 2);
-        c.fill();
-      }
-      // Stenciled bulkhead faction plaque
-      const plaque = new Path2D();
-      plaque.roundRect(128, 608, 124, 58, 6);
-      fillPathWithFlag(c, b, plaque, 128, 608, 124, 58, 'blue');
-      c.strokeStyle = INK;
-      c.lineWidth = 3;
-      c.stroke(plaque);
-
-      // Flooded cutaway bore with sloshing animated seawater & rising bubbles
-      const fill = ease(clamp01(u * 2.1));
-      c.save();
-      c.beginPath();
-      c.roundRect(118, 720, 844, 260, 22);
-      fs(c, '#0b1622', 4);
-      c.clip();
-
-      const waterTop = 980 - fill * 260;
-      const wg = c.createLinearGradient(0, waterTop, 0, 980);
-      wg.addColorStop(0, 'rgba(64,196,255,0.88)');
-      wg.addColorStop(1, 'rgba(10,72,118,0.95)');
-      c.fillStyle = wg;
-      c.beginPath();
-      c.moveTo(118, 980);
-      for (let x = 118; x <= 962; x += 24) {
-        c.lineTo(x, waterTop + Math.sin(x * 0.04 + t * 9) * 8);
-      }
-      c.lineTo(962, 980);
-      c.closePath();
-      c.fill();
-
-      // Heavyweight torpedo + pneumatic cavitation bubble burst on fire
-      const tx = 195 + Math.pow(fireP, 1.3) * 820;
-      if (fireP > 0.02) {
-        for (let i = 0; i < 12; i++) {
-          const bx = tx - 20 - i * 28;
-          const by = 850 + Math.sin(t * 22 + i * 1.9) * (16 + i * 2);
-          c.fillStyle = `rgba(225,248,255,${Math.max(0.08, 0.72 - i * 0.05)})`;
+        glowAt(c, CX, 560, 420, '#ff3a2a', 0.18 + 0.12 * Math.sin(t * 8));
+        rrect(c, 84, 680, 912, 340, 34, '#242f3f', 5.5);
+        c.fillStyle = '#536278';
+        for (let rx = 128; rx <= 952; rx += 54) {
           c.beginPath();
-          c.arc(bx, by, 10 + (i % 4) * 5, 0, Math.PI * 2);
+          c.arc(rx, 700, 5, 0, Math.PI * 2);
+          c.arc(rx, 1000, 5, 0, Math.PI * 2);
           c.fill();
         }
-      }
-      c.save();
-      c.translate(tx, 850);
-      // Contra-rotating stern propeller fins
-      rrect(c, -22, -22, 24, 44, 5, '#c89b32', 2.5);
-      // Torpedo cylindrical body with top rim glint
-      rrect(c, 0, -28, 240, 56, 24, b.armorHighlight, 3.8);
-      c.fillStyle = b.primary;
-      c.fillRect(92, -28, 22, 56);
-      c.fillStyle = '#f5c542';
-      c.fillRect(184, -28, 14, 56);
-      poly(c, [[236, -18], [274, 0], [236, 18]], '#eef3fa', 3);
-      c.strokeStyle = 'rgba(255,255,255,0.75)';
-      c.lineWidth = 3;
-      c.beginPath();
-      c.moveTo(16, -20);
-      c.lineTo(222, -20);
-      c.stroke();
-      c.restore();
-      c.restore();
+        const plaque = new Path2D();
+        plaque.roundRect(128, 608, 124, 58, 6);
+        fillPathWithFlag(c, b, plaque, 128, 608, 124, 58, 'blue');
+        c.strokeStyle = styleInk();
+        c.lineWidth = 3;
+        c.stroke(plaque);
 
-      // Breech block & outer muzzle door sliding open on fire
-      rrect(c, 102, 792, 84, 116, 8, '#384354', 3.5);
-      const hatchShift = ease(clamp01((u - 0.38) / 0.16)) * 120;
-      rrect(c, 916, 754 - hatchShift, 62, 192, 8, shadeHex(b.armor, -0.18), 4);
-      c.restore();
+        const fill = ease(clamp01(cu * 1.9));
+        c.save();
+        c.beginPath();
+        c.roundRect(118, 720, 844, 260, 22);
+        fs(c, '#0b1622', 4);
+        c.clip();
+
+        const waterTop = 980 - fill * 260;
+        const wg = c.createLinearGradient(0, waterTop, 0, 980);
+        wg.addColorStop(0, 'rgba(64,196,255,0.88)');
+        wg.addColorStop(1, 'rgba(10,72,118,0.95)');
+        c.fillStyle = wg;
+        c.beginPath();
+        c.moveTo(118, 980);
+        for (let x = 118; x <= 962; x += 24) {
+          c.lineTo(x, waterTop + Math.sin(x * 0.04 + t * 9) * 8);
+        }
+        c.lineTo(962, 980);
+        c.closePath();
+        c.fill();
+
+        const tx = 195 + Math.pow(fireP, 1.3) * 820;
+        if (fireP > 0.02) {
+          for (let i = 0; i < 12; i++) {
+            const bx = tx - 20 - i * 28;
+            const by = 850 + Math.sin(t * 22 + i * 1.9) * (16 + i * 2);
+            c.fillStyle = `rgba(225,248,255,${Math.max(0.08, 0.72 - i * 0.05)})`;
+            c.beginPath();
+            c.arc(bx, by, 10 + (i % 4) * 5, 0, Math.PI * 2);
+            c.fill();
+          }
+        }
+        c.save();
+        c.translate(tx, 850);
+        rrect(c, -22, -22, 24, 44, 5, '#c89b32', 2.5);
+        rrect(c, 0, -28, 240, 56, 24, b.armorHighlight, 3.8);
+        c.fillStyle = b.primary;
+        c.fillRect(92, -28, 22, 56);
+        c.fillStyle = '#f5c542';
+        c.fillRect(184, -28, 14, 56);
+        poly(c, [[236, -18], [274, 0], [236, 18]], '#eef3fa', 3);
+        c.restore();
+        c.restore();
+
+        rrect(c, 102, 792, 84, 116, 8, '#384354', 3.5);
+        const hatchShift = ease(clamp01((cu - 0.36) / 0.18)) * 120;
+        rrect(c, 916, 754 - hatchShift, 62, 192, 8, shadeHex(b.armor, -0.18), 4);
+        c.restore();
+      } else {
+        // Cut 2: Underwater torpedo chase view slamming into Red surface warship hull keel
+        const cu = (u - 0.56) / 0.44;
+        const hitP = clamp01((cu - 0.62) / 0.38);
+        const shake = hitP > 0 && hitP < 0.85 ? Math.sin(t * 96) * (10 * (1 - hitP)) : 0;
+
+        c.save();
+        c.translate(shake, shake * 0.65);
+        backdrop(s, 0.36);
+        clouds(s, 290, 3, 0.14);
+        sea(s, 690, '#135c84', '#021220', 7);
+
+        // Red warship on surface above underwater chase camera
+        const sx = 760;
+        const sy = 682 - hitP * 14;
+        ship(s, r, sx, sy, 0.96, true);
+        // Submerged keel silhouette beneath waterline
+        poly(c, [[sx - 165, 704], [sx + 150, 704], [sx + 115, 756], [sx - 135, 756]], '#2d1a20', 3);
+
+        // Chasing heavyweight torpedo rising along bubbling wake toward hull keel
+        const chaseK = ease(clamp01(cu / 0.65));
+        const torpX = lerp(180, sx - 25, chaseK);
+        const torpY = lerp(1080, 752, chaseK);
+        const ang = Math.atan2(752 - 1080, sx - 25 - 180);
+
+        if (hitP < 0.18) {
+          for (let i = 0; i < 14; i++) {
+            const q = i / 14;
+            const bx = torpX - Math.cos(ang) * q * 320 + Math.sin(t * 16 + i) * 6;
+            const by = torpY - Math.sin(ang) * q * 320 + Math.cos(t * 14 + i) * 6;
+            c.fillStyle = `rgba(210,245,255,${0.62 * (1 - q)})`;
+            c.beginPath();
+            c.arc(bx, by, 5 + q * 11, 0, Math.PI * 2);
+            c.fill();
+          }
+          c.save();
+          c.translate(torpX, torpY);
+          c.rotate(ang);
+          rrect(c, -64, -12, 128, 24, 10, b.armorHighlight, 3);
+          poly(c, [[62, -10], [86, 0], [62, 10]], '#f5c542', 2.5);
+          c.restore();
+        }
+
+        if (hitP > 0) {
+          // Massive underwater hull-breach shockwave + surface water geyser plume
+          explosionLightSpill25D(c, sx - 18, 742, 260, 760, '#67e8f9', 0.85 * (1 - hitP * 0.35));
+          glowAt(c, sx - 18, 725, 195, '#ff8a2a', 0.88 * (1 - hitP * 0.3));
+          ring(c, sx - 18, 742, 32 + hitP * 290, '#bae6fd', 0.9 * (1 - hitP), 5.5);
+          for (let g = 0; g < 10; g++) {
+            const gf = clamp01(hitP * 1.4 - g * 0.04);
+            const gx = sx - 45 + g * 10 + Math.sin(g * 2.1) * 28 * gf;
+            const gy = 695 - Math.sin(gf * Math.PI) * (220 + (g % 3) * 65);
+            c.fillStyle = `rgba(235,248,255,${0.78 * (1 - gf)})`;
+            c.beginPath();
+            c.arc(gx, gy, 14 + (g % 4) * 7, 0, Math.PI * 2);
+            c.fill();
+          }
+          sparks(c, sx - 18, 720, t, 22, '#ffd066', 165);
+        }
+        c.restore();
+      }
       break;
     }
     case 'COASTAL_BATTERY_HATCH': {
@@ -2301,18 +3186,25 @@ function naval(s: S) {
       break;
     }
     default: {
-      // AMPHIBIOUS_APPROACH — stormed beachhead, Czech hedgehogs, churning stern foam & lowering ramp
+      // AMPHIBIOUS_APPROACH — stormed beachhead, bunker tracer bursts, churning geyser splashes & lowering ramp
       backdrop(s, 0.5);
       clouds(s, 360, 4, 0.18);
       sea(s, 980, '#2a85ad', '#08314a', 8);
 
-      // Sloping beachhead with wet shoreline & anti-tank Czech hedgehogs
+      // Sloping beachhead with wet shoreline & anti-tank Czech hedgehogs + Red coastal bunker
       poly(c, [[520, 995], [SCENE_W, 950], [SCENE_W, 1320], [450, 1320]], '#c9b082', 3.5);
       poly(c, [[520, 995], [575, 990], [515, 1320], [450, 1320]], '#9e8860', 2);
-      // Anti-tank Czech hedgehogs on beach
+      // Red coastal concrete pillbox firing tracers toward landing craft
+      rrect(c, 855, 915, 165, 68, 8, '#3d4452', 3.8);
+      c.fillStyle = '#090d16';
+      c.fillRect(865, 938, 62, 12);
+      if (Math.sin(t * 28) > -0.1) {
+        muzzleFlash(c, 862, 944, Math.PI - 0.08, 0.85, t, r.tracer);
+      }
+
       for (const [hx, hy] of [[680, 1080], [790, 1125], [875, 1060]]) {
         contactShadow(c, hx, hy + 18, 28, 7, 0.4);
-        c.strokeStyle = INK;
+        c.strokeStyle = styleInk();
         c.lineWidth = 9;
         c.beginPath();
         c.moveTo(hx - 22, hy + 18);
@@ -2326,9 +3218,8 @@ function naval(s: S) {
         c.lineWidth = 4;
         c.stroke();
       }
-      drawMountedFlag(c, r, 935, 1005, 64, t, { mount: 'pole', staffHeight: 220, flip: true, side: 'red' });
+      drawMountedFlag(c, r, 955, 935, 64, t, { mount: 'pole', staffHeight: 195, flip: true, side: 'red' });
 
-      // Armored landing craft approaching beach with lowering bow ramp
       const lx = 135 + ease(u) * 345;
       const ly = 1105 + Math.sin(t * 3.8) * 4;
       const rampDrop = ease(clamp01((u - 0.65) / 0.35));
@@ -2348,7 +3239,6 @@ function naval(s: S) {
       poly(c, [[-178, -28], [142, -28], [192, -2], [156, 44], [-178, 44]], b.armor, 4.2);
       c.fillStyle = b.primary;
       c.fillRect(-168, -4, 304, 8);
-      // Articulated lowering bow ramp
       c.save();
       c.translate(152, 22);
       c.rotate(rampDrop * 0.95);
@@ -2359,13 +3249,40 @@ function naval(s: S) {
       for (let i = 0; i < 5; i++) {
         soldier(s, b, lx - 122 + i * 46, ly - 24, 0.66, i * 1.4, i === 2 ? 'flag' : 'rifle');
       }
+      if (u > 0.3 && Math.sin(t * 24) > 0.2) {
+        muzzleFlash(c, lx + 88, ly - 64, -0.05, 0.68, t, b.tracer);
+      }
+
+      // Incoming artillery splash geysers & tracer bursts around landing craft
+      if (u > 0.14) {
+        for (const [sx, phase] of [[310, 0.1], [460, 0.55], [610, 0.3]] as const) {
+          const gf = (t * 1.1 + phase) % 1;
+          if (gf < 0.72) {
+            const k = gf / 0.72;
+            const sy = 1045;
+            for (let pIdx = 0; pIdx < 6; pIdx++) {
+              const py = sy - Math.sin(k * Math.PI) * (95 + pIdx * 24);
+              const px = sx + (pIdx - 2.5) * 14 * k;
+              c.fillStyle = `rgba(232,248,255,${0.72 * (1 - k)})`;
+              c.beginPath();
+              c.arc(px, py, 12 + k * 14, 0, Math.PI * 2);
+              c.fill();
+            }
+            ring(c, sx, sy + 10, 18 + k * 65, '#bae6fd', 0.65 * (1 - k), 3);
+          }
+        }
+        chaosTracersAndDebris25D(s, 1110, 0.78, 14);
+      }
       break;
     }
   }
 }
 
-function sub(s: S, th: FactionTheme, x: number, y: number, k: number, flip: boolean, alpha = 1) {
-  const { c, t } = s;
+function sub(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip: boolean, alpha = 1) {
+  const { c, t, stylePreset } = s;
+  const th = styleTheme(s, rawTh);
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
   const bob = Math.sin(t * 1.8 + x * 0.01) * 4;
   c.save();
   c.globalAlpha = alpha;
@@ -2375,11 +3292,16 @@ function sub(s: S, th: FactionTheme, x: number, y: number, k: number, flip: bool
   // Cavitation bubble trail behind stern propeller
   for (let i = 0; i < 7; i++) {
     const bf = (t * 0.8 + i / 7) % 1;
-    c.fillStyle = `rgba(180,235,255,${0.48 * (1 - bf)})`;
+    c.fillStyle = isNeon
+      ? withAlpha(th.visor, 0.55 * (1 - bf))
+      : isFlir
+        ? `rgba(255,176,32,${0.48 * (1 - bf)})`
+        : `rgba(180,235,255,${0.48 * (1 - bf)})`;
     c.beginPath();
     c.arc(-225 - bf * 95, Math.sin(t * 5 + i) * 10 - bf * 14, 3 + bf * 5, 0, Math.PI * 2);
     c.fill();
   }
+  if (isFlir) glowAt(c, -210, 0, 62, '#ffb020', 0.55);
 
   // Stern hydroplanes & rudder
   poly(c, [[-190, 0], [-234, -36], [-216, -36], [-170, -6]], th.armor, 3.2);
@@ -2394,7 +3316,7 @@ function sub(s: S, th: FactionTheme, x: number, y: number, k: number, flip: bool
   c.fillStyle = 'rgba(0,0,0,0.32)';
   c.fillRect(-220, 6, 440, 44);
   // Ballast panel seam lines
-  c.strokeStyle = 'rgba(9,13,22,0.45)';
+  c.strokeStyle = isNeon ? withAlpha(th.primary, 0.55) : 'rgba(9,13,22,0.45)';
   c.lineWidth = 2;
   for (let px = -120; px <= 120; px += 60) {
     c.beginPath();
@@ -2406,9 +3328,9 @@ function sub(s: S, th: FactionTheme, x: number, y: number, k: number, flip: bool
 
   // Sail / conning tower with dive plane & scope masts
   rrect(c, -32, -68, 84, 52, 12, th.armorHighlight, 3.5);
-  rrect(c, 8, -48, 36, 8, 3, '#1e2736', 2);
-  c.strokeStyle = INK;
-  c.lineWidth = 4;
+  rrect(c, 8, -48, 36, 8, 3, isNeon ? th.visor : '#1e2736', 2);
+  c.strokeStyle = styleInk();
+  c.lineWidth = 4 * styleLwScale();
   c.beginPath();
   c.moveTo(-4, -68);
   c.lineTo(-4, -92);
@@ -2420,7 +3342,7 @@ function sub(s: S, th: FactionTheme, x: number, y: number, k: number, flip: bool
   c.fillRect(-150, -6, 286, 9);
 
   // Directional top ocean rim highlight
-  c.strokeStyle = 'rgba(140,225,255,0.68)';
+  c.strokeStyle = isNeon ? th.visor : isFlir ? '#fef08a' : 'rgba(140,225,255,0.68)';
   c.lineWidth = 2.6;
   c.beginPath();
   c.ellipse(0, -2, 200, 36, 0, Math.PI * 1.15, Math.PI * 1.85);
@@ -2552,15 +3474,17 @@ function armor(s: S) {
       mountains(s, 1185, '#343e48', 280, 0.7);
       ground(s, 1180, 0.04);
 
-      const elev = ease(clamp01(u * 1.35));
-      const machShake = elev > 0.04 && elev < 0.96 ? Math.sin(t * 68) * 2.4 : 0;
+      const elev = ease(clamp01(u / 0.44));
+      const fireP = clamp01((u - 0.44) / 0.56);
+      const recoilKick = fireP > 0 ? Math.sin(fireP * Math.PI * 8) * 5 * (1 - fireP * 0.6) : 0;
+      const machShake = elev > 0.04 && elev < 0.96 ? Math.sin(t * 68) * 2.4 : recoilKick;
+      const podAng = -elev * 0.88;
 
       c.save();
-      c.translate(CX + machShake, 1175 + machShake * 0.4);
+      c.translate(CX + machShake * 0.5, 1175 + Math.abs(recoilKick) * 0.8);
       c.scale(1.9, 1.9);
       contactShadow(c, 0, 44, 168, 12, 0.5);
 
-      // Heavy 8x8 armored MLRS chassis & tires
       rrect(c, -154, 0, 308, 28, 12, '#202630', 3.4);
       for (let i = -112; i <= 112; i += 45) {
         c.beginPath();
@@ -2574,21 +3498,19 @@ function armor(s: S) {
       rrect(c, 70, -78, 78, 48, 8, b.armorHighlight, 3.4);
       c.fillStyle = b.visor;
       c.fillRect(112, -68, 28, 15);
-      // Stabilizer jack legs extended to ground
       rrect(c, -148, 18, 12, 24, 2, '#5a6475', 2);
       rrect(c, 136, 18, 12, 24, 2, '#5a6475', 2);
 
-      // Elevating 12-tube rocket pod + hydraulic piston
       c.save();
       c.translate(-64, -32);
       c.strokeStyle = '#aeb8c6';
       c.lineWidth = 6;
       c.beginPath();
       c.moveTo(78, 2);
-      c.lineTo(Math.cos(-elev * 0.92) * 86, Math.sin(-elev * 0.92) * 86);
+      c.lineTo(Math.cos(podAng) * 86, Math.sin(podAng) * 86);
       c.stroke();
 
-      c.rotate(-elev * 0.92);
+      c.rotate(podAng);
       rrect(c, -14, -44, 178, 56, 8, b.armor, 3.8);
       c.strokeStyle = 'rgba(255,255,255,0.6)';
       c.lineWidth = 2;
@@ -2612,13 +3534,51 @@ function armor(s: S) {
       c.restore();
       c.restore();
 
+      // Staggered 4-rocket MLRS salvo ignition & billowing ground exhaust smoke
+      if (fireP > 0) {
+        const launchBaseX = CX - 64 * 1.9 + Math.cos(podAng) * 280;
+        const launchBaseY = 1175 - 32 * 1.9 + Math.sin(podAng) * 280;
+        const exhaustX = CX - 64 * 1.9 - Math.cos(podAng) * 45;
+        const exhaustY = 1175 - 32 * 1.9 - Math.sin(podAng) * 45;
+        explosionLightSpill25D(c, exhaustX, exhaustY, 210, 1245, '#ff8b2c', 0.85 * (1 - fireP * 0.4));
+        for (let sk = 0; sk < 8; sk++) {
+          const sf = (fireP * 1.8 + sk * 0.12) % 1;
+          c.fillStyle = `rgba(226,232,240,${0.48 * (1 - sf)})`;
+          c.beginPath();
+          c.arc(exhaustX - sf * 165, exhaustY + 45 - sf * 45, 24 + sf * 52, 0, Math.PI * 2);
+          c.fill();
+        }
+        for (let rIdx = 0; rIdx < 4; rIdx++) {
+          const rf = clamp01((fireP - rIdx * 0.16) * 2.1);
+          if (rf > 0) {
+            const dist = rf * 920;
+            const rx = launchBaseX + Math.cos(podAng) * dist;
+            const ry = launchBaseY + Math.sin(podAng) * dist + rIdx * 10;
+            c.strokeStyle = 'rgba(244,248,255,0.58)';
+            c.lineWidth = 7;
+            c.beginPath();
+            c.moveTo(launchBaseX, launchBaseY + rIdx * 8);
+            c.lineTo(rx, ry);
+            c.stroke();
+            missile(c, rx, ry, podAng, 0.82, b.primary, t + rIdx, true);
+          }
+        }
+      }
+
       drawMountedFlag(c, b, CX + 275, 1135, 42, t, { mount: 'turret', staffHeight: 165, side: 'blue' });
       break;
     }
     case 'FROZEN_RIDGE_AMBUSH': {
+      const blastPhase = clamp01((u - 0.42) * 2.2);
+      const impactShake = blastPhase > 0.1 && blastPhase < 0.85 ? Math.sin(t * 88) * (7.5 * (1 - blastPhase)) : 0;
+
+      c.save();
+      c.translate(impactShake, impactShake * 0.6);
       backdrop(s, 0.56);
       clouds(s, 360, 4, 0.22);
+      // 4-Layer 2.5D Parallax: (a) 0.2x far alpine silhouettes, (b) 0.6x midground ridges + SAM & smoke plumes
       mountains(s, 1020, '#6c7e96', 460, 4.2, true);
+      parallaxMidground25D(s, 1185, { samSilhouettes: true, smokePlumes: 3, shiftDir: -1, isArctic: true });
       mountains(s, 1185, '#99abc2', 310, 1.1, true);
       // Snow valley floor
       const sg = c.createLinearGradient(0, 1165, 0, SCENE_H);
@@ -2628,50 +3588,80 @@ function armor(s: S) {
       c.fillStyle = sg;
       c.fillRect(0, 1165, SCENE_W, 755);
 
-      // Winding Red armored column down in the snow pass
+      // Winding Red armored column down in snow pass with barrel recoil & angled 2.5D shadows
       for (let i = 0; i < 4; i++) {
-        const tx = 135 + i * 112 + u * 55;
+        const rec = recoilOffset(t + i * 0.35, 1.25, 9);
+        const tx = 135 + i * 112 + u * 62 + rec * 0.35;
         const ty = 1235 - i * 10;
+        angledShadow25D(c, tx, ty + 24, 54, 9, 18, 0.44);
         dust(c, tx - 45, ty + 16, 0.55, 4);
-        tank(s, r, tx, ty, 0.5, false, 0, i === 0);
+        tank(s, r, tx, ty, 0.5, false, -0.08 + (i % 2) * 0.04, i === 0);
+        if (rec < -3) muzzleFlash(c, tx + 62, ty - 16, -0.06, 0.48, t, '#ff9c38');
       }
 
+      // Rocket ambush impact & radial light-spill onto snow basin
+      if (blastPhase > 0.04) {
+        const ex = 295;
+        const ey = 1205;
+        explosionLightSpill25D(c, ex, ey, 195, 1245, '#ff7a22', 0.92 * (1 - blastPhase * 0.35));
+        ring(c, ex, ey, 24 + blastPhase * 155, '#ffd066', 0.85 * (1 - blastPhase), 4);
+        sparks(c, ex, ey, t, 20, '#ffae42', 135);
+      }
+
+      // Live Battle style tracers & snow/metal debris flying across pass
+      chaosTracersAndDebris25D(s, 1230, 0.95, 3);
+
       // Foreground rocky alpine ambush ridge overlooking valley
+      angledShadow25D(c, 810, 1298, 260, 22, 24, 0.42);
       poly(c, [[520, 1300], [595, 1170], [740, 1140], [920, 1165], [1080, 1130], [1080, 1340]], '#3c4959', 4);
       poly(c, [[595, 1170], [740, 1140], [920, 1165], [1080, 1130], [1080, 1152], [740, 1166]], '#eef5fc', 2);
 
       for (let i = 0; i < 4; i++) {
-        soldier(s, b, 635 + i * 76, 1188 + (i % 2) * 14, 0.84, i * 1.1, i === 1 ? 'flag' : 'rifle', true);
+        const sx = 635 + i * 76;
+        const sy = 1188 + (i % 2) * 14;
+        angledShadow25D(c, sx, sy + 28, 22, 6, 14, 0.45);
+        soldier(s, b, sx, sy, 0.84, i * 1.1, i === 1 ? 'flag' : 'rifle', true);
       }
 
-      // Driving diagonal alpine blizzard snow streaks
-      c.strokeStyle = 'rgba(255,255,255,0.65)';
-      c.lineWidth = 2;
-      for (let i = 0; i < 72; i++) {
-        const sx = (i * 89 + t * 185) % (SCENE_W + 60) - 30;
-        const sy = (i * 143 + t * 220) % 1460;
+      // Layer (d) 1.3x driving diagonal alpine blizzard snow streaks
+      c.strokeStyle = 'rgba(255,255,255,0.68)';
+      c.lineWidth = 2.2;
+      for (let i = 0; i < 82; i++) {
+        const sx = (i * 89 + t * 245) % (SCENE_W + 60) - 30;
+        const sy = (i * 143 + t * 290) % 1460;
         c.beginPath();
         c.moveTo(sx, sy);
-        c.lineTo(sx - 12, sy + 10);
+        c.lineTo(sx - 14, sy + 11);
         c.stroke();
       }
+      c.restore();
       break;
     }
     case 'SAM_DISH_LOCK': {
+      const fireK = clamp01((u - 0.36) / 0.42);
+      const intercept = clamp01((u - 0.78) * 4.5);
+      const fireShake =
+        intercept > 0
+          ? Math.sin(t * 102) * (10 * (1 - intercept))
+          : fireK > 0 && fireK < 0.85
+            ? Math.sin(t * 94) * (6.5 * (1 - fireK))
+            : 0;
+
+      c.save();
+      c.translate(fireShake, fireShake * 0.55);
       backdrop(s, 0.58);
       clouds(s, 360, 4, 0.16);
+      parallaxMidground25D(s, 1205, { samSilhouettes: true, smokePlumes: 3, shiftDir: 1 });
       mountains(s, 1215, '#35404d', 340, 2.7, true);
       ground(s, 1205, -0.05);
 
-      const elev = ease(clamp01(u * 1.3));
-      // Grounded SAM TELAR launcher
+      const elev = ease(clamp01(u * 1.55));
       c.save();
-      c.translate(CX + 50, 1190);
+      c.translate(CX + 50, 1190 + (fireK > 0 && fireK < 0.25 ? 6 : 0));
       c.scale(1.75, 1.75);
-      contactShadow(c, 0, 38, 162, 12, 0.5);
+      angledShadow25D(c, 0, 38, 174, 14, 24, 0.52);
       rrect(c, -150, 0, 300, 30, 12, '#1e232c', 3.4);
       rrect(c, -132, -34, 264, 36, 8, r.armor, 3.4);
-      // Elevating twin long-range SAM canisters
       c.save();
       c.translate(-22, -34);
       c.rotate(-elev * 1.05);
@@ -2685,17 +3675,32 @@ function armor(s: S) {
       c.fillRect(102, -68, 24, 12);
       c.restore();
 
-      // Rotating phased-array acquisition radar & crimson lock cone
+      const jx = 755 - u * 58;
+      const jy = 535 + Math.sin(t * 1.8) * 12;
+
+      if (fireK > 0.02 && intercept < 0.22) {
+        const mx = lerp(CX + 95, jx, fireK);
+        const my = lerp(1035, jy, fireK);
+        explosionLightSpill25D(c, CX + 35, 1120, 210 * (1 - fireK * 0.4), 1245, '#ff8b2c', 0.9 * (1 - fireK * 0.5));
+        c.strokeStyle = 'rgba(242,246,255,0.65)';
+        c.lineWidth = 8;
+        c.beginPath();
+        c.moveTo(CX + 65, 1065);
+        c.lineTo(mx, my);
+        c.stroke();
+        missile(c, mx, my, Math.atan2(my - 1065, mx - (CX + 65)), 0.98, r.primary, t, true);
+      }
+
       const rx = 250;
       const ry = 1130;
-      contactShadow(c, rx, ry + 84, 56, 12, 0.45);
+      angledShadow25D(c, rx, ry + 84, 62, 13, 18, 0.48);
       rrect(c, rx - 14, ry, 28, 84, 4, '#363f4e', 3);
       c.save();
       c.translate(rx, ry);
       const radA = -0.35 + Math.sin(t * 2.5) * 0.35;
       c.rotate(radA);
       const rBeam = c.createLinearGradient(0, -56, 520, -480);
-      rBeam.addColorStop(0, withAlpha(r.tracer, 0.38));
+      rBeam.addColorStop(0, withAlpha(r.tracer, 0.42));
       rBeam.addColorStop(1, withAlpha(r.tracer, 0));
       c.fillStyle = rBeam;
       c.beginPath();
@@ -2709,11 +3714,20 @@ function armor(s: S) {
       fs(c, r.armorHighlight, 3.4);
       c.restore();
 
+      chaosTracersAndDebris25D(s, 1210, 0.72, 11);
       drawMountedFlag(c, r, 865, 1180, 46, t, { mount: 'pole', staffHeight: 175, flip: true, side: 'red' });
-      const jx = 755 - u * 45;
-      const jy = 535 + Math.sin(t * 1.8) * 12;
-      jet(s, b, jx, jy, 0.78, true, 0.85);
-      brackets(c, jx, jy, 92 + (1 - u) * 58, '#ff4545', 4.5);
+
+      if (intercept < 0.25) {
+        jet(s, b, jx, jy, 0.78, true, 0.9);
+        brackets(c, jx, jy, 92 + (1 - u) * 58, '#ff4545', 4.5);
+      }
+      if (intercept > 0) {
+        // Mid-air SAM sky-burst intercept fireball & falling flaming debris
+        explosionLightSpill25D(c, jx, jy, 275 * (0.5 + intercept * 0.6), 1205, '#ff7b24', 0.96 * (1 - intercept * 0.3));
+        ring(c, jx, jy, 38 + intercept * 290, '#fde047', 0.9 * (1 - intercept), 5.5);
+        sparks(c, jx, jy, t, 28, '#ffd066', 210);
+      }
+      c.restore();
       break;
     }
     case 'BRIDGE_CHARGE_ARM': {
@@ -2884,24 +3898,31 @@ function specOps(s: S) {
   switch (p.variant) {
     case 'HALO_NIGHT_DROP': {
       backdrop(s, 0.82);
-      // Moonlight bloom & distant altitude horizon glow
       glowAt(c, 840, 260, 340, '#a8cbff', 0.22);
-      // Distant glittering city skyline below
+
+      // 2.5D zooming city lights rising closer as diver plunges toward drop zone
+      const cityZoom = 0.82 + ease(u) * 0.38;
+      c.save();
+      c.translate(CX, 1840);
+      c.scale(cityZoom, cityZoom);
+      c.translate(-CX, -1840);
       skyline(s, 1840, 0.58, '#0b1324');
-      glowAt(c, CX, 1780, 520, '#ffae52', 0.14);
-      // Mid-altitude moonlit cloud deck rushing upward
+      c.restore();
+      glowAt(c, CX, 1780, 520, '#ffae52', 0.14 + u * 0.12);
+
       clouds(s, 960 - ((t * 46) % 240), 6, 0.14);
       clouds(s, 1340 - ((t * 78) % 280), 4, 0.1);
 
+      const chuteOpen = ease(clamp01((u - 0.76) / 0.22));
       const fallX = Math.sin(t * 2.4) * 14;
-      const fallY = 720 + u * 115 + Math.cos(t * 3.1) * 8;
-      const tilt = 0.16 + Math.sin(t * 2.1) * 0.04;
+      const fallY = 720 + u * 115 - chuteOpen * 95 + Math.cos(t * 3.1) * 8;
+      const tilt = (0.16 + Math.sin(t * 2.1) * 0.04) * (1 - chuteOpen * 0.65);
       const blink = Math.sin(t * 10) > 0.35;
 
-      // High-speed slipstream wind streaks behind operator
+      // High-speed slipstream wind streaks
       for (let i = 0; i < 24; i++) {
         const x = (i * 53 + 29) % SCENE_W;
-        const speed = 780 + (i % 5) * 210;
+        const speed = (780 + (i % 5) * 210) * (1 - chuteOpen * 0.55);
         const len = 70 + (i % 4) * 38;
         const y = SCENE_H - ((i * 173 + t * speed) % (SCENE_H + 220));
         c.strokeStyle = i % 3 === 0 ? 'rgba(185,220,255,0.22)' : 'rgba(255,255,255,0.12)';
@@ -2912,20 +3933,49 @@ function specOps(s: S) {
         c.stroke();
       }
 
-      // Detailed HALO operator silhouette with wingsuit webbing, O2 mask, straps, wrist altimeter
+      // Secondary parallax wingman diver at 0.62x depth scale
+      c.save();
+      c.translate(230 + Math.sin(t * 1.9) * 12, 540 + u * 85);
+      c.rotate(0.22);
+      c.scale(0.62, 0.62);
+      rrect(c, -32, -52, 64, 102, 16, b.armorShadow, 3.5);
+      c.beginPath();
+      c.arc(0, -76, 22, 0, Math.PI * 2);
+      fs(c, b.armor, 3);
+      if (blink) glowAt(c, 0, -98, 42, '#ff3535', 0.75);
+      c.restore();
+
       c.save();
       c.translate(CX + fallX, fallY);
       c.rotate(tilt);
 
-      // Wingsuit under-arm & leg membranes
+      // Deploying ram-air parachute canopy pop at u >= 0.76
+      if (chuteOpen > 0.02) {
+        const cw = 215 * chuteOpen;
+        const ch = 128 * chuteOpen;
+        c.strokeStyle = 'rgba(226,232,240,0.72)';
+        c.lineWidth = 2.4;
+        for (const rx of [-cw * 0.78, -cw * 0.35, cw * 0.35, cw * 0.78]) {
+          c.beginPath();
+          c.moveTo(rx * 0.25, -45);
+          c.lineTo(rx, -185 - ch * 0.35);
+          c.stroke();
+        }
+        poly(
+          c,
+          [[-cw, -185 - ch * 0.35], [-cw * 0.62, -235 - ch * 0.55], [0, -245 - ch * 0.58], [cw * 0.62, -235 - ch * 0.55], [cw, -185 - ch * 0.35], [cw * 0.75, -172 - ch * 0.25], [-cw * 0.75, -172 - ch * 0.25]],
+          b.armorHighlight,
+          4,
+        );
+      }
+
       poly(c, [[-34, -52], [-108, -86], [-96, -24], [-34, 42]], shadeHex(b.armor, -0.35), 3.5);
       poly(c, [[34, -52], [108, -86], [96, -24], [34, 42]], shadeHex(b.armor, -0.35), 3.5);
       poly(c, [[-26, 46], [-62, 136], [62, 136], [26, 46]], shadeHex(b.armor, -0.4), 3.5);
 
-      // Flapping harness straps
       for (const side of [-1, 1]) {
         const wave = Math.sin(t * 28 + side) * 14;
-        c.strokeStyle = INK;
+        c.strokeStyle = styleInk();
         c.lineWidth = 7;
         c.beginPath();
         c.moveTo(side * 24, -40);
@@ -2936,7 +3986,6 @@ function specOps(s: S) {
         c.stroke();
       }
 
-      // Articulated limbs (Borderlands heavy ink + armor fill + rim)
       const limbs: Array<[number, number, number, number]> = [
         [-26, -42, -96, -82],
         [26, -42, 96, -82],
@@ -2945,7 +3994,7 @@ function specOps(s: S) {
       ];
       c.lineCap = 'round';
       for (const [x0, y0, x1, y1] of limbs) {
-        c.strokeStyle = INK;
+        c.strokeStyle = styleInk();
         c.lineWidth = 26;
         c.beginPath();
         c.moveTo(x0, y0);
@@ -2962,12 +4011,10 @@ function specOps(s: S) {
         c.stroke();
       }
 
-      // Parachute main rig & torso armor pack
       rrect(c, -40, -64, 80, 126, 22, shadeHex(b.armor, -0.15), 4.5);
       rrect(c, -30, -50, 60, 96, 14, b.armorHighlight, 3);
-      // Faction tactical patch & rig webbing
       rrect(c, -26, -24, 52, 22, 5, b.primary, 2.5);
-      c.strokeStyle = INK;
+      c.strokeStyle = styleInk();
       c.lineWidth = 3;
       c.beginPath();
       c.moveTo(-36, 12);
@@ -2978,27 +4025,22 @@ function specOps(s: S) {
       c.lineTo(26, 46);
       c.stroke();
 
-      // Glowing wrist altimeter on left forearm
       rrect(c, -82, -78, 18, 12, 3, '#102418', 2);
       c.fillStyle = '#48ff98';
       c.fillRect(-79, -75, 12, 6);
       glowAt(c, -73, -72, 28, '#48ff98', 0.5);
 
-      // Tactical helmet, NVG visor & oxygen regulator hose
       c.beginPath();
       c.arc(0, -88, 28, 0, Math.PI * 2);
       fs(c, b.armor, 4);
-      // Helmet rim highlight
       c.strokeStyle = 'rgba(186,222,255,0.65)';
       c.lineWidth = 3;
       c.beginPath();
       c.arc(0, -88, 24, -Math.PI * 0.85, -Math.PI * 0.15);
       c.stroke();
-      // Visor + O2 mask
       rrect(c, -18, -96, 36, 12, 4, b.visor, 2.5);
       poly(c, [[-10, -82], [10, -82], [7, -64], [-7, -64]], '#1c232e', 2.5);
-      // Corrugated O2 hose curving to chest rig
-      c.strokeStyle = INK;
+      c.strokeStyle = styleInk();
       c.lineWidth = 9;
       c.beginPath();
       c.moveTo(4, -66);
@@ -3008,14 +4050,12 @@ function specOps(s: S) {
       c.lineWidth = 4.5;
       c.stroke();
 
-      // Helmet IR strobe beacon
       rrect(c, -8, -118, 16, 8, 2, blink ? '#ff4444' : '#582020', 2);
       if (blink) {
         glowAt(c, 0, -114, 92, '#ff3535', 0.92);
       }
       c.restore();
 
-      // Foreground fast cloud wisp passing camera for extreme altitude parallax
       clouds(s, 620 - ((t * 140) % 420), 2, 0.08);
       break;
     }
@@ -3578,21 +4618,30 @@ function specOps(s: S) {
     }
     case 'BLACKHAWK_FAST_ROPE': {
       backdrop(s, 0.62);
-      // Night urban raid skyline
       skyline(s, 1480, 0.48, '#161f33');
 
-      // Foreground target concrete rooftop with parapet, HVAC units & enemy flag
+      // 2.5D steeper push-in toward contested rooftop raid
+      const raidZoom = 1 + ease(u) * 0.08;
+      c.save();
+      c.translate(CX, 1080);
+      c.scale(raidZoom, raidZoom);
+      c.translate(-CX, -1080);
+
+      // Foreground target concrete rooftop with parapet, HVAC units & enemy defenders
       rrect(c, 90, 1230, 900, 300, 6, '#2d3545', 5);
       rrect(c, 90, 1222, 900, 22, 4, '#434d60', 4);
-      // Rooftop HVAC & skylight details
       rrect(c, 150, 1170, 110, 56, 5, '#4c566a', 3.5);
       rrect(c, 710, 1184, 78, 42, 4, '#3d4658', 3);
       drawMountedFlag(c, r, 865, 1226, 56, t, { mount: 'pole', staffHeight: 195, flip: true });
+      // Red rooftop defenders returning fire from parapet
+      soldier(s, r, 795, 1222, 0.72, 1.2, 'rifle', true);
+      if (u > 0.22 && Math.sin(t * 34) > 0.15) {
+        muzzleFlash(c, 756, 1178, -2.15, 0.68, t, r.tracer);
+      }
 
       const hx = CX - 50 + Math.sin(t * 1.3) * 14;
       const hy = 560 + Math.sin(t * 2.8) * 10;
 
-      // Sweeping helicopter searchlight cone illuminating rooftop
       const searchAng = Math.sin(t * 1.4) * 0.2;
       c.save();
       c.translate(hx + 90, hy + 46);
@@ -3612,7 +4661,6 @@ function specOps(s: S) {
       c.restore();
       glowAt(c, hx + 90, hy + 46, 52, '#e6f6ff', 0.85);
 
-      // Swirling rotor-wash dust on the rooftop
       for (let i = 0; i < 8; i++) {
         const k = (t * 0.9 + i / 8) % 1;
         const dir = i % 2 === 0 ? -1 : 1;
@@ -3622,11 +4670,10 @@ function specOps(s: S) {
         c.fill();
       }
 
-      // Braided fast-ropes & articulated Blue spec-ops sliding down
       for (let i = 0; i < 2; i++) {
         const rx = hx - 30 + i * 86;
         const sway = Math.sin(t * 4.5 + i * 1.8) * 9;
-        c.strokeStyle = INK;
+        c.strokeStyle = styleInk();
         c.lineWidth = 9;
         c.beginPath();
         c.moveTo(rx, hy + 28);
@@ -3640,10 +4687,15 @@ function specOps(s: S) {
         const sy = hy + 110 + pSlide * (1215 - hy - 110);
         const sx = rx + sway * Math.sin(pSlide * Math.PI) * 0.65;
         soldier(s, b, sx, sy, 0.78, i + 0.5, 'rifle');
+        if (u > 0.35 && Math.sin(t * 26 + i * 2) > 0.35) {
+          muzzleFlash(c, sx + 34, sy - 48, 0.42, 0.62, t, b.tracer);
+        }
       }
 
-      // Upgraded close-up tactical Blackhawk helicopter with spinning rotor blur & rim lighting
+      // Crossfire tracer streaks between parapet and descending operators
+      chaosTracersAndDebris25D(s, 1180, 0.65, 22);
       heli(s, b, hx, hy, 1.85, false);
+      c.restore();
       break;
     }
     default: {
@@ -4104,37 +5156,53 @@ function marching(s: S) {
   c.translate(0, vibeY);
   backdrop(s, 0.62);
   clouds(s, 330, 5, 0.18);
+  parallaxMidground25D(s, 1015, { samSilhouettes: false, smokePlumes: 3, shiftDir: -1 });
   mountains(s, 1015, shadeHex(LIGHTS[p.light].ground, -0.22), 235, 2.4, true);
   ground(s, 1015, 0);
-  roadBand(s, 1090, 210);
 
   if (!isArmor) {
-    // Distant opposing infantry flank
-    for (let i = 0; i < 6; i++) {
-      soldier(s, r, 990 - i * 74 - ((t * 22) % 74), 1042, 0.5, i, i === 0 ? 'flag' : 'rifle', true);
+    // 2.5D converging perspective military avenue + horizon artillery flashes
+    const vpX = CX;
+    const roadTopY = 1020;
+    const roadBotY = 1480;
+    poly(
+      c,
+      [[vpX - 85, roadTopY], [vpX + 85, roadTopY], [vpX + 490, roadBotY], [vpX - 490, roadBotY]],
+      s.stylePreset === 'BLOOD_DRAGON_NEON' ? '#140633' : '#2d333d',
+      3,
+    );
+    // Distant artillery horizon flashes on opposing ridge
+    const artFlash = Math.sin(t * 7.5) > 0.68 ? (Math.sin(t * 7.5) - 0.68) * 3.1 : 0;
+    if (artFlash > 0.05) {
+      explosionLightSpill25D(c, 810, 995, 160, 1025, '#ff8b2c', 0.65 * artFlash);
     }
-    // Kick-up marching dust band
-    for (let i = 0; i < 7; i++) {
-      dust(c, 120 + i * 150 + ((t * 36) % 80), 1255, 0.55, 3);
+    for (let i = 0; i < 4; i++) {
+      soldier(s, r, 960 - i * 68 - ((t * 18) % 68), 1028, 0.44, i, i === 0 ? 'flag' : 'rifle', true);
     }
-    // Layered marching battalion rows
-    const rows = [
-      { y: 1118, k: 0.82 },
-      { y: 1192, k: 0.94 },
-      { y: 1265, k: 1.06 },
+
+    // 2.5D approaching battalion column scaling smoothly from 0.42x (far ridge) to 1.38x (foreground)
+    const ranks = [
+      { depth: 0.14, k: 0.46, y: 1058, count: 4 },
+      { depth: 0.36, k: 0.68, y: 1126, count: 4 },
+      { depth: 0.64, k: 0.96, y: 1218, count: 4 },
+      { depth: 0.94, k: 1.32, y: 1335, count: 3 },
     ];
-    rows.forEach((row, ri) => {
-      for (let i = 0; i < 5; i++) {
-        const x = 140 + i * 192 + ((t * 42 + ri * 32) % 42) - 21 + Math.sin(u * 6) * 4;
-        soldier(s, b, x, row.y, row.k, i + ri * 2, ri === 1 && i === 2 ? 'flag' : 'rifle');
+    ranks.forEach((rank, ri) => {
+      const spread = lerp(64, 210, rank.depth);
+      const bobX = Math.sin(t * 2.2 + ri) * 6 * rank.depth;
+      for (let i = 0; i < rank.count; i++) {
+        const offsetIdx = i - (rank.count - 1) / 2;
+        const sx = vpX + offsetIdx * spread + bobX;
+        const sy = rank.y + (u * 26 * rank.depth);
+        dust(c, sx - 16 * rank.k, sy + 6, rank.k * 0.48, 2);
+        soldier(s, b, sx, sy, rank.k, i + ri * 1.7, ri === 2 && i === 1 ? 'flag' : 'rifle');
       }
     });
   } else {
-    // Far opposing armor ridge column
+    roadBand(s, 1090, 210);
     for (let i = 0; i < 3; i++) {
       tank(s, r, 890 - i * 128, 1022, 0.34, true, 0, i === 0);
     }
-    // Foreground heavy armor column rolling with exhaust & tread dust clouds
     for (let i = 0; i < 4; i++) {
       const k = 0.54 + i * 0.19;
       const x = ((u * 520 + 90 + i * 240) % 1340) - 120;
@@ -4786,55 +5854,169 @@ export function drawArchetype(
   p: SceneParams,
   opts: SceneRenderOptions = {},
 ): void {
-  const isBeatOne = Boolean(opts.isBeatOne);
-  const baseOffset = isBeatOne ? clamp01(opts.progressOffset ?? 0.38) : 0;
-  const rawU = clamp01(t / Math.max(0.001, duration));
-  const u = isBeatOne ? clamp01(baseOffset + rawU * (1 - baseOffset)) : rawU;
-  const effT = isBeatOne ? t + 1.25 : t;
-  const s: S = { c, t: effT, u, b: themes.blue, r: themes.red, p };
+  const prevStyle = _activeStyle;
+  const activeStyle: StylePreset = opts.stylePreset ?? 'BORDERLANDS_INK';
+  _activeStyle = activeStyle;
 
-  c.save();
-  c.lineJoin = 'round';
-  c.lineCap = 'round';
-  c.textBaseline = 'alphabetic';
-  c.textAlign = 'left';
+  try {
+    const isBeatOne = Boolean(opts.isBeatOne);
+    const baseOffset = isBeatOne ? clamp01(opts.progressOffset ?? 0.38) : 0;
+    const rawU = clamp01(t / Math.max(0.001, duration));
+    const u = isBeatOne ? clamp01(baseOffset + rawU * (1 - baseOffset)) : rawU;
+    const effT = isBeatOne ? t + 1.25 : t;
+    const s: S = { c, t: effT, u, b: themes.blue, r: themes.red, p, stylePreset: activeStyle };
 
-  if (isBeatOne) {
-    const pushK = clamp01(t / 1.8);
-    const zoom = 1 + ease(pushK) * 0.065;
     c.save();
-    c.translate(CX, CY);
-    c.scale(zoom, zoom);
-    c.translate(-CX, -CY);
-    const drawer = PASS3[p.variant] ?? ARCHETYPE_DRAWERS[kind];
-    drawer(s);
-    c.restore();
-  } else {
-    const drawer = PASS3[p.variant] ?? ARCHETYPE_DRAWERS[kind];
-    drawer(s);
-  }
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.textBaseline = 'alphabetic';
+    c.textAlign = 'left';
 
-  vignette(c, p.light === 'day' ? 0.3 : 0.5);
-  if (isBeatOne && t < 2.0) {
-    drawBeatOneHook(s, t);
+    const hhFloatX = Math.sin(effT * 1.45) * 4.5 + Math.cos(effT * 2.7) * 1.8;
+    const hhFloatY = Math.cos(effT * 1.15) * 3.5 + Math.sin(effT * 2.3) * 1.4;
+    const hhFloatRot = Math.sin(effT * 0.9) * 0.0038;
+
+    if (isBeatOne) {
+      const pushK = clamp01(t / 1.8);
+      const zoom = 1.015 + springEase(pushK) * 0.065;
+      c.save();
+      c.translate(CX + hhFloatX, CY + hhFloatY);
+      c.rotate(hhFloatRot);
+      c.scale(zoom, zoom);
+      c.translate(-CX, -CY);
+      const drawer = PASS3[p.variant] ?? ARCHETYPE_DRAWERS[kind];
+      drawer(s);
+      c.restore();
+    } else {
+      c.save();
+      c.translate(CX + hhFloatX, CY + hhFloatY);
+      c.rotate(hhFloatRot);
+      c.scale(1.015, 1.015);
+      c.translate(-CX, -CY);
+      const drawer = PASS3[p.variant] ?? ARCHETYPE_DRAWERS[kind];
+      drawer(s);
+      c.restore();
+    }
+
+    // Layer (d) 1.3x foreground 2.5D dust/embers/tracers for action archetypes
+    if (!isQuietOrInteriorVariant(p.variant)) {
+      const isCombatHeavy =
+        kind === 'armor_mountain' ||
+        kind === 'air_orbital' ||
+        kind === 'spec_ops_urban' ||
+        kind === 'naval_chokepoint' ||
+        p.variant === 'CUTSCENE_FALLEN_BROTHER' ||
+        p.variant === 'CUTSCENE_EVAC_LAST_SEAT';
+      foregroundChaos25D(s, isCombatHeavy ? 0.74 : 0.45, p.light === 'thermal' || p.light === 'night');
+    }
+
+    // Native Style Pack finishing pass (CRT scanlines, FLIR reticle, halftone border, doc ash)
+    if (activeStyle === 'BLOOD_DRAGON_NEON') {
+      c.fillStyle = 'rgba(11, 3, 32, 0.2)';
+      for (let sy = 0; sy < SCENE_H; sy += 6) {
+        c.fillRect(0, sy, SCENE_W, 1.5);
+      }
+    } else if (activeStyle === 'FLIR_RECON') {
+      c.strokeStyle = 'rgba(255, 176, 32, 0.56)';
+      c.lineWidth = 2;
+      const rx = CX;
+      const ry = CY + Math.sin(effT * 1.8) * 3;
+      c.beginPath();
+      c.arc(rx, ry, 86, 0, Math.PI * 2);
+      c.moveTo(rx - 118, ry);
+      c.lineTo(rx - 52, ry);
+      c.moveTo(rx + 52, ry);
+      c.lineTo(rx + 118, ry);
+      c.moveTo(rx, ry - 118);
+      c.lineTo(rx, ry - 52);
+      c.moveTo(rx, ry + 52);
+      c.lineTo(rx, ry + 118);
+      c.stroke();
+    } else if (activeStyle === 'BORDERLANDS_INK') {
+      c.fillStyle = 'rgba(9, 13, 22, 0.14)';
+      for (let hx = 36; hx < SCENE_W; hx += 64) {
+        for (const hy of [140, 196, SCENE_H - 196, SCENE_H - 140]) {
+          c.beginPath();
+          c.arc(hx, hy, 4, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
+    }
+
+    vignette(c, p.light === 'day' && activeStyle === 'BORDERLANDS_INK' ? 0.3 : 0.52);
+    if (isBeatOne && t < 2.0) {
+      drawBeatOneHook(s, t, opts);
+    }
+    if (opts.burnInCaptions) {
+      caption(s);
+    }
+    c.restore();
+  } finally {
+    _activeStyle = prevStyle;
   }
-  caption(s);
-  c.restore();
 }
 
 // ═════════════════════════ PASS 3 — scenes 43–83 ═════════════════════════
 
 function ground(s: S, y: number, k = 0) {
-  const { c, p } = s;
-  const base = shadeHex(LIGHTS[p.light].ground, k);
+  const { c, p, stylePreset } = s;
+  if (stylePreset === 'BLOOD_DRAGON_NEON') {
+    const g = c.createLinearGradient(0, y, 0, SCENE_H);
+    g.addColorStop(0, '#18053b');
+    g.addColorStop(0.35, '#0d0324');
+    g.addColorStop(1, '#04010c');
+    c.fillStyle = g;
+    c.fillRect(0, y, SCENE_W, SCENE_H - y);
+
+    // Perspective neon synthwave grid floor
+    c.save();
+    c.beginPath();
+    c.rect(0, y, SCENE_W, SCENE_H - y);
+    c.clip();
+    c.strokeStyle = 'rgba(255, 42, 133, 0.52)';
+    c.lineWidth = 2;
+    for (let i = -12; i <= 12; i++) {
+      c.beginPath();
+      c.moveTo(CX + i * 26, y);
+      c.lineTo(CX + i * 195, SCENE_H);
+      c.stroke();
+    }
+    c.strokeStyle = 'rgba(0, 245, 255, 0.42)';
+    c.lineWidth = 1.8;
+    const hSpan = SCENE_H - y;
+    for (let row = 1; row <= 11; row++) {
+      const gy = y + Math.pow(row / 11, 1.85) * hSpan;
+      c.beginPath();
+      c.moveTo(0, gy);
+      c.lineTo(SCENE_W, gy);
+      c.stroke();
+    }
+    c.strokeStyle = '#ff2a85';
+    c.lineWidth = 3.2;
+    c.beginPath();
+    c.moveTo(0, y);
+    c.lineTo(SCENE_W, y);
+    c.stroke();
+    c.restore();
+    return;
+  }
+
+  const base =
+    stylePreset === 'WAR_DOC_MUTED'
+      ? shadeHex('#3a4046', k * 0.5)
+      : stylePreset === 'FLIR_RECON'
+        ? shadeHex('#0d141e', k * 0.5)
+        : shadeHex(LIGHTS[p.light].ground, k);
   const g = c.createLinearGradient(0, y, 0, SCENE_H);
   g.addColorStop(0, shadeHex(base, 0.14));
   g.addColorStop(0.28, base);
   g.addColorStop(1, shadeHex(base, -0.34));
   c.fillStyle = g;
   c.fillRect(0, y, SCENE_W, SCENE_H - y);
-  // Subtle horizon atmospheric blend + ground contour stripes
-  c.fillStyle = withAlpha(LIGHTS[p.light].glow, p.light === 'night' ? 0.06 : 0.14);
+  c.fillStyle = withAlpha(
+    stylePreset === 'FLIR_RECON' ? '#64748b' : stylePreset === 'WAR_DOC_MUTED' ? '#94a3b8' : LIGHTS[p.light].glow,
+    p.light === 'night' ? 0.06 : 0.14,
+  );
   c.fillRect(0, y, SCENE_W, 24);
   c.fillStyle = 'rgba(0,0,0,0.08)';
   for (let i = 0; i < 6; i++) {
@@ -4843,27 +6025,23 @@ function ground(s: S, y: number, k = 0) {
 }
 
 function roadBand(s: S, y: number, h: number) {
-  const { c, t } = s;
-  // Gravel shoulders
+  const { c, t, stylePreset } = s;
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   c.fillStyle = 'rgba(20,18,16,0.38)';
   c.fillRect(0, y - 10, SCENE_W, h + 20);
-  // Textured asphalt surface
   const rg = c.createLinearGradient(0, y, 0, y + h);
-  rg.addColorStop(0, '#444a56');
-  rg.addColorStop(0.5, '#313640');
-  rg.addColorStop(1, '#232730');
+  rg.addColorStop(0, isNeon ? '#1a0b3a' : '#444a56');
+  rg.addColorStop(0.5, isNeon ? '#0f0526' : '#313640');
+  rg.addColorStop(1, isNeon ? '#080217' : '#232730');
   c.fillStyle = rg;
   c.fillRect(0, y, SCENE_W, h);
-  // Tire track wear lanes
   c.fillStyle = 'rgba(0,0,0,0.16)';
   c.fillRect(0, y + h * 0.22, SCENE_W, h * 0.16);
   c.fillRect(0, y + h * 0.62, SCENE_W, h * 0.16);
-  // Crisp outer edge lines
-  c.fillStyle = 'rgba(235,240,248,0.34)';
+  c.fillStyle = isNeon ? '#00f5ff' : 'rgba(235,240,248,0.34)';
   c.fillRect(0, y + 6, SCENE_W, 3);
   c.fillRect(0, y + h - 9, SCENE_W, 3);
-  // Animated dashed centerline
-  c.strokeStyle = 'rgba(255,214,102,0.65)';
+  c.strokeStyle = isNeon ? '#ff2a85' : stylePreset === 'FLIR_RECON' ? 'rgba(255,176,32,0.55)' : 'rgba(255,214,102,0.65)';
   c.lineWidth = 4.5;
   c.setLineDash([42, 30]);
   c.lineDashOffset = -t * 72;
@@ -4876,23 +6054,30 @@ function roadBand(s: S, y: number, h: number) {
 
 function dust(c: C, x: number, y: number, k: number, n = 6) {
   for (let d = 0; d < n; d++) {
-    c.fillStyle = `rgba(175,154,122,${Math.max(0.03, 0.24 - d * 0.036)})`;
+    c.fillStyle =
+      _activeStyle === 'WAR_DOC_MUTED'
+        ? `rgba(148,156,168,${Math.max(0.05, 0.34 - d * 0.04)})`
+        : `rgba(175,154,122,${Math.max(0.03, 0.24 - d * 0.036)})`;
     c.beginPath();
     c.arc(x - d * 34 * k, y - d * 5, (20 + d * 7) * k, 0, Math.PI * 2);
     c.fill();
   }
 }
 
-function heli(s: S, th: FactionTheme, x: number, y: number, k: number, flip = false) {
-  const { c, t } = s;
+function heli(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false) {
+  const { c, t, stylePreset } = s;
+  const th = styleTheme(s, rawTh);
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
   const hover = Math.sin(t * 3.6 + x * 0.02) * 5;
   c.save();
   c.translate(x, y + hover);
   c.scale(flip ? -k : k, k);
 
-  // Landing skids & struts
-  c.strokeStyle = INK;
-  c.lineWidth = 5;
+  if (isFlir) glowAt(c, -20, -24, 58, '#ffb020', 0.65);
+
+  c.strokeStyle = isNeon ? th.primary : styleInk();
+  c.lineWidth = 5 * styleLwScale();
   c.beginPath();
   c.moveTo(-34, 28);
   c.lineTo(38, 28);
@@ -4902,10 +6087,9 @@ function heli(s: S, th: FactionTheme, x: number, y: number, k: number, flip = fa
   c.lineTo(22, 28);
   c.stroke();
 
-  // Tail boom, stabilizer fin & spinning tail rotor blur disc
   poly(c, [[-68, -2], [-146, -10], [-146, 2], [-64, 12]], th.armor, 3.2);
   poly(c, [[-144, -10], [-154, -38], [-138, -38], [-128, -8]], th.primary, 2.5);
-  c.fillStyle = 'rgba(225,238,250,0.42)';
+  c.fillStyle = isNeon ? withAlpha(th.primary, 0.35) : 'rgba(225,238,250,0.42)';
   c.beginPath();
   c.arc(-146, -24, 18, 0, Math.PI * 2);
   c.fill();
@@ -4917,54 +6101,51 @@ function heli(s: S, th: FactionTheme, x: number, y: number, k: number, flip = fa
   c.lineTo(-146 - Math.cos(trA) * 16, -24 - Math.sin(trA) * 16);
   c.stroke();
 
-  // Main gunship/utility fuselage with panel seams & rim highlight
   poly(c, [[-74, 0], [-30, -25], [46, -20], [64, 6], [22, 22], [-62, 16]], th.armor, 3.4);
-  // Engine turbine cowling
-  rrect(c, -40, -30, 56, 12, 5, th.armorHighlight, 2.5);
-  // Stub weapon wing & rocket pod
+  rrect(c, -40, -30, 56, 12, 5, isFlir ? '#f59e0b' : th.armorHighlight, 2.5);
   rrect(c, -18, 4, 34, 10, 4, shadeHex(th.armor, -0.25), 2.2);
-  // Armored cockpit glazing + specular glint
-  poly(c, [[16, -18], [46, -15], [56, 3], [16, 5]], '#b9e2ff', 2.4);
+  poly(c, [[16, -18], [46, -15], [56, 3], [16, 5]], isNeon ? th.visor : isFlir ? '#fef08a' : '#b9e2ff', 2.4);
   c.strokeStyle = 'rgba(255,255,255,0.85)';
   c.lineWidth = 2;
   c.beginPath();
   c.moveTo(24, -13);
   c.lineTo(42, -11);
   c.stroke();
-  // Nose FLIR chin turret & anti-collision beacon
   c.beginPath();
   c.arc(58, 12, 7, 0, Math.PI * 2);
   fs(c, '#1e2634', 2);
   if (Math.sin(t * 9) > 0.3) glowAt(c, -144, -38, 22, '#ff3b3b', 0.85);
 
-  // Rotor mast + translucent high-speed main rotor blur disc
-  c.strokeStyle = INK;
-  c.lineWidth = 6;
+  c.strokeStyle = styleInk();
+  c.lineWidth = 6 * styleLwScale();
   c.beginPath();
   c.moveTo(-10, -28);
   c.lineTo(-10, -42);
   c.stroke();
-  c.fillStyle = 'rgba(225,238,250,0.28)';
+  c.fillStyle = isNeon ? withAlpha(th.primary, 0.3) : 'rgba(225,238,250,0.28)';
   c.beginPath();
   c.ellipse(-10, -42, 148, 8, 0, 0, Math.PI * 2);
   c.fill();
   const sw = Math.cos(t * 58) * 144;
-  c.fillStyle = 'rgba(255,255,255,0.72)';
+  c.fillStyle = isNeon ? th.primary : 'rgba(255,255,255,0.72)';
   c.fillRect(-10 - Math.abs(sw) - 18, -44.5, (Math.abs(sw) + 18) * 2, 4.5);
 
   c.restore();
 }
 
-function truck(s: S, th: FactionTheme, x: number, y: number, k: number, flip: boolean, cargo: 'gun' | 'fuel' | 'missile' | 'troops' | 'tank', ang = 0.4) {
-  const { c, t } = s;
+function truck(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip: boolean, cargo: 'gun' | 'fuel' | 'missile' | 'troops' | 'tank', ang = 0.4) {
+  const { c, t, stylePreset } = s;
+  const th = styleTheme(s, rawTh);
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
   const vibe = Math.sin(t * 26 + x * 0.05) * 0.9;
   const wheelA = t * 9.5;
   c.save();
   c.translate(x, y);
   c.scale(flip ? -k : k, k);
 
-  // Grounded contact shadow beneath wheels
   contactShadow(c, 5, 39, 134, 11, 0.48);
+  if (isFlir) glowAt(c, 92, -20, 48, '#ffb020', 0.52);
 
   c.translate(0, vibe);
   rrect(c, -122, -6, 254, 22, 8, '#20252e', 3.4);
@@ -4974,7 +6155,7 @@ function truck(s: S, th: FactionTheme, x: number, y: number, k: number, flip: bo
     fs(c, '#161a22', 3);
     c.beginPath();
     c.arc(wx, 20, 8.5, 0, Math.PI * 2);
-    fs(c, '#6b7482', 2);
+    fs(c, isNeon ? th.primary : '#6b7482', 2);
     c.strokeStyle = '#1b2028';
     c.lineWidth = 2;
     c.beginPath();
@@ -4982,9 +6163,8 @@ function truck(s: S, th: FactionTheme, x: number, y: number, k: number, flip: bo
     c.lineTo(wx - Math.cos(wheelA) * 7, 20 - Math.sin(wheelA) * 7);
     c.stroke();
   }
-  // Armored cab + windshield glare + headlight
   poly(c, [[60, -6], [60, -64], [102, -64], [130, -24], [130, -6]], th.armorHighlight, 3.4);
-  poly(c, [[74, -55], [99, -55], [116, -28], [74, -28]], '#bce3ff', 2.2);
+  poly(c, [[74, -55], [99, -55], [116, -28], [74, -28]], isNeon ? th.visor : '#bce3ff', 2.2);
   c.strokeStyle = 'rgba(255,255,255,0.72)';
   c.lineWidth = 2;
   c.beginPath();
@@ -5001,37 +6181,23 @@ function truck(s: S, th: FactionTheme, x: number, y: number, k: number, flip: bo
     fs(c, th.armor, 3.5);
     c.fillStyle = th.primary;
     c.fillRect(-60, -68, 14, 54);
-    c.strokeStyle = 'rgba(255,255,255,0.5)';
-    c.lineWidth = 2.4;
-    c.beginPath();
-    c.moveTo(-92, -62);
-    c.lineTo(24, -62);
-    c.stroke();
   } else if (cargo === 'troops') {
     poly(c, [[-116, -16], [-116, -78], [-30, -86], [52, -78], [52, -16]], shadeHex(th.armor, -0.1), 3.5);
     c.fillStyle = th.primary;
     c.fillRect(-116, -48, 168, 6);
-    c.strokeStyle = 'rgba(0,0,0,0.28)';
-    c.lineWidth = 2;
-    for (let rx = -84; rx <= 24; rx += 36) {
-      c.beginPath();
-      c.moveTo(rx, -78);
-      c.lineTo(rx, -18);
-      c.stroke();
-    }
   } else if (cargo === 'gun') {
     rrect(c, -92, -42, 92, 30, 6, th.armor, 3.2);
     c.save();
     c.translate(-30, -34);
     c.rotate(-ang);
-    rrect(c, -10, -8, 194, 15, 5, shadeHex(th.armor, -0.38), 3);
+    rrect(c, -10, -8, 194, 15, 5, isFlir ? '#f59e0b' : shadeHex(th.armor, -0.38), 3);
     c.restore();
   } else if (cargo === 'missile') {
     rrect(c, -112, -34, 152, 22, 6, th.armor, 3.2);
     c.save();
     c.translate(-100, -34);
     c.rotate(-ang);
-    rrect(c, 0, -22, 222, 40, 14, '#d8dde6', 3.5);
+    rrect(c, 0, -22, 222, 40, 14, isNeon ? '#1a0a3d' : '#d8dde6', 3.5);
     poly(c, [[222, -22], [264, -2], [222, 18]], th.primary, 3);
     c.fillStyle = th.primary;
     c.fillRect(110, -22, 16, 40);
@@ -5048,11 +6214,11 @@ function truck(s: S, th: FactionTheme, x: number, y: number, k: number, flip: bo
   }
   c.restore();
   const dir = flip ? -1 : 1;
-  drawMountedFlag(c, th, x + dir * 92 * k, y + vibe * k - 64 * k, 30 * k, t, {
+  drawMountedFlag(c, rawTh, x + dir * 92 * k, y + vibe * k - 64 * k, 30 * k, t, {
     mount: 'turret',
     staffHeight: 70 * k,
     flip,
-    side: sideOf(s, th),
+    side: sideOf(s, rawTh),
   });
 }
 
@@ -6027,10 +7193,15 @@ const PASS3: Record<string, (s: S) => void> = {
   },
   MISSILE_PARADE_ERECT(s) {
     const { c, t, u, b } = s;
+    const e = ease(clamp01(u / 0.52));
+    const launchP = clamp01((u - 0.54) / 0.46);
+    const launchShake = launchP > 0 ? Math.sin(t * 92) * (6 * (1 - launchP * 0.6)) : 0;
+
+    c.save();
+    c.translate(launchShake * 0.5, Math.abs(launchShake) * 0.6);
     backdrop(s, 0.62);
     clouds(s, 340, 4, 0.16);
     skyline(s, 1135, 0.36, '#232c40');
-    // Ceremonial avenue floodlight beams
     for (const sx of [260, 820]) {
       const beam = c.createLinearGradient(sx, 1140, sx, 460);
       beam.addColorStop(0, 'rgba(220,238,255,0.22)');
@@ -6041,12 +7212,33 @@ const PASS3: Record<string, (s: S) => void> = {
     }
     ground(s, 1135, 0.04);
     roadBand(s, 1165, 130);
-    const e = ease(clamp01(u * 1.4));
-    for (let i = 0; i < 2; i++) {
-      truck(s, b, 330 + i * 440, 1205, 1.24, false, 'missile', 0.15 + e * 0.96);
+
+    // Lead TEL remains erected while rear TEL fires cold-launch ICBM skyward at u >= 0.54
+    truck(s, b, 330, 1205, 1.24, false, 'missile', 0.15 + e * 1.18);
+    if (launchP === 0) {
+      truck(s, b, 770, 1205, 1.24, false, 'missile', 0.15 + e * 1.18);
+    } else {
+      truck(s, b, 770, 1205, 1.24, false, 'fuel', 0);
+      const lx = 688;
+      const ly = lerp(1080, 140, Math.pow(launchP, 1.18));
+      explosionLightSpill25D(c, lx, 1160, 260, 1225, '#ff8b2c', 0.92 * (1 - launchP * 0.35));
+      for (let sk = 0; sk < 10; sk++) {
+        const sf = (launchP * 1.6 + sk * 0.1) % 1;
+        c.fillStyle = `rgba(235,242,250,${0.56 * (1 - sf)})`;
+        c.beginPath();
+        c.arc(lx + Math.sin(sk * 2.1) * (42 + sf * 130), 1168 - sf * 75, 28 + sf * 56, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.save();
+      c.translate(lx, ly);
+      c.rotate(-Math.PI / 2);
+      c.scale(1.6, 1.6);
+      missile(c, 0, 0, 0, 1, '#e8edf5', t, true);
+      c.restore();
     }
     drawMountedFlag(c, b, 92, 1140, 62, t, { mount: 'pole', staffHeight: 255, side: 'blue' });
     drawMountedFlag(c, b, 988, 1140, 62, t, { mount: 'pole', staffHeight: 255, flip: true, side: 'blue' });
+    c.restore();
   },
   BRIDGE_PONTOON_CROSSING(s) {
     const { c, t, u, b, r } = s;
@@ -7130,27 +8322,25 @@ const PASS3: Record<string, (s: S) => void> = {
   },
   JET_HANGAR_SCRAMBLE(s) {
     const { c, t, u, b } = s;
-    const rumble = u > 0.35 ? Math.sin(t * 48) * 2.2 : 0;
+    const rumble = u > 0.32 ? Math.sin(t * 58) * (2.6 + u * 2.8) : 0;
     c.save();
-    c.translate(0, rumble);
+    c.translate(rumble * 0.4, rumble);
     backdrop(s, 0.62);
     clouds(s, 360, 4, 0.16);
+    parallaxMidground25D(s, 1240, { samSilhouettes: true, smokePlumes: 2, shiftDir: -1 });
     ground(s, 1240, 0.03);
-    // Wet tarmac apron with subtle light reflections
     const apron = c.createLinearGradient(0, 1240, 0, SCENE_H);
     apron.addColorStop(0, '#323946');
     apron.addColorStop(1, '#1b2029');
     c.fillStyle = apron;
     c.fillRect(0, 1240, SCENE_W, SCENE_H - 1240);
 
-    // Hardened arched concrete aircraft shelter (HAS) with ribbed steel blast walls
-    contactShadow(c, CX, 1254, 480, 28, 0.5);
+    // Hardened arched concrete aircraft shelter (HAS) with angled 2.5D shadow
+    angledShadow25D(c, CX, 1254, 495, 30, 32, 0.54);
     poly(c, [[52, 1245], [52, 760], [180, 610], [900, 610], [1028, 760], [1028, 1245]], '#4a5363', 5);
     c.fillStyle = 'rgba(255,255,255,0.14)';
     c.fillRect(180, 614, 720, 12);
-    // Deep shadowed hangar interior bay
     rrect(c, 146, 756, 788, 488, 6, '#131822', 5);
-    // Warm overhead hangar bay sodium lights spilling forward onto the jet
     for (const lx of [320, CX, 760]) {
       rrect(c, lx - 44, 770, 88, 14, 3, '#fff0c2', 2);
       glowAt(c, lx, 830, 220, '#ffcf7a', 0.24);
@@ -7159,17 +8349,19 @@ const PASS3: Record<string, (s: S) => void> = {
     // Spinning crimson scramble klaxon beacon above shelter door
     const pulse = 0.5 + 0.5 * Math.sin(t * 10);
     rrect(c, CX - 22, 668, 44, 34, 8, pulse > 0.5 ? '#ff3c3c' : '#6c1e1e', 3);
-    glowAt(c, CX, 685, 190, '#ff3030', 0.32 + 0.44 * pulse);
+    glowAt(c, CX, 685, 200, '#ff3030', 0.34 + 0.46 * pulse);
 
-    // Afterburning Blue fighter scrambling rapidly out of the shelter
+    // Afterburning Blue fighter scrambling rapidly with radial tarmac exhaust spill
     const jx = 290 + ease(u) * 510;
-    if (u > 0.35) {
-      glowAt(c, jx - 170, 1185, 175, '#ff9830', 0.62);
+    if (u > 0.32) {
+      explosionLightSpill25D(c, jx - 175, 1185, 210, 1265, '#ff9830', 0.72);
+      sparks(c, jx - 165, 1205, t, 14, '#ffbe55', 110);
     }
-    contactShadow(c, jx, 1248, 180, 24, 0.55);
-    jet(s, b, jx, 1180, 1.65, false, u > 0.35 ? 1 : 0.25);
+    angledShadow25D(c, jx, 1248, 192, 24, 28, 0.56);
+    jet(s, b, jx, 1180, 1.65, false, u > 0.35 ? 1.15 : 0.25);
 
-    // Grounded shelter security guards
+    angledShadow25D(c, 192, 1296, 26, 7, 14, 0.45);
+    angledShadow25D(c, 888, 1296, 26, 7, 14, 0.45);
     soldier(s, b, 192, 1272, 0.96, 0, 'rifle');
     soldier(s, b, 888, 1272, 0.96, 2, 'rifle', true);
     drawMountedFlag(c, b, 955, 1250, 62, t, { mount: 'pole', staffHeight: 280, side: 'blue' });
@@ -9207,7 +10399,13 @@ const PASS3: Record<string, (s: S) => void> = {
   },
   EXOATMOSPHERE_INTERCEPT(s) {
     const { c, t, u, b, r } = s;
-    // Orbital starfield & luminous curved Earth limb
+    const impU = 0.64;
+    const post = clamp01((u - impU) / (1 - impU));
+    const impactShake = u >= impU && post < 0.72 ? Math.sin(t * 102) * (11 * (1 - post / 0.72)) : 0;
+
+    c.save();
+    c.translate(impactShake, impactShake * 0.7);
+    // Layer (a) 0.2x Orbital starfield & luminous curved Earth limb
     const bg = c.createLinearGradient(0, 0, 0, SCENE_H);
     bg.addColorStop(0, '#02040a');
     bg.addColorStop(0.65, '#071226');
@@ -9215,17 +10413,16 @@ const PASS3: Record<string, (s: S) => void> = {
     c.fillStyle = bg;
     c.fillRect(0, 0, SCENE_W, SCENE_H);
 
-    // Crisp twinkling stars
-    for (let i = 0; i < 60; i++) {
-      const sx = (i * 197 + 43) % SCENE_W;
+    for (let i = 0; i < 72; i++) {
+      const sx = (i * 197 + 43 + t * 5) % SCENE_W;
       const sy = (i * 131 + 29) % 1260;
       const sa = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.4 + i));
       c.fillStyle = `rgba(235,245,255,${sa})`;
       c.fillRect(sx, sy, 2.5, 2.5);
     }
 
-    // Curved Earth atmosphere glow arc across bottom mid-frame
-    glowAt(c, CX, 1850, 920, '#38bdf8', 0.42);
+    // Layer (b) 0.6x Curved Earth atmosphere glow arc + drifting high cloud wisps
+    glowAt(c, CX, 1850, 920, '#38bdf8', 0.44);
     c.beginPath();
     c.arc(CX, 2240, 1260, Math.PI * 1.15, Math.PI * 1.85);
     c.fillStyle = '#091a36';
@@ -9234,8 +10431,6 @@ const PASS3: Record<string, (s: S) => void> = {
     c.lineWidth = 7;
     c.stroke();
 
-    // Intercept geometry: blue kill-vehicle (left-lower) vs red MIRV warhead bus (upper-right)
-    const impU = 0.66;
     const hitX = CX + 15;
     const hitY = 760;
     const kFly = clamp01(u / impU);
@@ -9245,7 +10440,6 @@ const PASS3: Record<string, (s: S) => void> = {
     const mirvX = lerp(915, hitX, ease(kFly));
     const mirvY = lerp(490, hitY, ease(kFly));
 
-    // Contrasting telemetry trajectory arcs
     c.strokeStyle = withAlpha(b.highlight, 0.55);
     c.lineWidth = 3;
     c.setLineDash([12, 12]);
@@ -9261,42 +10455,35 @@ const PASS3: Record<string, (s: S) => void> = {
     c.setLineDash([]);
 
     if (u < impU) {
-      // Blue EKV Kill Vehicle with pulsing RCS correction jets
       c.save();
       c.translate(ekvX, ekvY);
       c.rotate(Math.atan2(hitY - 1070, hitX - 180));
       rrect(c, -48, -18, 92, 36, 8, '#cbd5e1', 4);
       poly(c, [[44, -16], [76, 0], [44, 16]], b.primary, 3.5);
-      // Side divert thruster puff
       if (Math.sin(t * 24) > 0) {
-        glowAt(c, -8, -28, 26, '#7dd3fc', 0.85);
+        glowAt(c, -8, -28, 28, '#7dd3fc', 0.88);
         poly(c, [[-14, -18], [-2, -18], [-8, -58]], '#e0f2fe', 0);
       }
       c.restore();
-
-      // Red ICBM reentry warhead bus
       missile(c, mirvX, mirvY, Math.atan2(hitY - 490, hitX - 915), 1.05, r.primary, t, true);
     } else {
-      // Kinetic collision explosion in vacuum (expanding geometric shock rings + glowing fragments)
-      const post = clamp01((u - impU) / (1 - impU));
-      glowAt(c, hitX, hitY, 340 * (1 - post * 0.45), '#ffffff', 0.92 * (1 - post * 0.4));
-      glowAt(c, hitX, hitY, 440 * post + 90, '#38bdf8', 0.62 * (1 - post * 0.5));
-      ring(c, hitX, hitY, 45 + post * 380, '#fde047', 0.9 * (1 - post * 0.5), 6);
-      ring(c, hitX, hitY, 25 + post * 260, '#7dd3fc', 0.75 * (1 - post * 0.5), 4);
-      sparks(c, hitX, hitY, t, 32, '#ffd166', 140 + post * 260);
-      // Tumbling shredded fragments
-      for (let i = 0; i < 10; i++) {
-        const ang = (i / 10) * Math.PI * 2 + 0.4;
-        const dist = 60 + post * (220 + (i % 3) * 85);
+      explosionLightSpill25D(c, hitX, hitY, 360 * (1 - post * 0.4), 1020, '#38bdf8', 0.92 * (1 - post * 0.35));
+      ring(c, hitX, hitY, 45 + post * 410, '#fde047', 0.92 * (1 - post * 0.45), 6);
+      ring(c, hitX, hitY, 25 + post * 280, '#7dd3fc', 0.8 * (1 - post * 0.45), 4);
+      sparks(c, hitX, hitY, t, 36, '#ffd166', 160 + post * 280);
+      for (let i = 0; i < 14; i++) {
+        const ang = (i / 14) * Math.PI * 2 + 0.4;
+        const dist = 60 + post * (240 + (i % 3) * 95);
         const fx = hitX + Math.cos(ang) * dist;
         const fy = hitY + Math.sin(ang) * dist;
         c.save();
         c.translate(fx, fy);
-        c.rotate(t * 6 + i);
+        c.rotate(t * 7 + i);
         rrect(c, -12, -5, 24, 10, 2, i % 2 === 0 ? b.primary : r.primary, 2.5);
         c.restore();
       }
     }
+    c.restore();
   },
   DEFCON_BOARD_FLIP(s) {
     const { c, t, u, b } = s;
@@ -9447,57 +10634,54 @@ const PASS3: Record<string, (s: S) => void> = {
   },
   DOOMSDAY_PLANE_SCRAMBLE(s) {
     const { c, t, u, b } = s;
+    const rollK = ease(clamp01(u / 0.85));
+    const liftK = ease(clamp01((u - 0.32) / 0.65));
+    const rumble = Math.sin(t * 64) * (2.2 + (1 - liftK * 0.5) * 3.2);
+
+    c.save();
+    c.translate(rumble * 0.5, rumble);
     backdrop(s, 0.66);
     clouds(s, 320, 6, 0.28);
+    parallaxMidground25D(s, 1180, { samSilhouettes: true, smokePlumes: 3, shiftDir: -1 });
     mountains(s, 1180, '#1e2736', 190, 2.2, false);
     ground(s, 1180, -0.1);
 
-    // Wet stormy runway apron with edge strobes & wet puddle reflections
     roadBand(s, 1200, 320);
     for (let i = 0; i < 6; i++) {
       const lx = 110 + i * 175;
       const flash = Math.sin(t * 14 - i * 1.2) > 0.2;
       const col = i % 2 === 0 ? '#f59e0b' : '#ef4444';
-      glowAt(c, lx, 1230, flash ? 65 : 22, col, flash ? 0.65 : 0.2);
+      explosionLightSpill25D(c, lx, 1230, flash ? 78 : 24, 1260, col, flash ? 0.55 : 0.16);
       c.fillStyle = flash ? col : '#451a03';
       c.beginPath();
       c.arc(lx, 1230, 8, 0, Math.PI * 2);
       c.fill();
-      // Wet asphalt reflection streak
       c.fillStyle = withAlpha(col, flash ? 0.28 : 0.08);
       c.fillRect(lx - 6, 1236, 12, 58);
     }
 
-    // E-4B Airborne Command Post taking off nose-up across runway
-    const rollK = ease(clamp01(u / 0.85));
     const jetX = lerp(240, 740, rollK);
-    const liftK = ease(clamp01((u - 0.32) / 0.65));
     const jetY = lerp(1155, 765, liftK);
     const pitch = -liftK * 0.26;
+
+    // Angled 2.5D runway shadow separating on liftoff
+    angledShadow25D(c, jetX - 24, 1272, 215 * (1 - liftK * 0.35), 22, 34, 0.48 * (1 - liftK * 0.6));
 
     c.save();
     c.translate(jetX, jetY);
     c.rotate(pitch);
 
-    // Ground shadow separating on liftoff
-    contactShadow(c, -25, 110 + liftK * 240, 210 * (1 - liftK * 0.35), 22, 0.45 * (1 - liftK * 0.6));
-
-    // Rear swept vertical tailfin with faction `b` emblem & cheatline
     poly(c, [[-195, -18], [-255, -148], [-192, -148], [-115, -22]], '#94a3b8', 4.5);
     poly(c, [[-238, -135], [-198, -135], [-168, -68], [-212, -68]], b.primary, 2.5);
-    // Main jumbo fuselage + upper cockpit hump + dorsal SATCOM radome blister
     poly(
       c,
       [[-225, 10], [-210, -26], [-85, -42], [95, -52], [185, -36], [238, -2], [210, 22], [-185, 22]],
       '#cbd5e1',
       5,
     );
-    // Iconic E-4B dorsal SATCOM radome blister
     poly(c, [[-45, -42], [12, -68], [68, -62], [88, -42]], '#e2e8f0', 3.5);
-    // Faction cheatline stripe & cockpit windshield
     poly(c, [[-195, -4], [218, -8], [210, 6], [-195, 8]], b.primary, 2);
     poly(c, [[145, -36], [198, -22], [184, -12], [136, -24]], '#0f172a', 2.5);
-    // Rim highlight along fuselage spine
     c.strokeStyle = 'rgba(255,255,255,0.8)';
     c.lineWidth = 3;
     c.beginPath();
@@ -9505,16 +10689,14 @@ const PASS3: Record<string, (s: S) => void> = {
     c.lineTo(175, -34);
     c.stroke();
 
-    // Swept wing + 2 roaring turbofan pods + exhaust shock flames
     for (const ex of [38, -44]) {
       const ey = ex === 38 ? 28 : 22;
-      glowAt(c, ex - 65, ey, 46, '#38bdf8', 0.55);
-      poly(c, [[ex - 25, ey], [ex - 115 - Math.sin(t * 45) * 16, ey - 8], [ex - 115, ey + 10], [ex - 25, ey + 6]], '#fbbf24', 0);
+      glowAt(c, ex - 65, ey, 58, '#38bdf8', 0.65);
+      poly(c, [[ex - 25, ey], [ex - 125 - Math.sin(t * 45) * 18, ey - 8], [ex - 125, ey + 10], [ex - 25, ey + 6]], '#fbbf24', 0);
       rrect(c, ex - 32, ey - 14, 64, 28, 8, '#475569', 3.5);
     }
     poly(c, [[-28, 6], [62, 6], [-135, 76], [-178, 68]], '#64748b', 4);
-    // Wingtip condensation contrails
-    c.strokeStyle = 'rgba(230,245,255,0.45)';
+    c.strokeStyle = 'rgba(230,245,255,0.48)';
     c.lineWidth = 3;
     c.beginPath();
     c.moveTo(-165, 70);
@@ -9522,7 +10704,9 @@ const PASS3: Record<string, (s: S) => void> = {
     c.stroke();
     c.restore();
 
+    sparks(c, jetX - 140, jetY + 38, t, 12, '#fbbf24', 95);
     drawMountedFlag(c, b, 130, 1210, 56, t, { mount: 'pole', staffHeight: 310, side: 'blue' });
+    c.restore();
   },
   UN_COUNCIL_VETO(s) {
     const { c, t, u, b, r } = s;
@@ -10280,6 +11464,1891 @@ const PASS3: Record<string, (s: S) => void> = {
       civilian(s, rx, 1024, 0.88, i * 1.3 + 2, 'pack', false, i + 4);
     }
   },
+
+  // ── 117–122 Borderlands 2.5D Directorial Cutscenes (zero baked-in text) ──
+
+  CUTSCENE_FALLEN_BROTHER(s) {
+    const { c, t, u, stylePreset } = s;
+    const b = styleTheme(s, s.b);
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    const drawAshAndRain = (density: number, speedMul: number) => {
+      c.save();
+      c.strokeStyle = isNeon
+        ? 'rgba(0,245,255,0.34)'
+        : isFlir
+          ? 'rgba(148,163,184,0.22)'
+          : isWarDoc
+            ? 'rgba(180,190,202,0.28)'
+            : 'rgba(205,222,242,0.34)';
+      c.lineWidth = 2.2;
+      for (let i = 0; i < density; i++) {
+        const sx = ((i * 97 + t * 210 * speedMul) % (SCENE_W + 140)) - 70;
+        const sy = ((i * 151 + t * 520 * speedMul) % (SCENE_H + 120)) - 60;
+        c.beginPath();
+        c.moveTo(sx, sy);
+        c.lineTo(sx - 18, sy + 44);
+        c.stroke();
+      }
+      for (let i = 0; i < Math.round(density * (isWarDoc ? 0.8 : 0.45)); i++) {
+        const ax = (i * 131 + Math.sin(t * 1.2 + i) * 45 + t * 48) % SCENE_W;
+        const ay = 1480 - ((t * (72 + (i % 4) * 18) + i * 119) % 1200);
+        c.fillStyle = isNeon
+          ? i % 2 === 0 ? 'rgba(255,42,133,0.75)' : 'rgba(0,245,255,0.68)'
+          : isFlir
+            ? i % 3 === 0 ? 'rgba(255,176,32,0.78)' : 'rgba(148,163,184,0.32)'
+            : i % 3 === 0 ? 'rgba(255,148,66,0.72)' : 'rgba(203,213,225,0.45)';
+        c.beginPath();
+        c.arc(ax, ay, i % 3 === 0 ? 3.2 : 2.2, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+    };
+
+    if (u < 0.34) {
+      // Cut 1: Wide ridge silhouette in driving rain & ash
+      backdrop(s, 0.56);
+      clouds(s, 360, 5, 0.24);
+      parallaxMidground25D(s, 1140, { samSilhouettes: false, smokePlumes: 4, shiftDir: -1 });
+      mountains(s, 1160, '#1e2736', 320, 4.9, false);
+      ground(s, 1150, -0.22);
+
+      // Scarred ridge crest & distant ember glow
+      explosionLightSpill25D(c, 220, 1085, 220, 1175, isNeon ? '#ff2a85' : isFlir ? '#ffb020' : '#f97316', 0.34);
+      poly(
+        c,
+        [[0, 1340], [180, 1165], [520, 1118], [860, 1162], [SCENE_W, 1245], [SCENE_W, 1620], [0, 1620]],
+        isNeon ? '#15082e' : isFlir ? '#0b1118' : isWarDoc ? '#252b34' : '#161b24',
+        5,
+      );
+      // Stepped cel-shaded rim on ridge spine
+      c.strokeStyle = isNeon ? '#00f5ff' : isFlir ? '#ffb020' : 'rgba(148,175,212,0.45)';
+      c.lineWidth = isNeon ? 2.8 : 3.5;
+      c.beginPath();
+      c.moveTo(180, 1165);
+      c.lineTo(520, 1118);
+      c.lineTo(860, 1162);
+      c.stroke();
+
+      // Rifle & helmet memorial cross planted on crest + knelt comrade silhouette
+      angledShadow25D(c, 535, 1124, 95, 14, 28, 0.55);
+      c.strokeStyle = styleInk();
+      c.lineWidth = 10 * styleLwScale();
+      c.beginPath();
+      c.moveTo(565, 1122);
+      c.lineTo(565, 978);
+      c.stroke();
+      c.strokeStyle = isNeon ? '#00f5ff' : isFlir ? '#94a3b8' : '#334155';
+      c.lineWidth = 5;
+      c.stroke();
+      poly(c, [[536, 982], [552, 952], [582, 952], [596, 982]], b.armor, 3.6);
+      // Knelt comrade silhouette paying respect
+      const comradeCol = isNeon ? '#160934' : isFlir ? '#f59e0b' : '#0c1018';
+      poly(c, [[430, 1124], [448, 1068], [488, 1044], [516, 1062], [502, 1124]], comradeCol, 4);
+      c.beginPath();
+      c.arc(482, 1024, 22, 0, Math.PI * 2);
+      fs(c, isFlir ? '#fef08a' : comradeCol, 3.6);
+      drawMountedFlag(c, s.b, 685, 1138, 48, t, { mount: 'pole', staffHeight: 210, side: 'blue' });
+      drawAshAndRain(74, 1.0);
+    } else if (u < 0.68) {
+      // Cut 2: Tight close-up on dented combat helmet & dog-tags
+      const cu = clamp01((u - 0.34) / 0.34);
+      const sky = c.createLinearGradient(0, 0, 0, SCENE_H);
+      if (isNeon) {
+        sky.addColorStop(0, '#0b0320');
+        sky.addColorStop(0.58, '#280d54');
+        sky.addColorStop(1, '#090218');
+      } else if (isFlir) {
+        sky.addColorStop(0, '#05080d');
+        sky.addColorStop(0.58, '#0f1722');
+        sky.addColorStop(1, '#04060a');
+      } else if (isWarDoc) {
+        sky.addColorStop(0, '#181c23');
+        sky.addColorStop(0.58, '#2d3440');
+        sky.addColorStop(1, '#14171d');
+      } else {
+        sky.addColorStop(0, '#0c1524');
+        sky.addColorStop(0.58, '#233145');
+        sky.addColorStop(1, '#10141c');
+      }
+      c.fillStyle = sky;
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+      // Key vs fill rim light
+      glowAt(c, 220, 820, 420, isNeon ? '#00f5ff' : isFlir ? '#475569' : '#38bdf8', 0.24);
+      glowAt(c, 840, 1140, 380, isNeon ? '#ff2a85' : isFlir ? '#ffb020' : '#fb923c', 0.32);
+
+      // Foreground muddy stone slab supporting helmet
+      poly(
+        c,
+        [[0, 1140], [320, 1095], [780, 1110], [SCENE_W, 1165], [SCENE_W, SCENE_H], [0, SCENE_H]],
+        isNeon ? '#160934' : isFlir ? '#0b1017' : isWarDoc ? '#262c35' : '#1c222d',
+        5,
+      );
+      angledShadow25D(c, CX, 1125, 290, 42, 38, 0.62);
+
+      // Hero inked combat helmet with cel-shading bands & battle scratches
+      c.save();
+      c.translate(CX, 955);
+      c.scale(1 + cu * 0.04, 1 + cu * 0.04);
+      poly(
+        c,
+        [[-265, 130], [-245, -45], [-175, -185], [0, -230], [185, -180], [260, -25], [275, 135], [140, 162], [-145, 160]],
+        isFlir ? '#f59e0b' : b.armor,
+        7,
+      );
+      // Cel-shaded highlight dome & shadow facet
+      poly(c, [[-175, -185], [0, -230], [115, -195], [35, -75], [-195, -55]], isFlir ? '#fef08a' : b.armorHighlight, 3.5);
+      poly(c, [[95, -192], [185, -180], [260, -25], [275, 135], [145, 152], [110, 15]], isFlir ? '#b45309' : shadeHex(b.armor, -0.35), 3);
+      // Helmet tactical strap & faction stripe
+      rrect(c, -235, 32, 475, 26, 8, isNeon ? b.visor : b.primary, 4);
+      // Steel dents & scratch marks
+      c.strokeStyle = isNeon ? '#00f5ff' : isFlir ? '#ffffff' : '#e2e8f0';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(-75, -135);
+      c.lineTo(-18, -108);
+      c.moveTo(-64, -148);
+      c.lineTo(-26, -124);
+      c.stroke();
+
+      // Twin stainless dog-tags draping from helmet brim swaying gently
+      const sway = Math.sin(t * 2.1) * 9;
+      c.strokeStyle = isNeon ? '#00f5ff' : isFlir ? '#fde047' : '#cbd5e1';
+      c.lineWidth = 5;
+      c.beginPath();
+      c.moveTo(45, 115);
+      c.quadraticCurveTo(68 + sway * 0.4, 210, 82 + sway, 265);
+      c.stroke();
+      for (const [dx, dy, ang] of [[68 + sway, 285, -0.14], [108 + sway * 1.15, 296, 0.16]] as const) {
+        c.save();
+        c.translate(dx, dy);
+        c.rotate(ang);
+        rrect(c, -26, -42, 52, 84, 16, isNeon ? '#1e0a42' : isFlir ? '#f59e0b' : '#94a3b8', 4);
+        c.fillStyle = isNeon ? '#ff2a85' : isFlir ? '#fef08a' : '#e2e8f0';
+        c.fillRect(-16, -24, 32, 6);
+        c.fillRect(-16, -6, 24, 5);
+        c.restore();
+      }
+      c.restore();
+      drawAshAndRain(88, 1.15);
+    } else {
+      // Cut 3: Slow upward pan from smoke pillars into parted storm sky
+      const cu = clamp01((u - 0.68) / 0.32);
+      const panY = ease(cu) * 380;
+      c.save();
+      c.translate(0, panY);
+      backdrop(s, 0.72);
+      // Pale parting light rays descending through storm cloud deck
+      for (let i = 0; i < 4; i++) {
+        const rx = 210 + i * 210;
+        const rg = c.createLinearGradient(rx, -420, rx + 90, 1200);
+        rg.addColorStop(
+          0,
+          isNeon ? 'rgba(0,245,255,0.22)' : isFlir ? 'rgba(255,176,32,0.18)' : 'rgba(255,232,190,0.22)',
+        );
+        rg.addColorStop(1, 'rgba(255,232,190,0)');
+        c.fillStyle = rg;
+        c.beginPath();
+        c.moveTo(rx - 45, -420);
+        c.lineTo(rx + 45, -420);
+        c.lineTo(rx + 185, 1200);
+        c.lineTo(rx - 15, 1200);
+        c.closePath();
+        c.fill();
+      }
+      clouds(s, 140 - panY * 0.4, 6, 0.32);
+      // Thick billowing battlefield smoke columns drifting upward
+      for (let col = 0; col < 4; col++) {
+        const bx = 180 + col * 245;
+        for (let k = 0; k < 7; k++) {
+          const f = (t * 0.18 + col * 0.23 + k * 0.14) % 1;
+          c.fillStyle = isNeon
+            ? `rgba(48,14,92,${0.48 * (1 - f)})`
+            : isFlir
+              ? `rgba(255,176,32,${0.32 * (1 - f)})`
+              : `rgba(18,22,30,${0.48 * (1 - f)})`;
+          c.beginPath();
+          c.arc(bx + Math.sin(t + k + col) * 28, 1180 - f * 1160, 56 + f * 96, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
+      mountains(s, 1220, '#18202c', 290, 5.2, false);
+      c.restore();
+      drawAshAndRain(64, 0.9);
+    }
+  },
+
+  CUTSCENE_HOME_FRONT_WAIT(s) {
+    const { c, t, u, stylePreset } = s;
+    const b = styleTheme(s, s.b);
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    if (u < 0.34) {
+      // Cut 1: Warm lamp & untouched ceramic teacup on dark wood table
+      const bg = c.createLinearGradient(0, 0, 0, SCENE_H);
+      if (isNeon) {
+        bg.addColorStop(0, '#0b0320');
+        bg.addColorStop(0.55, '#1e0a42');
+        bg.addColorStop(1, '#090218');
+      } else if (isFlir) {
+        bg.addColorStop(0, '#04070b');
+        bg.addColorStop(0.55, '#0b111a');
+        bg.addColorStop(1, '#040609');
+      } else if (isWarDoc) {
+        bg.addColorStop(0, '#14171d');
+        bg.addColorStop(0.55, '#22262e');
+        bg.addColorStop(1, '#121214');
+      } else {
+        bg.addColorStop(0, '#090d16');
+        bg.addColorStop(0.55, '#171923');
+        bg.addColorStop(1, '#0c0908');
+      }
+      c.fillStyle = bg;
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+      // Warm radial tungsten pool vs cold moonlight / neon edge
+      glowAt(c, 160, 520, 420, isNeon ? '#00f5ff' : isFlir ? '#334155' : '#38bdf8', isNeon ? 0.22 : 0.12);
+      glowAt(c, 740, 780, 540, isNeon ? '#ff2a85' : isFlir ? '#ffb020' : '#ffae42', 0.52);
+
+      // Heavy table plane
+      poly(
+        c,
+        [[0, 1080], [SCENE_W, 1055], [SCENE_W, SCENE_H], [0, SCENE_H]],
+        isNeon ? '#160934' : isFlir ? '#0c131d' : isWarDoc ? '#252220' : '#2c1b12',
+        5,
+      );
+      c.fillStyle = isNeon ? 'rgba(0,245,255,0.24)' : isFlir ? 'rgba(255,176,32,0.18)' : 'rgba(255,188,92,0.18)';
+      c.fillRect(0, 1080, SCENE_W, 18);
+
+      // Brass/neon lamp at right casting light cone downward
+      angledShadow25D(c, 760, 1135, 110, 20, -35, 0.48);
+      rrect(c, 710, 1060, 125, 34, 8, isNeon ? '#1e0a42' : isFlir ? '#475569' : '#78562b', 4);
+      c.strokeStyle = styleInk();
+      c.lineWidth = 14 * styleLwScale();
+      c.beginPath();
+      c.moveTo(772, 1060);
+      c.lineTo(772, 745);
+      c.stroke();
+      c.strokeStyle = isNeon ? '#00f5ff' : isFlir ? '#ffb020' : '#b48a46';
+      c.lineWidth = 7;
+      c.stroke();
+      poly(c, [[640, 760], [690, 625], [855, 625], [905, 760]], isNeon ? '#ff2a85' : isFlir ? '#fef08a' : '#f59e0b', 5);
+      const cone = c.createLinearGradient(772, 760, 620, 1320);
+      cone.addColorStop(
+        0,
+        isNeon ? 'rgba(255,42,133,0.38)' : isFlir ? 'rgba(255,176,32,0.38)' : 'rgba(255,212,120,0.42)',
+      );
+      cone.addColorStop(1, 'rgba(255,175,70,0)');
+      c.fillStyle = cone;
+      c.beginPath();
+      c.moveTo(648, 760);
+      c.lineTo(895, 760);
+      c.lineTo(980, 1340);
+      c.lineTo(240, 1340);
+      c.closePath();
+      c.fill();
+
+      // Untouched porcelain cup on saucer + subtle cooling steam + folded letter
+      angledShadow25D(c, 420, 1165, 92, 18, -28, 0.52);
+      c.beginPath();
+      c.ellipse(420, 1152, 82, 20, 0, 0, Math.PI * 2);
+      fs(c, isNeon ? '#00f5ff' : isFlir ? '#f59e0b' : '#cbd5e1', 4);
+      poly(c, [[362, 1058], [478, 1058], [462, 1146], [378, 1146]], isFlir ? '#fef08a' : '#f1f5f9', 4.5);
+      c.strokeStyle = styleInk();
+      c.lineWidth = 8 * styleLwScale();
+      c.beginPath();
+      c.arc(482, 1098, 22, -Math.PI * 0.45, Math.PI * 0.45);
+      c.stroke();
+      c.strokeStyle = isNeon ? '#00f5ff' : isFlir ? '#fef08a' : '#e2e8f0';
+      c.lineWidth = 4;
+      c.stroke();
+      // Subtle fading steam wisp (bright thermal signature in FLIR)
+      for (let i = 0; i < 3; i++) {
+        const sf = (t * 0.35 + i * 0.33) % 1;
+        c.strokeStyle = isNeon
+          ? `rgba(0,245,255,${0.42 * (1 - sf)})`
+          : isFlir
+            ? `rgba(255,176,32,${0.55 * (1 - sf)})`
+            : `rgba(255,244,220,${0.32 * (1 - sf)})`;
+        c.lineWidth = 4;
+        c.beginPath();
+        c.moveTo(410 + i * 10, 1045 - sf * 110);
+        c.quadraticCurveTo(395 + Math.sin(t * 2 + i) * 18, 995 - sf * 120, 428, 940 - sf * 120);
+        c.stroke();
+      }
+      // Folded dispatch envelope with blue emblem seal
+      poly(c, [[165, 1155], [310, 1125], [340, 1215], [190, 1245]], isNeon ? '#261447' : isFlir ? '#334155' : '#e2d9c8', 3.6);
+      c.fillStyle = b.primary;
+      c.fillRect(198, 1152, 34, 22);
+    } else if (u < 0.68) {
+      // Cut 2: Silhouette at rain-streaked apartment window
+      c.fillStyle = isNeon ? '#080216' : isFlir ? '#04070b' : '#070b14';
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+      const winX = 140;
+      const winY = 440;
+      const winW = 800;
+      const winH = 880;
+      const nightSky = c.createLinearGradient(0, winY, 0, winY + winH);
+      if (isNeon) {
+        nightSky.addColorStop(0, '#0b0320');
+        nightSky.addColorStop(0.65, '#3b0764');
+        nightSky.addColorStop(1, '#ff2a85');
+      } else if (isFlir) {
+        nightSky.addColorStop(0, '#06090e');
+        nightSky.addColorStop(0.65, '#111824');
+        nightSky.addColorStop(1, '#1a2332');
+      } else if (isWarDoc) {
+        nightSky.addColorStop(0, '#171b22');
+        nightSky.addColorStop(0.65, '#2b313d');
+        nightSky.addColorStop(1, '#262b33');
+      } else {
+        nightSky.addColorStop(0, '#09152a');
+        nightSky.addColorStop(0.65, '#192f4d');
+        nightSky.addColorStop(1, '#1e293b');
+      }
+      c.fillStyle = nightSky;
+      c.fillRect(winX, winY, winW, winH);
+
+      // Distant city rooftop silhouettes outside window
+      for (let i = 0; i < 9; i++) {
+        const bx = winX + i * 92;
+        const bh = 95 + ((i * 53) % 135);
+        poly(
+          c,
+          [[bx, winY + winH], [bx, winY + winH - bh], [bx + 86, winY + winH - bh], [bx + 86, winY + winH]],
+          isNeon ? '#14062b' : isFlir ? '#0b1017' : '#0a101d',
+          3,
+        );
+      }
+
+      // Rain droplets streaking down glass pane
+      c.strokeStyle = isNeon ? 'rgba(0,245,255,0.5)' : isFlir ? 'rgba(148,163,184,0.28)' : 'rgba(186,230,253,0.45)';
+      c.lineWidth = 2.4;
+      for (let i = 0; i < 36; i++) {
+        const rx = winX + 20 + ((i * 67) % (winW - 40));
+        const ry = winY + ((i * 93 + t * 240) % (winH - 40));
+        c.beginPath();
+        c.moveTo(rx, ry);
+        c.lineTo(rx, ry + 28);
+        c.stroke();
+      }
+
+      // Person silhouette standing motionless before window (hot amber thermal signature in FLIR)
+      const bodyCol = isNeon ? '#0f0424' : isFlir ? '#f59e0b' : '#05080f';
+      const headCol = isFlir ? '#fef08a' : bodyCol;
+      poly(c, [[395, 1320], [420, 965], [472, 912], [595, 912], [652, 965], [678, 1320]], bodyCol, 4);
+      c.beginPath();
+      c.arc(535, 845, 58, 0, Math.PI * 2);
+      fs(c, headCol, 4);
+      // Rim light around head/shoulders
+      c.strokeStyle = isNeon ? 'rgba(0,245,255,0.85)' : isFlir ? '#ffffff' : 'rgba(125,211,252,0.65)';
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.arc(535, 845, 57, Math.PI * 0.9, Math.PI * 1.9);
+      c.stroke();
+
+      // Window frame & mullions inked over foreground
+      c.strokeStyle = isNeon ? '#1a0a3c' : '#0f172a';
+      c.lineWidth = 22;
+      c.strokeRect(winX, winY, winW, winH);
+      c.lineWidth = 14;
+      c.beginPath();
+      c.moveTo(CX, winY);
+      c.lineTo(CX, winY + winH);
+      c.moveTo(winX, winY + 430);
+      c.lineTo(winX + winW, winY + 430);
+      c.stroke();
+    } else {
+      // Cut 3: Slow pull-back as horizon flash illuminates the darkened room
+      const cu = clamp01((u - 0.68) / 0.32);
+      const flash = Math.sin(Math.min(1, cu * 1.35) * Math.PI * 0.65);
+      const pull = 1.12 - ease(cu) * 0.18;
+
+      c.save();
+      c.translate(CX, CY);
+      c.scale(pull, pull);
+      c.translate(-CX, -CY);
+
+      c.fillStyle = isNeon ? '#080216' : '#070a11';
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+      const winX = 240;
+      const winY = 470;
+      const winW = 600;
+      const winH = 560;
+      const skyG = c.createLinearGradient(0, winY, 0, winY + winH);
+      skyG.addColorStop(0, isNeon ? '#0b0320' : '#0b1426');
+      skyG.addColorStop(1, flash > 0.2 ? (isNeon ? '#00f5ff' : '#fef3c7') : isNeon ? '#280d54' : '#1e293b');
+      c.fillStyle = skyG;
+      c.fillRect(winX, winY, winW, winH);
+
+      // Distant horizon flash & light spill across floor
+      glowAt(c, 620, winY + winH - 35, 580 * (0.4 + flash), isNeon ? '#ff2a85' : '#fde68a', 0.92 * flash);
+      glowAt(c, 620, winY + winH - 35, 360 * (0.4 + flash), '#ffffff', 0.85 * flash);
+
+      const spill = c.createLinearGradient(CX, winY + winH, CX - 120, 1520);
+      spill.addColorStop(0, isNeon ? `rgba(0,245,255,${0.56 * flash})` : `rgba(254,243,199,${0.56 * flash})`);
+      spill.addColorStop(1, 'rgba(254,243,199,0)');
+      c.fillStyle = spill;
+      c.beginPath();
+      c.moveTo(winX, winY + winH);
+      c.lineTo(winX + winW, winY + winH);
+      c.lineTo(940, 1540);
+      c.lineTo(120, 1540);
+      c.closePath();
+      c.fill();
+
+      // Table & lamp silhouette in lower foreground
+      poly(c, [[120, 1260], [520, 1260], [560, 1540], [80, 1540]], isNeon ? '#160934' : '#120d0a', 4);
+      c.strokeStyle = isNeon ? '#00f5ff' : '#090d16';
+      c.lineWidth = isNeon ? 10 : 18;
+      c.strokeRect(winX, winY, winW, winH);
+      c.beginPath();
+      c.moveTo(CX, winY);
+      c.lineTo(CX, winY + winH);
+      c.stroke();
+      c.restore();
+    }
+  },
+
+  CUTSCENE_LAST_TRANSMISSION(s) {
+    const { c, t, u, stylePreset } = s;
+    const b = styleTheme(s, s.b);
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    if (u < 0.35) {
+      // Cut 1: Cracked helmet visor & cockpit instrument close-up
+      c.fillStyle = isNeon ? '#0b0320' : isFlir ? '#04070b' : '#050811';
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+      const alertBlink = Math.sin(t * 11) > 0;
+      glowAt(c, 260, 740, 420, isNeon ? '#ff2a85' : alertBlink ? '#ef4444' : '#7f1d1d', alertBlink ? 0.45 : 0.16);
+      glowAt(c, 740, 920, 440, b.tracer, 0.25);
+
+      // Pilot flight helmet shell & oxygen mask close-up
+      poly(
+        c,
+        [[210, 1290], [185, 760], [295, 520], [545, 445], [810, 525], [885, 795], [820, 1290]],
+        isFlir ? '#f59e0b' : b.armor,
+        7,
+      );
+      poly(c, [[295, 520], [545, 445], [760, 505], [640, 650], [275, 680]], isFlir ? '#fef08a' : b.armorHighlight, 4);
+
+      // Cracked stealth visor with radial spiderweb fracture lines
+      const vg = c.createLinearGradient(250, 620, 820, 980);
+      if (isNeon) {
+        vg.addColorStop(0, '#1e0a42');
+        vg.addColorStop(0.5, '#00f5ff');
+        vg.addColorStop(1, '#ff2a85');
+      } else {
+        vg.addColorStop(0, '#1e293b');
+        vg.addColorStop(0.5, isFlir ? '#ffb020' : '#b45309');
+        vg.addColorStop(1, '#0f172a');
+      }
+      c.beginPath();
+      c.roundRect(245, 625, 595, 345, 95);
+      fs(c, isNeon ? '#00f5ff' : '#92400e', 6);
+      c.fillStyle = vg;
+      c.fill();
+      c.stroke();
+
+      // Visor HUD glare & cracked glass spiderweb centered right
+      glowAt(c, 690, 765, 160, isNeon ? '#00f5ff' : '#fbbf24', 0.45);
+      c.strokeStyle = isNeon ? '#ffffff' : '#e2e8f0';
+      c.lineWidth = 3.5;
+      const fx = 660;
+      const fy = 775;
+      for (const [dx, dy] of [[-190, -110], [-235, 25], [-145, 130], [115, -105], [140, 95], [25, 155]] as const) {
+        c.beginPath();
+        c.moveTo(fx, fy);
+        c.lineTo(fx + dx * 0.45, fy + dy * 0.52);
+        c.lineTo(fx + dx, fy + dy);
+        c.stroke();
+      }
+      // Oxygen respirator mask & braided hose
+      poly(c, [[380, 945], [705, 945], [645, 1210], [435, 1210]], isNeon ? '#160934' : isFlir ? '#f59e0b' : '#1e293b', 5.5);
+      rrect(c, 470, 1185, 140, 165, 22, isNeon ? '#0b0320' : isFlir ? '#b45309' : '#0f172a', 5);
+    } else if (u < 0.7) {
+      // Cut 2: Pulsing radio waveform oscilloscope
+      c.fillStyle = isNeon ? '#0b0320' : '#070b12';
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+      rrect(c, 74, 480, 932, 860, 26, isNeon ? '#1e0a42' : '#1c2432', 7);
+      rrect(c, 110, 520, 860, 520, 18, isNeon ? '#080218' : isFlir ? '#04080d' : '#04120c', 6);
+
+      const scopeCol = isNeon ? '#00f5ff' : isFlir || isWarDoc ? '#ffb020' : '#4ade80';
+      const gridCol = isNeon ? 'rgba(255,42,133,0.22)' : isFlir || isWarDoc ? 'rgba(255,176,32,0.18)' : 'rgba(34,197,94,0.18)';
+
+      // Subtle CRT grid
+      c.strokeStyle = gridCol;
+      c.lineWidth = 2;
+      for (let x = 160; x < 940; x += 80) {
+        c.beginPath();
+        c.moveTo(x, 535);
+        c.lineTo(x, 1025);
+        c.stroke();
+      }
+      for (let y = 580; y < 1010; y += 72) {
+        c.beginPath();
+        c.moveTo(125, y);
+        c.lineTo(955, y);
+        c.stroke();
+      }
+
+      // Live pulsing voice/carrier waveform
+      const cu = clamp01((u - 0.35) / 0.35);
+      const decay = 1 - cu * 0.35;
+      glowAt(c, CX, 780, 320, scopeCol, 0.24 * decay);
+      c.strokeStyle = scopeCol;
+      c.lineWidth = 6;
+      c.beginPath();
+      for (let x = 132; x <= 948; x += 12) {
+        const k = (x - 132) / 816;
+        const env = Math.sin(k * Math.PI) * decay;
+        const wave =
+          Math.sin(k * 26 + t * 18) * 105 * env +
+          Math.sin(k * 64 - t * 32) * 44 * env;
+        const y = 780 + wave;
+        if (x === 132) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+      c.stroke();
+
+      // Brushed metal radio controls & blinking TX lamp
+      for (let i = 0; i < 4; i++) {
+        const kx = 215 + i * 165;
+        c.beginPath();
+        c.arc(kx, 1190, 52, 0, Math.PI * 2);
+        fs(c, isNeon ? '#261447' : '#334155', 5);
+        c.beginPath();
+        c.arc(kx, 1190, 34, 0, Math.PI * 2);
+        fs(c, isNeon ? '#00f5ff' : '#475569', 3);
+      }
+      const txOn = Math.sin(t * 14) > 0;
+      const txCol = isNeon ? '#ff2a85' : isFlir ? '#fef08a' : '#ef4444';
+      c.beginPath();
+      c.arc(875, 1190, 26, 0, Math.PI * 2);
+      fs(c, txOn ? txCol : '#450a0a', 4);
+      if (txOn) glowAt(c, 875, 1190, 88, txCol, 0.65);
+    } else {
+      // Cut 3: Radar blip fading & dissolving into CRT static snow
+      const cu = clamp01((u - 0.7) / 0.3);
+      c.fillStyle = isNeon ? '#0b0320' : '#04080e';
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+      const radarStroke = isNeon ? 'rgba(0,245,255,0.34)' : isFlir || isWarDoc ? 'rgba(255,176,32,0.28)' : 'rgba(34,197,94,0.28)';
+      const sweepCol = isNeon ? 'rgba(255,42,133,0.75)' : isFlir || isWarDoc ? 'rgba(255,176,32,0.72)' : 'rgba(74,222,128,0.65)';
+
+      // Circular radar bezel
+      c.beginPath();
+      c.arc(CX, CY, 425, 0, Math.PI * 2);
+      fs(c, isNeon ? '#100426' : isFlir ? '#040910' : '#03120b', 10);
+
+      for (const rad of [110, 220, 330, 410]) {
+        c.strokeStyle = radarStroke;
+        c.lineWidth = 2.5;
+        c.beginPath();
+        c.arc(CX, CY, rad, 0, Math.PI * 2);
+        c.stroke();
+      }
+      c.beginPath();
+      c.moveTo(CX - 410, CY);
+      c.lineTo(CX + 410, CY);
+      c.moveTo(CX, CY - 410);
+      c.lineTo(CX, CY + 410);
+      c.stroke();
+
+      // Radar sweep arm
+      const sw = t * 2.6;
+      c.strokeStyle = sweepCol;
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(CX, CY);
+      c.lineTo(CX + Math.cos(sw) * 415, CY + Math.sin(sw) * 415);
+      c.stroke();
+
+      // Fading friendly contact blip turning into static interference
+      const blipAlpha = Math.max(0, 1 - cu * 1.45);
+      if (blipAlpha > 0.02) {
+        const bx = CX + 175;
+        const by = CY - 145;
+        glowAt(c, bx, by, 54, b.highlight, blipAlpha * 0.8);
+        c.fillStyle = withAlpha(isNeon ? '#00f5ff' : isFlir ? '#fef08a' : '#86efac', blipAlpha);
+        c.beginPath();
+        c.arc(bx, by, 12, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      // Increasing CRT static snow inside bezel
+      const snowDensity = Math.round(cu * 240);
+      c.save();
+      c.beginPath();
+      c.arc(CX, CY, 418, 0, Math.PI * 2);
+      c.clip();
+      for (let i = 0; i < snowDensity; i++) {
+        const sx = CX - 420 + ((i * 193 + Math.floor(t * 60) * 71) % 840);
+        const sy = CY - 420 + ((i * 257 + Math.floor(t * 60) * 113) % 840);
+        c.fillStyle = isNeon
+          ? `rgba(0,245,255,${0.18 + ((i * 13) % 5) * 0.14})`
+          : `rgba(226,232,240,${0.18 + ((i * 13) % 5) * 0.14})`;
+        c.fillRect(sx, sy, 10 + (i % 4) * 8, 4);
+      }
+      c.restore();
+    }
+  },
+
+  CUTSCENE_EVAC_LAST_SEAT(s) {
+    const { c, t, u, stylePreset } = s;
+    const b = styleTheme(s, s.b);
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    if (u < 0.34) {
+      // Cut 1: Low-angle helicopter rear ramp in swirling dust & floodlights
+      const shake = Math.sin(t * 62) * 4.5;
+      c.save();
+      c.translate(shake, shake * 0.5);
+      backdrop(s, 0.58);
+      parallaxMidground25D(s, 1180, { samSilhouettes: false, smokePlumes: 3, shiftDir: -1 });
+      ground(s, 1180, -0.15);
+
+      // Cargo ramp floodlight cone
+      const floodCol = isNeon ? '#00f5ff' : isFlir ? '#ffb020' : '#f59e0b';
+      glowAt(c, CX, 780, 420, floodCol, 0.45);
+      const cone = c.createLinearGradient(CX, 720, CX, 1340);
+      cone.addColorStop(0, isNeon ? 'rgba(0,245,255,0.42)' : 'rgba(255,212,120,0.45)');
+      cone.addColorStop(1, 'rgba(255,212,120,0.02)');
+      c.fillStyle = cone;
+      c.beginPath();
+      c.moveTo(390, 720);
+      c.lineTo(690, 720);
+      c.lineTo(910, 1350);
+      c.lineTo(170, 1350);
+      c.closePath();
+      c.fill();
+
+      // Rear low-angle cargo helicopter silhouette hovering just above LZ
+      angledShadow25D(c, CX, 1265, 360, 34, 24, 0.58);
+      c.fillStyle = isNeon ? 'rgba(0,245,255,0.28)' : isFlir ? 'rgba(255,176,32,0.26)' : 'rgba(215,232,248,0.28)';
+      c.beginPath();
+      c.ellipse(CX, 495, 495, 32, 0, 0, Math.PI * 2);
+      c.fill();
+      poly(c, [[150, 825], [220, 560], [860, 560], [930, 825], [820, 930], [260, 930]], isFlir ? '#f59e0b' : b.armor, 6);
+      if (isFlir) glowAt(c, CX, 660, 220, '#fef08a', 0.42);
+      // Open illuminated cargo bay & lowered hydraulic ramp
+      rrect(c, 345, 650, 390, 275, 16, isNeon ? '#100426' : '#141822', 5);
+      poly(c, [[355, 920], [725, 920], [805, 1185], [275, 1185]], isNeon ? '#261447' : '#334155', 5);
+
+      // Running soldiers scrambling up ramp + rotor-wash dust vortex
+      for (let i = 0; i < 3; i++) {
+        soldier(s, s.b, 340 + i * 165, 1165 - i * 28, 1.05, t * 2 + i, 'rifle', i > 1);
+      }
+      for (let d = 0; d < 12; d++) {
+        const k = (t * 1.4 + d / 12) % 1;
+        const side = d % 2 === 0 ? 1 : -1;
+        c.fillStyle = isNeon
+          ? `rgba(255,42,133,${0.32 * (1 - k)})`
+          : isFlir
+            ? `rgba(255,176,32,${0.34 * (1 - k)})`
+            : `rgba(186,166,136,${0.4 * (1 - k)})`;
+        c.beginPath();
+        c.arc(CX + side * (160 + k * 360), 1235 - Math.sin(k * Math.PI) * 55, 32 + k * 42, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+    } else if (u < 0.68) {
+      // Cut 2: Intense close-up outstretched hand grab
+      const cu = clamp01((u - 0.34) / 0.34);
+      const clasp = ease(clamp01(cu * 1.4));
+      const shake = Math.sin(t * 72) * 3.5;
+      c.save();
+      c.translate(shake, -shake * 0.6);
+
+      const bg = c.createLinearGradient(0, 0, SCENE_W, SCENE_H);
+      if (isNeon) {
+        bg.addColorStop(0, '#0b0320');
+        bg.addColorStop(0.5, '#ff2a85');
+        bg.addColorStop(1, '#12052c');
+      } else if (isFlir) {
+        bg.addColorStop(0, '#04070b');
+        bg.addColorStop(0.5, '#1e293b');
+        bg.addColorStop(1, '#04070b');
+      } else {
+        bg.addColorStop(0, '#1e1b2e');
+        bg.addColorStop(0.5, '#7c2d12');
+        bg.addColorStop(1, '#090d16');
+      }
+      c.fillStyle = bg;
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+      glowAt(c, 360, 560, 480, isNeon ? '#00f5ff' : '#fbbf24', 0.45);
+
+      const topY = lerp(680, 790, clasp);
+      poly(
+        c,
+        [[110, 260], [320, 240], [505, topY - 45], [395, topY + 25], [160, 450]],
+        isFlir ? '#fef08a' : b.armorHighlight,
+        7,
+      );
+      poly(
+        c,
+        [[395, topY + 25], [505, topY - 45], [595, topY + 25], [545, topY + 110], [420, topY + 95]],
+        isNeon ? '#00f5ff' : isFlir ? '#f59e0b' : '#1f2937',
+        6,
+      );
+
+      const botY = lerp(1040, 860, clasp);
+      poly(
+        c,
+        [[970, 1460], [740, 1480], [510, botY + 80], [600, botY + 10], [890, 1240]],
+        isFlir ? '#f59e0b' : b.armor,
+        7,
+      );
+      poly(
+        c,
+        [[510, botY + 80], [600, botY + 10], [515, botY - 85], [430, botY - 45], [440, botY + 55]],
+        isNeon ? '#ff2a85' : isFlir ? '#fde047' : '#374151',
+        6,
+      );
+
+      const sparkCol = isNeon ? '#00f5ff' : '#fde047';
+      ring(c, 520, (topY + botY) * 0.5, 55 + Math.sin(t * 14) * 14, sparkCol, 0.72 * clasp, 5);
+      sparks(c, 520, (topY + botY) * 0.5, t, 18, isNeon ? '#ff2a85' : '#ffbe55', 140);
+      c.restore();
+    } else {
+      // Cut 3: Chopper banking steeply away across dusk sky popping IR decoy flares
+      const cu = clamp01((u - 0.68) / 0.32);
+      backdrop(s, 0.68);
+      clouds(s, 420, 6, 0.25);
+      mountains(s, 1340, '#1e2636', 250, 3.2, false);
+      ground(s, 1330, -0.2);
+
+      const hx = lerp(340, 790, ease(cu));
+      const hy = lerp(980, 620, ease(cu));
+      c.save();
+      c.translate(hx, hy);
+      c.rotate(0.24 + cu * 0.14);
+      heli(s, s.b, 0, 0, 1.55, false);
+      c.restore();
+
+      // Cascading golden decoy flares trailing behind banking tailboom
+      for (let i = 0; i < 10; i++) {
+        const k = (cu * 1.4 + i * 0.09) % 1;
+        const fx = hx - 95 - k * 210 + Math.sin(i * 2.4) * 24;
+        const fy = hy + 30 + k * 340;
+        c.strokeStyle = isNeon ? `rgba(0,245,255,${0.55 * (1 - k)})` : `rgba(245,240,232,${0.48 * (1 - k)})`;
+        c.lineWidth = 6 * (1 - k * 0.4);
+        c.beginPath();
+        c.moveTo(fx, fy);
+        c.lineTo(fx - 35 * k, fy - 75 * k);
+        c.stroke();
+        glowAt(c, fx, fy, 54 * (1 - k) + 12, isNeon ? '#ff2a85' : '#ffb838', 0.92 * (1 - k));
+        c.fillStyle = '#fffbeb';
+        c.beginPath();
+        c.arc(fx, fy, 6 * (1 - k) + 2, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+  },
+
+  CUTSCENE_WAR_ROOM_SATIRE(s) {
+    const { c, t, u, stylePreset } = s;
+    const b = styleTheme(s, s.b);
+    const r = styleTheme(s, s.r);
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    if (u < 0.3) {
+      // Cut 1: High-angle overhead war-room tactical map table
+      warBase(s);
+      rrect(c, 105, 480, 870, 820, 26, isNeon ? '#1a0938' : isFlir ? '#111824' : '#261b14', 8);
+      rrect(c, 145, 520, 790, 740, 14, isNeon ? '#080218' : isFlir ? '#04080e' : '#0c2630', 5);
+      // Grid lines & crooked wooden force markers
+      c.strokeStyle = isNeon ? 'rgba(0,245,255,0.32)' : isFlir ? 'rgba(255,176,32,0.26)' : 'rgba(56,189,248,0.22)';
+      c.lineWidth = 2;
+      for (let x = 220; x < 900; x += 95) {
+        c.beginPath();
+        c.moveTo(x, 535);
+        c.lineTo(x, 1245);
+        c.stroke();
+      }
+      for (let y = 590; y < 1210; y += 95) {
+        c.beginPath();
+        c.moveTo(160, y);
+        c.lineTo(920, y);
+        c.stroke();
+      }
+      // Crooked scattered red & blue map tokens
+      for (let i = 0; i < 6; i++) {
+        const th = i % 2 === 0 ? b : r;
+        c.save();
+        c.translate(280 + (i % 3) * 230, 710 + Math.floor(i / 3) * 240);
+        c.rotate((i - 2.5) * 0.28 + Math.sin(t * 2 + i) * 0.05);
+        rrect(c, -28, -18, 56, 36, 4, th.primary, 4);
+        c.restore();
+      }
+      // Spilled mug rings & scattered manila folders
+      c.strokeStyle = isNeon ? 'rgba(255,42,133,0.65)' : 'rgba(120,68,30,0.65)';
+      c.lineWidth = 6;
+      c.beginPath();
+      c.arc(760, 645, 42, 0.2, Math.PI * 1.85);
+      c.stroke();
+      for (let i = 0; i < 3; i++) {
+        c.save();
+        c.translate(275 + i * 65, 1110 - i * 18);
+        c.rotate(-0.22 + i * 0.16);
+        rrect(c, -70, -48, 140, 96, 4, isNeon ? '#261447' : isFlir ? '#f59e0b' : '#e7d5a8', 3.5);
+        c.fillStyle = isNeon ? '#ff2a85' : isFlir ? '#fef08a' : '#ef4444';
+        c.fillRect(-52, -32, 48, 12);
+        c.restore();
+      }
+    } else if (u < 0.72) {
+      // Cut 2: Rapid whip-pan between two over-medaled commanders tossing folders while red hotline bounces
+      const cu = clamp01((u - 0.3) / 0.42);
+      const whip = Math.sin(cu * Math.PI * 3.0) * 195;
+      warBase(s);
+
+      c.save();
+      c.translate(whip, 0);
+      for (const [cx, flip, th, wavePhase] of [
+        [285, false, b, 0],
+        [795, true, r, 1.5],
+      ] as const) {
+        c.save();
+        c.translate(cx, 885);
+        c.scale(flip ? -1 : 1, 1);
+        poly(c, [[-95, 180], [-78, -20], [78, -20], [95, 180]], isFlir ? '#f59e0b' : '#232e3f', 5.5);
+        for (let m = 0; m < 6; m++) {
+          c.fillStyle = isNeon ? (m % 2 === 0 ? '#00f5ff' : '#ff2a85') : m % 2 === 0 ? '#facc15' : '#ef4444';
+          c.fillRect(-52 + (m % 3) * 24, 34 + Math.floor(m / 3) * 18, 16, 12);
+        }
+        const armAng = -0.6 + Math.sin(t * 14 + wavePhase) * 0.45;
+        c.save();
+        c.translate(54, 18);
+        c.rotate(armAng);
+        rrect(c, 0, -14, 115, 28, 10, isFlir ? '#f59e0b' : '#2c394d', 4.5);
+        c.restore();
+        c.beginPath();
+        c.arc(0, -68, 48, 0, Math.PI * 2);
+        fs(c, isFlir ? '#fef08a' : '#e2b590', 4.5);
+        poly(c, [[-62, -96], [76, -96], [52, -138], [-54, -138]], th.primary, 4.5);
+        c.restore();
+      }
+
+      // Flying manila folders arcing mid-air between them
+      for (let i = 0; i < 5; i++) {
+        const fp = (t * 1.15 + i * 0.2) % 1;
+        const fx = lerp(330, 750, i % 2 === 0 ? fp : 1 - fp);
+        const fy = 780 - Math.sin(fp * Math.PI) * (170 + (i % 3) * 55);
+        c.save();
+        c.translate(fx, fy);
+        c.rotate(t * 6 + i);
+        rrect(c, -36, -24, 72, 48, 3, isNeon ? '#1e0a42' : isFlir ? '#fef08a' : '#f3e5ab', 3.5);
+        c.fillStyle = isNeon ? '#00f5ff' : '#dc2626';
+        c.fillRect(-26, -14, 28, 8);
+        c.restore();
+      }
+      c.restore();
+
+      // Foreground conference desk & violently bouncing red rotary hotline phone
+      rrect(c, 80, 1030, 920, 265, 16, isNeon ? '#14062b' : isFlir ? '#0b1017' : '#2b1c12', 6);
+      const bounce = Math.abs(Math.sin(t * 28)) * 22;
+      const tilt = Math.sin(t * 56) * 0.14;
+      c.save();
+      c.translate(CX, 1020 - bounce);
+      c.rotate(tilt);
+      rrect(c, -78, -28, 156, 62, 10, isNeon ? '#ff2a85' : isFlir ? '#ffb020' : '#dc2626', 5);
+      poly(c, [[-98, -32], [-58, -68], [58, -68], [98, -32], [68, -22], [-68, -22]], isNeon ? '#00f5ff' : isFlir ? '#fef08a' : '#ef4444', 5);
+      for (const side of [-1, 1]) {
+        c.strokeStyle = isNeon ? '#00f5ff' : '#fde047';
+        c.lineWidth = 5;
+        c.beginPath();
+        c.arc(side * 104, -52, 26, side > 0 ? -0.9 : Math.PI - 0.9, side > 0 ? 0.9 : Math.PI + 0.9);
+        c.stroke();
+      }
+      c.restore();
+    } else {
+      // Cut 3: Stepped cel-shaded comic freeze-frame with halftone dots, speed-lines & starburst (zero text)
+      c.fillStyle = isNeon ? '#0b0320' : isFlir ? '#04070b' : '#181824';
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+      poly(c, [[0, 320], [SCENE_W, 320], [SCENE_W, 1020], [0, 860]], b.shadow, 0);
+      poly(c, [[0, 860], [SCENE_W, 1020], [SCENE_W, 1480], [0, 1480]], shadeHex(r.primary, -0.35), 0);
+
+      // Stepped halftone comic dot field
+      c.fillStyle = isNeon ? 'rgba(0,245,255,0.16)' : isFlir ? 'rgba(255,176,32,0.12)' : 'rgba(255,255,255,0.12)';
+      for (let gx = 80; gx < SCENE_W; gx += 46) {
+        for (let gy = 360; gy < 1440; gy += 46) {
+          c.beginPath();
+          c.arc(gx, gy, 5, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
+
+      // Radial speed-lines converging on chaotic hotline freeze-frame
+      c.strokeStyle = styleInk();
+      c.lineWidth = 5 * styleLwScale();
+      for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI * 2;
+        c.beginPath();
+        c.moveTo(CX + Math.cos(a) * 235, 860 + Math.sin(a) * 235);
+        c.lineTo(CX + Math.cos(a) * 620, 860 + Math.sin(a) * 620);
+        c.stroke();
+      }
+
+      // Comic jagged graphic starburst flash centered over frozen phone
+      const pts: number[][] = [];
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        const rad = i % 2 === 0 ? 275 : 175;
+        pts.push([CX + Math.cos(a) * rad, 860 + Math.sin(a) * rad]);
+      }
+      poly(c, pts, isNeon ? '#00f5ff' : isFlir ? '#ffb020' : '#facc15', 8);
+
+      // Frozen ringing phone silhouette at epicenter of starburst
+      rrect(c, CX - 92, 835, 184, 72, 12, isNeon ? '#ff2a85' : isFlir ? '#fef08a' : '#dc2626', 6);
+      poly(c, [[CX - 116, 825], [CX - 68, 780], [CX + 68, 780], [CX + 116, 825], [CX + 82, 838], [CX - 82, 838]], isNeon ? '#1e0a42' : '#ef4444', 6);
+
+      c.strokeStyle = styleInk();
+      c.lineWidth = 18 * styleLwScale();
+      c.strokeRect(42, 330, SCENE_W - 84, 1130);
+    }
+  },
+
+  CUTSCENE_EMPTY_OUTPOST_DAWN(s) {
+    const { c, t, u, stylePreset } = s;
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    const isTight = u < 0.44;
+    const pull = isTight ? 1.48 : lerp(1.42, 0.92, ease(clamp01((u - 0.44) / 0.56)));
+
+    c.save();
+    c.translate(CX, 1080);
+    c.scale(pull, pull);
+    c.translate(-CX, -1080);
+
+    // Dawn sky gradient adapted per active Style Pack
+    const sky = c.createLinearGradient(0, 0, 0, SCENE_H);
+    if (isNeon) {
+      sky.addColorStop(0, '#0b0320');
+      sky.addColorStop(0.45, '#3b0764');
+      sky.addColorStop(0.62, '#ff2a85');
+      sky.addColorStop(1, '#12052c');
+    } else if (isFlir) {
+      sky.addColorStop(0, '#04070b');
+      sky.addColorStop(0.58, '#0c131d');
+      sky.addColorStop(1, '#05080d');
+    } else if (isWarDoc) {
+      sky.addColorStop(0, '#1e242c');
+      sky.addColorStop(0.48, '#525963');
+      sky.addColorStop(0.65, '#8c8374');
+      sky.addColorStop(1, '#1c2026');
+    } else {
+      sky.addColorStop(0, '#1e2f4f');
+      sky.addColorStop(0.45, '#d98c66');
+      sky.addColorStop(0.62, '#fde2ad');
+      sky.addColorStop(1, '#262f26');
+    }
+    c.fillStyle = sky;
+    c.fillRect(-300, -300, SCENE_W + 600, SCENE_H + 600);
+
+    glowAt(c, 740, 960, 620, isNeon ? '#ff2a85' : isFlir ? '#ffb020' : '#ffd89b', isFlir ? 0.25 : 0.48);
+    clouds(s, 420, 4, 0.16);
+    mountains(s, 1140, '#3a4654', 240, 2.8, false);
+    mountains(s, 1210, '#2a352c', 150, 5.4, false);
+    ground(s, 1185, 0.02);
+
+    // Quiet morning valley mist drifting along the empty border
+    for (let i = 0; i < 6; i++) {
+      const mx = ((i * 220 + t * 14) % (SCENE_W + 300)) - 150;
+      c.fillStyle = isNeon
+        ? 'rgba(0,245,255,0.14)'
+        : isFlir
+          ? 'rgba(148,163,184,0.10)'
+          : 'rgba(255,244,225,0.16)';
+      c.beginPath();
+      c.ellipse(mx, 1190 + (i % 2) * 28, 220, 32, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Sandbagged empty frontier outpost with angled dawn shadows
+    const ox = 470;
+    const oy = 1175;
+    angledShadow25D(c, ox + 15, oy + 44, 210, 24, -46, 0.45);
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 6; col++) {
+        const bagCol = isNeon
+          ? row % 2 === 0 ? '#1e0a42' : '#281154'
+          : isFlir
+            ? row % 2 === 0 ? '#1e293b' : '#0f172a'
+            : isWarDoc
+              ? row % 2 === 0 ? '#5c5a52' : '#4a4842'
+              : row % 2 === 0 ? '#9c8c6c' : '#857558';
+        rrect(c, ox - 140 + col * 48, oy - row * 22, 46, 22, 8, bagCol, 3);
+      }
+    }
+    poly(
+      c,
+      [[ox - 165, oy - 82], [ox + 165, oy - 82], [ox + 185, oy - 102], [ox - 145, oy - 102]],
+      isNeon ? '#ff2a85' : isFlir ? '#334155' : '#5c4938',
+      4,
+    );
+    // Ammo crate + abandoned tin mug (warm thermal spot in FLIR)
+    rrect(c, ox + 148, oy - 16, 64, 42, 4, isNeon ? '#14062b' : isFlir ? '#f59e0b' : '#47553b', 3.5);
+    rrect(c, ox + 168, oy - 34, 18, 18, 3, isNeon ? '#00f5ff' : isFlir ? '#fef08a' : '#cbd5e1', 2.5);
+
+    // Lone national flag fluttering peacefully in morning breeze
+    drawMountedFlag(c, s.b, ox - 115, oy + 12, 58, t, { mount: 'pole', staffHeight: 285, side: 'blue' });
+    c.restore();
+  },
+
+  LIFE_MORNING_COOKING(s) {
+    const { c, t, u, stylePreset } = s;
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    const ink = isNeon ? '#00f5ff' : styleInk();
+
+    // Warm morning kitchen backdrop + tile backsplash
+    const wallG = c.createLinearGradient(0, 0, 0, SCENE_H);
+    if (isNeon) {
+      wallG.addColorStop(0, '#0b0320');
+      wallG.addColorStop(0.6, '#1a0938');
+      wallG.addColorStop(1, '#0d0424');
+    } else if (isFlir) {
+      wallG.addColorStop(0, '#05080d');
+      wallG.addColorStop(0.65, '#0b121c');
+      wallG.addColorStop(1, '#04060a');
+    } else if (isWarDoc) {
+      wallG.addColorStop(0, '#444b52');
+      wallG.addColorStop(0.65, '#333940');
+      wallG.addColorStop(1, '#1e2228');
+    } else {
+      wallG.addColorStop(0, '#f5d7ad');
+      wallG.addColorStop(0.55, '#e8be8c');
+      wallG.addColorStop(1, '#5a4332');
+    }
+    c.fillStyle = wallG;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+    // Subtle tile backsplash grid behind stove
+    c.strokeStyle = isNeon
+      ? 'rgba(0,245,255,0.16)'
+      : isFlir
+        ? 'rgba(148,163,184,0.12)'
+        : 'rgba(120,84,54,0.18)';
+    c.lineWidth = 2;
+    for (let tx = 80; tx <= SCENE_W - 80; tx += 76) {
+      c.beginPath();
+      c.moveTo(tx, 610);
+      c.lineTo(tx, 1020);
+      c.stroke();
+    }
+    for (let ty = 610; ty <= 1020; ty += 68) {
+      c.beginPath();
+      c.moveTo(80, ty);
+      c.lineTo(SCENE_W - 80, ty);
+      c.stroke();
+    }
+
+    // Morning kitchen window (left) + warm sunbeam cone
+    rrect(c, 92, 340, 290, 410, 10, isNeon ? '#14062b' : isFlir ? '#0b131f' : '#fdf0d5', 5);
+    c.fillStyle = isNeon ? '#ff2a85' : isFlir ? '#1e293b' : '#ffe8b0';
+    c.fillRect(108, 356, 258, 378);
+    // Window crossbars
+    c.fillStyle = isNeon ? '#1e0a42' : isFlir ? '#0f172a' : '#5e4430';
+    c.fillRect(232, 356, 12, 378);
+    c.fillRect(108, 536, 258, 12);
+
+    // Volumetric morning sunbeam ray across kitchen
+    const sunG = c.createLinearGradient(140, 380, 920, 1340);
+    sunG.addColorStop(0, isNeon ? 'rgba(255,42,133,0.22)' : isFlir ? 'rgba(255,176,32,0.12)' : 'rgba(255,236,178,0.34)');
+    sunG.addColorStop(0.7, isNeon ? 'rgba(0,245,255,0.06)' : 'rgba(255,220,150,0.08)');
+    sunG.addColorStop(1, 'rgba(255,220,150,0)');
+    c.fillStyle = sunG;
+    c.beginPath();
+    c.moveTo(108, 356);
+    c.lineTo(366, 356);
+    c.lineTo(1040, 1340);
+    c.lineTo(520, 1460);
+    c.closePath();
+    c.fill();
+
+    // Floating illuminated dust motes in morning sunbeam
+    for (let i = 0; i < 20; i++) {
+      const mx = 190 + ((i * 113 + t * 14) % 690);
+      const my = 440 + ((i * 89 + Math.sin(t * 1.4 + i) * 32) % 720);
+      c.fillStyle = isNeon ? 'rgba(0,245,255,0.36)' : 'rgba(255,244,210,0.42)';
+      c.beginPath();
+      c.arc(mx, my, 2 + (i % 3) * 1.1, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Kitchen upper shelf + spice jars
+    rrect(c, 450, 520, 520, 22, 6, isNeon ? '#1e0a42' : isFlir ? '#1e293b' : '#6c4932', 4);
+    for (let j = 0; j < 5; j++) {
+      const jx = 490 + j * 94;
+      const jCol = isFlir ? '#334155' : ['#d97706', '#dc2626', '#16a34a', '#ca8a04', '#ea580c'][j];
+      rrect(c, jx, 454, 48, 64, 8, jCol, 3);
+      rrect(c, jx + 6, 442, 36, 12, 3, isNeon ? '#00f5ff' : '#d6d3d1', 2.5);
+    }
+
+    // Kitchen floor + counter cabinet
+    c.fillStyle = isNeon ? '#12052c' : isFlir ? '#070b11' : isWarDoc ? '#26292e' : '#73533d';
+    c.fillRect(0, 1280, SCENE_W, 640);
+    // Countertop & stove body
+    angledShadow25D(c, 710, 1296, 285, 28, -32, 0.42);
+    rrect(c, 420, 1005, 580, 285, 10, isNeon ? '#190836' : isFlir ? '#131b26' : '#a88464', 5);
+    c.fillStyle = isNeon ? '#26114d' : isFlir ? '#1e293b' : '#d4c3b0';
+    c.fillRect(408, 990, 604, 24);
+    c.strokeStyle = ink;
+    c.lineWidth = 4 * styleLwScale();
+    c.strokeRect(408, 990, 604, 24);
+
+    // Gas stove base + glowing blue/thermal burner ring
+    rrect(c, 535, 962, 270, 28, 6, isNeon ? '#0f0524' : '#27303d', 3.5);
+    const flameFlicker = 0.86 + Math.sin(t * 24) * 0.14;
+    glowAt(c, 670, 956, 75, isFlir ? '#ffb020' : '#38bdf8', 0.55 * flameFlicker);
+    for (let f = -3; f <= 3; f++) {
+      c.fillStyle = isFlir ? '#fef08a' : isNeon ? '#00f5ff' : '#60a5fa';
+      c.beginPath();
+      c.ellipse(670 + f * 18, 954, 6, 11 * flameFlicker, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Cooking pan / tawa slightly bobbing during stir
+    const stirCycle = t * 4.4;
+    const stirX = Math.cos(stirCycle) * 16;
+    const stirY = Math.sin(stirCycle * 2) * 3.5;
+    c.save();
+    c.translate(670 + stirX * 0.18, 944 + stirY * 0.2);
+    rrect(c, -94, -18, 188, 28, 10, isFlir ? '#f59e0b' : '#1f2937', 4);
+    rrect(c, -172, -16, 82, 11, 5, '#111827', 3); // pan handle
+    // Simmering golden curry / veggies inside pan
+    c.fillStyle = isFlir ? '#fef08a' : '#f59e0b';
+    c.beginPath();
+    c.ellipse(0, -18, 72, 11, 0, 0, Math.PI * 2);
+    c.fill();
+    // Wooden spatula stirring inside the pan
+    c.strokeStyle = isNeon ? '#ff2a85' : '#b45309';
+    c.lineWidth = 8;
+    c.beginPath();
+    c.moveTo(stirX * 0.8, -18);
+    c.lineTo(-108 + stirX * 0.35, -72 + stirY);
+    c.stroke();
+    c.restore();
+
+    // Secondary follow-through motion: curling rising cooking steam ribbons
+    for (let st = 0; st < 7; st++) {
+      const sp = (t * 0.65 + st * 0.145) % 1;
+      const baseSx = 620 + st * 17;
+      const sy = lerp(924, 610, sp);
+      const sx = baseSx + Math.sin(t * 2.8 + st * 1.4 + sp * 5) * (14 + sp * 28);
+      const alpha = Math.sin(sp * Math.PI) * (isFlir ? 0.45 : 0.36);
+      c.fillStyle = isNeon
+        ? `rgba(0,245,255,${alpha})`
+        : isFlir
+          ? `rgba(255,176,32,${alpha})`
+          : `rgba(255,248,236,${alpha})`;
+      c.beginPath();
+      c.arc(sx, sy, 12 + sp * 28, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // 3-joint articulated cook standing left of stove stirring & breathing smoothly
+    const cookScale = 3.25;
+    const armReachX = 28 + Math.cos(stirCycle) * 7;
+    const armReachY = -20 + Math.sin(stirCycle * 2) * 3.5;
+    articulatedPerson25D(s, {
+      x: 345,
+      y: 1320,
+      scale: cookScale,
+      phase: u * 2,
+      walkSpeed: 0,
+      torsoTilt: 0.08 + Math.sin(stirCycle) * 0.035,
+      torsoColor: isNeon ? '#ff2a85' : '#3b82f6',
+      pantsColor: '#1e293b',
+      apronColor: isNeon ? '#14062b' : '#f8fafc',
+      frontArmTarget: [armReachX, armReachY],
+      backArmTarget: [20, -14],
+      headTilt: 0.12 + Math.sin(t * 1.7) * 0.04,
+    });
+  },
+
+  LIFE_LAUNDRY_WASH(s) {
+    const { c, t, u, stylePreset } = s;
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    const ink = isNeon ? '#00f5ff' : styleInk();
+
+    // Sunny courtyard sky + sunlit terrace tiles
+    backdrop(s, 0.56);
+    clouds(s, 310, 5, 0.22);
+    mountains(s, 960, isWarDoc ? '#58626e' : '#7b8fa3', 140, 1.9, false);
+
+    // Neighboring apartment balcony walls behind courtyard
+    rrect(c, 50, 620, 290, 420, 6, isNeon ? '#15062d' : isFlir ? '#0f172a' : '#d6c3a8', 4);
+    rrect(c, 740, 640, 290, 400, 6, isNeon ? '#1a0836' : isFlir ? '#131d2c' : '#cbb496', 4);
+
+    // Courtyard stone ground
+    ground(s, 1020, 0.05);
+    c.strokeStyle = 'rgba(0,0,0,0.12)';
+    c.lineWidth = 2;
+    for (let gy = 1080; gy < SCENE_H; gy += 90) {
+      c.beginPath();
+      c.moveTo(0, gy);
+      c.lineTo(SCENE_W, gy);
+      c.stroke();
+    }
+
+    // Steel laundry poles left and right
+    for (const px of [120, 960]) {
+      angledShadow25D(c, px + 18, 1260, 46, 12, -25, 0.35);
+      rrect(c, px - 10, 690, 20, 570, 5, isNeon ? '#26114d' : isFlir ? '#334155' : '#64748b', 4);
+    }
+
+    // Secondary breeze motion: swaying clotheslines + hanging garments billowing cleanly
+    const breeze = (x: number, amp: number) => Math.sin(t * 2.9 + x * 0.011) * amp + Math.cos(t * 1.4 + x * 0.006) * amp * 0.4;
+    for (const row of [0, 1]) {
+      const lyBase = row === 0 ? 745 : 855;
+      c.strokeStyle = ink;
+      c.lineWidth = 4;
+      c.beginPath();
+      for (let x = 120; x <= 960; x += 24) {
+        const sag = Math.sin(((x - 120) / 840) * Math.PI) * 32;
+        const wy = lyBase + sag + breeze(x, 6);
+        if (x === 120) c.moveTo(x, wy);
+        else c.lineTo(x, wy);
+      }
+      c.stroke();
+
+      const items = row === 0 ? [220, 390, 580, 770] : [290, 680, 840];
+      const colors = row === 0 ? ['#f8fafc', '#38bdf8', '#f59e0b', '#fb7185'] : ['#a7f3d0', '#fef08a', '#c4b5fd'];
+      items.forEach((ix, idx) => {
+        const sag = Math.sin(((ix - 120) / 840) * Math.PI) * 32;
+        const topY = lyBase + sag + breeze(ix, 6);
+        const sway = breeze(ix + idx * 40, 22);
+        const col = isFlir ? '#64748b' : isNeon ? (idx % 2 === 0 ? '#00f5ff' : '#ff2a85') : colors[idx];
+        const w = idx === 2 && row === 0 ? 132 : 84;
+        const h = idx === 2 && row === 0 ? 156 : 112;
+        poly(
+          c,
+          [
+            [ix - w * 0.5, topY],
+            [ix + w * 0.5, topY],
+            [ix + w * 0.5 + sway, topY + h],
+            [ix - w * 0.5 + sway * 0.85, topY + h],
+          ],
+          col,
+          3.2,
+        );
+        // Clothespins
+        rrect(c, ix - w * 0.38, topY - 12, 8, 16, 2, '#92400e', 2);
+        rrect(c, ix + w * 0.3, topY - 12, 8, 16, 2, '#92400e', 2);
+      });
+    }
+
+    // Water wash bucket + concentric liquid surface ripples + falling droplets
+    const bx = 715;
+    const by = 1325;
+    angledShadow25D(c, bx, by + 48, 86, 20, -24, 0.45);
+    poly(c, [[bx - 74, by - 30], [bx + 74, by - 30], [bx + 56, by + 48], [bx - 56, by + 48]], isNeon ? '#ff2a85' : isFlir ? '#475569' : '#0284c7', 4.5);
+    c.fillStyle = isFlir ? '#94a3b8' : '#38bdf8';
+    c.beginPath();
+    c.ellipse(bx, by - 30, 72, 16, 0, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = ink;
+    c.lineWidth = 3;
+    c.stroke();
+
+    // Expanding liquid ripples inside bucket
+    for (let rp = 0; rp < 3; rp++) {
+      const rPhase = (t * 0.9 + rp * 0.33) % 1;
+      c.strokeStyle = `rgba(255,255,255,${(1 - rPhase) * 0.72})`;
+      c.lineWidth = 2;
+      c.beginPath();
+      c.ellipse(bx, by - 30, 12 + rPhase * 52, 3 + rPhase * 10, 0, 0, Math.PI * 2);
+      c.stroke();
+    }
+    // Dripping water drops off hung laundry down into courtyard
+    for (let dr = 0; dr < 4; dr++) {
+      const dp = (t * 1.15 + dr * 0.25) % 1;
+      const dx = 580 + dr * 58;
+      const dy = lerp(930, 1290, dp * dp);
+      c.fillStyle = isNeon ? '#00f5ff' : 'rgba(186,230,253,0.85)';
+      c.beginPath();
+      c.ellipse(dx, dy, 3.5, 7, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // 3-joint articulated person hanging/adjusting wet garment onto the line
+    const reachWave = springWave(t * 2.1);
+    const liftY = -36 - reachWave * 16;
+    articulatedPerson25D(s, {
+      x: 470,
+      y: 1350,
+      scale: 3.15,
+      phase: u * 2.5,
+      walkSpeed: 0,
+      torsoTilt: -0.04 + reachWave * 0.05,
+      torsoColor: isNeon ? '#00f5ff' : '#ec4899',
+      pantsColor: '#334155',
+      frontArmTarget: [24, liftY],
+      backArmTarget: [16, liftY + 6],
+      headTilt: -0.14 + reachWave * 0.04,
+      squat: Math.max(0, -reachWave) * 0.35,
+    });
+  },
+
+  LIFE_HOUSE_CLEANING(s) {
+    const { c, t, u, stylePreset } = s;
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    const ink = isNeon ? '#00f5ff' : styleInk();
+
+    // Living room walls & wooden plank floor
+    c.fillStyle = isNeon ? '#0d0424' : isFlir ? '#05080d' : isWarDoc ? '#2f353d' : '#efe3ce';
+    c.fillRect(0, 0, SCENE_W, 1140);
+    c.fillStyle = isNeon ? '#160738' : isFlir ? '#090e15' : isWarDoc ? '#21252b' : '#9c6f44';
+    c.fillRect(0, 1140, SCENE_W, SCENE_H - 1140);
+
+    // Floor plank perspective lines
+    c.strokeStyle = isNeon ? 'rgba(0,245,255,0.18)' : 'rgba(40,22,8,0.22)';
+    c.lineWidth = 2.5;
+    for (let px = -300; px <= SCENE_W + 300; px += 140) {
+      c.beginPath();
+      c.moveTo(CX + (px - CX) * 0.45, 1140);
+      c.lineTo(px, SCENE_H);
+      c.stroke();
+    }
+
+    // Living room window casting sunlit beam across room
+    rrect(c, 690, 360, 300, 420, 8, isNeon ? '#1e0a42' : isFlir ? '#0f172a' : '#d8f3dc', 5);
+    c.fillStyle = isNeon ? '#ff2a85' : isFlir ? '#1e293b' : '#fef3c7';
+    c.fillRect(706, 376, 268, 388);
+    const beamG = c.createLinearGradient(840, 380, 260, 1380);
+    beamG.addColorStop(0, isNeon ? 'rgba(0,245,255,0.24)' : isFlir ? 'rgba(255,176,32,0.14)' : 'rgba(255,245,204,0.34)');
+    beamG.addColorStop(1, 'rgba(255,245,204,0)');
+    c.fillStyle = beamG;
+    c.beginPath();
+    c.moveTo(706, 376);
+    c.lineTo(974, 376);
+    c.lineTo(560, 1420);
+    c.lineTo(120, 1320);
+    c.closePath();
+    c.fill();
+
+    // Living room sofa + framed wall art + potted indoor plant
+    rrect(c, 220, 490, 210, 160, 6, isNeon ? '#14062b' : '#f8fafc', 4);
+    rrect(c, 240, 510, 170, 120, 4, isNeon ? '#ff2a85' : isFlir ? '#334155' : '#60a5fa', 2);
+
+    // Sofa
+    angledShadow25D(c, 290, 1165, 220, 24, 24, 0.35);
+    rrect(c, 84, 920, 400, 225, 18, isNeon ? '#26114d' : isFlir ? '#1e293b' : '#475569', 5);
+    rrect(c, 118, 1020, 332, 65, 12, isNeon ? '#190836' : isFlir ? '#334155' : '#64748b', 3.5);
+
+    // Potted plant gently swaying in breeze
+    rrect(c, 855, 1030, 74, 96, 8, isNeon ? '#ff2a85' : isFlir ? '#334155' : '#b45309', 4);
+    for (let lf = -2; lf <= 2; lf++) {
+      const sway = Math.sin(t * 2.1 + lf) * 10;
+      c.fillStyle = isFlir ? '#64748b' : isNeon ? '#00f5ff' : '#16a34a';
+      c.beginPath();
+      c.ellipse(892 + lf * 20 + sway * 0.5, 965 - Math.abs(lf) * 12, 16, 48, lf * 0.32 + sway * 0.008, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = ink;
+      c.lineWidth = 2.5;
+      c.stroke();
+    }
+
+    // Sweeping broom/mop motion + glistening cleaned floor arc + trailing dust puffs
+    const sweepWave = springWave(t * 3.1);
+    const mopX = 635 + sweepWave * 125;
+    const mopY = 1358 + Math.abs(sweepWave) * 12;
+
+    // Fresh mopped glossy floor streak
+    c.fillStyle = isNeon ? 'rgba(0,245,255,0.22)' : 'rgba(255,255,255,0.22)';
+    c.beginPath();
+    c.ellipse(635, 1365, 175, 24, 0, 0, Math.PI * 2);
+    c.fill();
+
+    // Secondary floating dust puffs kicked up around broom head
+    for (let d = 0; d < 6; d++) {
+      const dp = (t * 1.4 + d * 0.16) % 1;
+      const dx = mopX - sweepWave * 45 + (d - 2.5) * 18;
+      const dy = mopY - dp * 78;
+      c.fillStyle = `rgba(255,244,214,${(1 - dp) * 0.42})`;
+      c.beginPath();
+      c.arc(dx, dy, 6 + dp * 14, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Articulated person gripping & pushing sweeping broom/mop
+    const handleTopX = 525 + sweepWave * 28;
+    const handleTopY = 1095;
+    articulatedPerson25D(s, {
+      x: 500 + sweepWave * 12,
+      y: 1355,
+      scale: 3.15,
+      phase: u * 2,
+      walkSpeed: 0,
+      torsoTilt: 0.14 + sweepWave * 0.07,
+      torsoColor: isNeon ? '#00f5ff' : '#f59e0b',
+      pantsColor: '#1e293b',
+      frontArmTarget: [14 + sweepWave * 9, -22],
+      backArmTarget: [8 + sweepWave * 6, -34],
+      headTilt: 0.1 + sweepWave * 0.04,
+      squat: 0.16 + Math.abs(sweepWave) * 0.1,
+    });
+
+    // Draw broom/mop shaft & head cleanly aligned to hands + floor
+    c.strokeStyle = isNeon ? '#ff2a85' : '#78350f';
+    c.lineWidth = 9;
+    c.beginPath();
+    c.moveTo(handleTopX - 24, handleTopY - 62);
+    c.lineTo(mopX, mopY);
+    c.stroke();
+    rrect(c, mopX - 44, mopY - 12, 88, 22, 6, isFlir ? '#fbbf24' : '#e2e8f0', 3.5);
+  },
+
+  LIFE_CHAI_MORNING_NEWS(s) {
+    const { c, t, u, stylePreset } = s;
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    const ink = isNeon ? '#00f5ff' : styleInk();
+
+    // Dawn city sky from apartment balcony
+    backdrop(s, 0.54);
+    glowAt(c, 780, 740, 480, isNeon ? '#ff2a85' : isFlir ? '#ffb020' : '#fde09b', 0.42);
+    clouds(s, 300, 5, 0.18);
+
+    // Distant city apartment skyline silhouettes
+    for (let i = 0; i < 8; i++) {
+      const bx = 40 + i * 135;
+      const bh = 210 + (i % 3) * 85;
+      building(c, bx, 1020 - bh, 118, bh, isWarDoc ? '#38404a' : '#2f3d52', '#fde68a', 0.35, i + 4);
+    }
+
+    // Balcony floor & iron railing
+    c.fillStyle = isNeon ? '#12052c' : isFlir ? '#080c12' : '#7c5d47';
+    c.fillRect(0, 1020, SCENE_W, 900);
+    c.strokeStyle = ink;
+    c.lineWidth = 10;
+    c.beginPath();
+    c.moveTo(0, 860);
+    c.lineTo(SCENE_W, 860);
+    c.stroke();
+    c.lineWidth = 5;
+    for (let rx = 40; rx < SCENE_W; rx += 68) {
+      c.beginPath();
+      c.moveTo(rx, 860);
+      c.lineTo(rx, 1020);
+      c.stroke();
+    }
+
+    // Breakfast balcony table + saucer + glass chai cup
+    angledShadow25D(c, 580, 1345, 210, 26, -34, 0.44);
+    rrect(c, 370, 1045, 420, 26, 8, isNeon ? '#26114d' : isFlir ? '#1e293b' : '#8b5e3c', 4.5);
+    rrect(c, 560, 1071, 36, 265, 4, isNeon ? '#190836' : '#4a3525', 4);
+
+    // Chai cup & saucer on table
+    const cupX = 590;
+    const cupY = 1022;
+    c.fillStyle = '#f8fafc';
+    c.beginPath();
+    c.ellipse(cupX, cupY + 18, 48, 10, 0, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = ink;
+    c.lineWidth = 3;
+    c.stroke();
+    poly(c, [[cupX - 24, cupY - 22], [cupX + 24, cupY - 22], [cupX + 18, cupY + 18], [cupX - 18, cupY + 18]], isFlir ? '#f59e0b' : '#f1f5f9', 3.5);
+    c.fillStyle = isFlir ? '#fef08a' : '#b45309';
+    c.beginPath();
+    c.ellipse(cupX, cupY - 14, 20, 6, 0, 0, Math.PI * 2);
+    c.fill();
+
+    // Kettle pouring curved parabolic liquid chai stream into glass cup
+    const pourBob = Math.sin(t * 2.2) * 0.08;
+    c.save();
+    c.translate(698, 916);
+    c.rotate(-0.48 + pourBob);
+    rrect(c, -36, -26, 76, 56, 14, isFlir ? '#94a3b8' : '#cbd5e1', 4);
+    poly(c, [[-36, -10], [-66, -24], [-60, -8], [-36, 6]], isFlir ? '#94a3b8' : '#cbd5e1', 3); // spout
+    c.restore();
+
+    // Curved parabolic chai stream + cup ripples
+    c.strokeStyle = isFlir ? '#fef08a' : isNeon ? '#ff2a85' : '#d97706';
+    c.lineWidth = 6 + Math.sin(t * 16) * 1.2;
+    c.beginPath();
+    c.moveTo(640, 944);
+    c.quadraticCurveTo(605, 962, cupX, cupY - 12);
+    c.stroke();
+
+    // Rising curling aromatic steam ribbons from hot chai cup
+    for (let st = 0; st < 6; st++) {
+      const sp = (t * 0.62 + st * 0.16) % 1;
+      const sx = cupX + Math.sin(t * 2.6 + st * 1.3 + sp * 4.5) * (8 + sp * 20);
+      const sy = lerp(cupY - 22, cupY - 225, sp);
+      const alpha = Math.sin(sp * Math.PI) * 0.42;
+      c.fillStyle = isFlir ? `rgba(255,176,32,${alpha})` : `rgba(255,248,236,${alpha})`;
+      c.beginPath();
+      c.arc(sx, sy, 7 + sp * 18, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Articulated person seated beside balcony table reading fluttering morning newspaper
+    articulatedPerson25D(s, {
+      x: 345,
+      y: 1320,
+      scale: 3.15,
+      phase: u * 1.5,
+      walkSpeed: 0,
+      torsoTilt: 0.08 + Math.sin(t * 1.6) * 0.025,
+      torsoColor: isNeon ? '#00f5ff' : '#0ea5e9',
+      pantsColor: '#334155',
+      frontArmTarget: [32, -24],
+      backArmTarget: [26, -26],
+      headTilt: 0.18 + Math.sin(t * 1.8) * 0.03,
+      squat: 0.45,
+    });
+
+    // Fluttering morning newspaper held in front of reader (abstract columns, zero text)
+    const flutter = Math.sin(t * 5.2) * 8 + Math.cos(t * 3.1) * 5;
+    c.save();
+    c.translate(458, 1020);
+    poly(c, [[0, -54], [64, -64 + flutter], [56, 36 + flutter * 0.6], [-4, 34]], isFlir ? '#94a3b8' : '#f8fafc', 3.5);
+    poly(c, [[-48, -50 - flutter * 0.4], [0, -54], [-4, 34], [-42, 32]], isFlir ? '#64748b' : '#e2e8f0', 3.5);
+    c.fillStyle = isNeon ? '#ff2a85' : '#475569';
+    c.fillRect(10, -40, 38, 10);
+    c.fillRect(10, -22, 34, 6);
+    c.fillRect(10, -10, 32, 6);
+    c.fillRect(-34, -36, 26, 22);
+    c.restore();
+  },
+
+  LIFE_DELHI_STREET_COMMUTE(s) {
+    const { c, t, u, stylePreset } = s;
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    const ink = isNeon ? '#00f5ff' : styleInk();
+
+    // Warm hazy Delhi morning sky + distant elevated metro viaduct (0.4x parallax)
+    backdrop(s, 0.56);
+    glowAt(c, 820, 420, 360, isNeon ? '#ff2a85' : isFlir ? '#ffb020' : '#fcd34d', 0.45);
+    clouds(s, 270, 4, 0.14);
+
+    // Distant elevated Delhi Metro concrete viaduct & gliding metro train
+    rrect(c, -20, 740, SCENE_W + 40, 42, 0, isNeon ? '#1e0a42' : isFlir ? '#1e293b' : '#94a3b8', 3.5);
+    for (const px of [180, 540, 900]) {
+      rrect(c, px - 22, 782, 44, 260, 4, isNeon ? '#14062b' : isFlir ? '#0f172a' : '#64748b', 3);
+    }
+    const metroX = ((t * 210) % (SCENE_W + 640)) - 340;
+    rrect(c, metroX, 688, 360, 52, 10, isFlir ? '#cbd5e1' : '#e2e8f0', 3.5);
+    c.fillStyle = isNeon ? '#00f5ff' : '#2563eb';
+    c.fillRect(metroX + 12, 706, 336, 12);
+
+    // Streetfront shops & roadside trees
+    for (let i = 0; i < 6; i++) {
+      const sx = 20 + i * 185;
+      rrect(c, sx, 845, 168, 220, 4, isNeon ? '#190836' : isFlir ? '#0f172a' : '#d6b899', 4);
+      // Striped shop awnings
+      poly(
+        c,
+        [[sx - 8, 935], [sx + 176, 935], [sx + 188, 972], [sx - 18, 972]],
+        isNeon ? (i % 2 === 0 ? '#00f5ff' : '#ff2a85') : isFlir ? '#334155' : i % 2 === 0 ? '#ea580c' : '#0284c7',
+        3,
+      );
+    }
+
+    // Overhead sagging utility wires
+    c.strokeStyle = ink;
+    c.lineWidth = 2.5;
+    for (let w = 0; w < 3; w++) {
+      c.beginPath();
+      c.moveTo(0, 590 + w * 24);
+      c.quadraticCurveTo(CX, 650 + w * 24 + Math.sin(t * 2 + w) * 5, SCENE_W, 595 + w * 24);
+      c.stroke();
+    }
+
+    // Asphalt avenue & zebra crosswalk
+    roadBand(s, 1060, 540);
+    c.fillStyle = isNeon ? 'rgba(0,245,255,0.65)' : 'rgba(248,250,252,0.82)';
+    for (let z = 0; z < 6; z++) {
+      rrect(c, 420, 1110 + z * 78, 180, 38, 4, isFlir ? '#64748b' : '#f1f5f9', 2);
+    }
+
+    // Articulated morning commuters walking briskly across crosswalk & sidewalk
+    const ped1X = (210 + t * 68) % (SCENE_W + 120) - 60;
+    const ped2X = SCENE_W + 60 - ((150 + t * 54) % (SCENE_W + 120));
+    articulatedPerson25D(s, {
+      x: ped1X,
+      y: 1125,
+      scale: 2.05,
+      phase: 0.4,
+      walkSpeed: 6.2,
+      torsoColor: isNeon ? '#00f5ff' : '#f97316',
+      pantsColor: '#1e293b',
+      backArmTarget: [-10, -4],
+    });
+    articulatedPerson25D(s, {
+      x: ped2X,
+      y: 1175,
+      scale: 2.25,
+      phase: 2.1,
+      flip: true,
+      walkSpeed: 5.5,
+      torsoColor: isNeon ? '#ff2a85' : '#0ea5e9',
+      pantsColor: '#334155',
+    });
+
+    // Rolling auto-rickshaw #1 (iconic green & yellow body with spring bob & spinning spoked wheels)
+    const drawAuto = (ax: number, ay: number, scale: number, dir: number, ph: number) => {
+      const bob = Math.sin(t * 14 + ph) * 2.8;
+      c.save();
+      c.translate(ax, ay + bob);
+      c.scale(dir * scale, scale);
+      angledShadow25D(c, 0, 54, 108, 18, -18 * dir, 0.46);
+      // Trailing warm exhaust/dust puffs behind tailpipe
+      for (let ex = 0; ex < 4; ex++) {
+        const ep = (t * 2.1 + ex * 0.25 + ph) % 1;
+        c.fillStyle = `rgba(214,211,209,${(1 - ep) * 0.45})`;
+        c.beginPath();
+        c.arc(-84 - ep * 85, 34 - ep * 24, 9 + ep * 18, 0, Math.PI * 2);
+        c.fill();
+      }
+      // Yellow canopy + green lower cab body
+      poly(c, [[-76, -54], [48, -54], [74, -6], [-72, -6]], isFlir ? '#f59e0b' : isNeon ? '#00f5ff' : '#facc15', 4);
+      poly(c, [[-82, -6], [86, -6], [88, 36], [-80, 36]], isFlir ? '#d97706' : isNeon ? '#ff2a85' : '#16a34a', 4);
+      // Windshield + glowing warm headlight
+      poly(c, [[38, -48], [62, -8], [40, -8]], '#1e293b', 2.5);
+      glowAt(c, 92, 16, 46, isFlir ? '#fef08a' : '#fde047', 0.55);
+      // Spinning front & rear wheels
+      for (const wx of [-46, 56]) {
+        c.save();
+        c.translate(wx, 38);
+        c.rotate(t * 11 * dir);
+        c.beginPath();
+        c.arc(0, 0, 22, 0, Math.PI * 2);
+        fs(c, '#111827', 3.5);
+        c.strokeStyle = '#94a3b8';
+        c.lineWidth = 2.5;
+        c.beginPath();
+        c.moveTo(-14, 0);
+        c.lineTo(14, 0);
+        c.moveTo(0, -14);
+        c.lineTo(0, 14);
+        c.stroke();
+        c.restore();
+      }
+      c.restore();
+    };
+
+    const auto1X = ((220 + t * 185) % (SCENE_W + 420)) - 210;
+    const auto2X = SCENE_W + 210 - ((110 + t * 150) % (SCENE_W + 420));
+    drawAuto(auto1X, 1280, 1.35, 1, 0);
+    drawAuto(auto2X, 1445, 1.55, -1, 1.8);
+
+    // Commuter motor-scooter weaving smoothly alongside the rickshaws
+    const scootX = ((40 + t * 245) % (SCENE_W + 320)) - 160;
+    const scootBob = Math.sin(t * 16 + 0.7) * 2.5;
+    c.save();
+    c.translate(scootX, 1355 + scootBob);
+    angledShadow25D(c, 0, 34, 62, 11, -12, 0.42);
+    for (const wx of [-34, 34]) {
+      c.save();
+      c.translate(wx, 24);
+      c.rotate(t * 15);
+      c.beginPath();
+      c.arc(0, 0, 15, 0, Math.PI * 2);
+      fs(c, '#111827', 3);
+      c.strokeStyle = '#cbd5e1';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(-10, 0);
+      c.lineTo(10, 0);
+      c.stroke();
+      c.restore();
+    }
+    poly(c, [[-44, 6], [30, 12], [44, -22], [28, -28], [16, 4], [-36, -6]], isFlir ? '#f59e0b' : isNeon ? '#00f5ff' : '#38bdf8', 3.2);
+    // Rider leaning slightly into motion
+    articulatedPerson25D(s, {
+      x: -4,
+      y: 2,
+      scale: 1.5,
+      phase: 0.7,
+      walkSpeed: 0,
+      torsoTilt: 0.22,
+      torsoColor: isNeon ? '#ff2a85' : '#e11d48',
+      pantsColor: '#1e293b',
+      frontArmTarget: [28, -28],
+      backArmTarget: [24, -26],
+      squat: 0.55,
+    });
+    c.restore();
+
+    // Foreground commuter stepping off curb (keeps foreground clear of caption bar zone)
+    articulatedPerson25D(s, {
+      x: 185 + Math.sin(u * Math.PI) * 75,
+      y: 1390,
+      scale: 2.8,
+      phase: 1.2,
+      walkSpeed: 5.2,
+      torsoColor: isWarDoc ? '#64748b' : '#eab308',
+      pantsColor: '#1e293b',
+    });
+  },
+
+  LIFE_APARTMENT_BLACKOUT(s) {
+    const { c, t, u, stylePreset } = s;
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    const ink = isNeon ? '#00f5ff' : styleInk();
+
+    // Power snaps off at u = 0.28 after rapid tungsten sputter between 0.18 and 0.28
+    const flicker =
+      u < 0.18
+        ? 1
+        : u < 0.28
+          ? Math.sin(t * 48) * Math.cos(t * 31) > 0
+            ? 0.85
+            : 0.1
+          : 0;
+    const isDark = flicker < 0.35;
+
+    // Room backdrop shifts smoothly from lit apartment evening to blackout shadow
+    c.fillStyle = isNeon
+      ? '#0b0320'
+      : isFlir
+        ? '#05080d'
+        : isDark
+          ? '#0b101a'
+          : '#3e332c';
+    c.fillRect(0, 0, SCENE_W, 1180);
+    c.fillStyle = isDark ? '#070a12' : '#574234';
+    c.fillRect(0, 1180, SCENE_W, SCENE_H - 1180);
+
+    // Wide apartment window overlooking neighbor city block
+    rrect(c, 580, 390, 390, 440, 10, '#0f172a', 5);
+    c.fillStyle = isDark ? '#050811' : '#1e293b';
+    c.fillRect(598, 408, 354, 404);
+    // Neighbor buildings inside window (lit windows go dark cleanly on cascade)
+    for (let nb = 0; nb < 4; nb++) {
+      const bx = 612 + nb * 84;
+      const bh = 180 + (nb % 2) * 85;
+      rrect(c, bx, 812 - bh, 72, bh, 2, '#0b111c', 2);
+      if (!isDark) {
+        c.fillStyle = isFlir ? '#f59e0b' : '#fde047';
+        for (let wy = 812 - bh + 20; wy < 790; wy += 36) {
+          c.fillRect(bx + 14, wy, 16, 16);
+          c.fillRect(bx + 42, wy, 16, 16);
+        }
+      }
+    }
+    // Distant storm lightning flash outside window post-blackout
+    const lightning = isDark && Math.sin(t * 7.3) > 0.94 ? 0.55 : 0;
+    if (lightning > 0) {
+      c.fillStyle = `rgba(186,230,253,${lightning})`;
+      c.fillRect(598, 408, 354, 404);
+    }
+
+    // Ceiling fan spinning briskly before blackout, then coasting down with rotational inertia
+    const fanCutT = 0.28;
+    const fanAngle =
+      u < fanCutT
+        ? t * 13
+        : 2.2 + (u - fanCutT) * 16 * Math.exp(-(u - fanCutT) * 3.4);
+    c.save();
+    c.translate(CX, 300);
+    rrect(c, -8, -80, 16, 80, 4, '#334155', 3);
+    // Ceiling bulb socket
+    c.beginPath();
+    c.arc(0, 16, 22, 0, Math.PI * 2);
+    fs(c, flicker > 0.4 ? '#fef08a' : '#1e293b', 3);
+    if (flicker > 0.35) {
+      glowAt(c, 0, 24, 520 * flicker, '#fde68a', 0.45 * flicker);
+    }
+    // Rotating fan blades foreshortened in 2.5D
+    for (let b = 0; b < 3; b++) {
+      const ba = fanAngle + (b * Math.PI * 2) / 3;
+      const bxSpan = Math.cos(ba) * 195;
+      const byTilt = Math.sin(ba) * 26;
+      c.strokeStyle = ink;
+      c.lineWidth = 4;
+      c.fillStyle = isFlir ? '#475569' : '#64748b';
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(bxSpan, byTilt - 10);
+      c.lineTo(bxSpan, byTilt + 10);
+      c.closePath();
+      c.fill();
+      c.stroke();
+    }
+    c.restore();
+
+    // Living room sofa + TV console
+    rrect(c, 92, 960, 410, 230, 18, isDark ? '#141b26' : '#475569', 5);
+    rrect(c, 740, 1040, 250, 145, 8, isDark ? '#111622' : '#574234', 4);
+    rrect(c, 775, 920, 180, 112, 6, '#090d14', 4);
+
+    // Dark shadow wash over room once blackout kicks in
+    if (isDark) {
+      c.fillStyle = isFlir ? 'rgba(4,7,11,0.45)' : 'rgba(2,5,14,0.72)';
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+    }
+
+    // Articulated resident reacts & raises handheld emergency torch / phone beam sweeping organically
+    const torchOn = u > 0.34;
+    const sweepAim = torchOn ? Math.sin((u - 0.34) * 7.2) * 0.28 : 0;
+    const armAimY = torchOn ? -36 + Math.sin(t * 2.1) * 8 : -8;
+    articulatedPerson25D(s, {
+      x: 410,
+      y: 1345,
+      scale: 3.15,
+      phase: u * 2,
+      walkSpeed: 0,
+      torsoTilt: torchOn ? 0.06 : 0.01,
+      torsoColor: isNeon ? '#ff2a85' : '#3b82f6',
+      pantsColor: '#1e293b',
+      frontArmTarget: [torchOn ? 30 : 12, armAimY],
+      backArmTarget: [-8, 4],
+      headTilt: torchOn ? -0.08 + sweepAim * 0.3 : 0.02,
+    });
+
+    // Organic emergency torch beam cone illuminating walls, window, and drifting dust
+    if (torchOn) {
+      const tx = 505;
+      const ty = 1130 + armAimY * 2.2;
+      c.save();
+      c.translate(tx, ty);
+      c.rotate(sweepAim - 0.26);
+      const torchG = c.createRadialGradient(0, 0, 12, 0, 0, 560);
+      torchG.addColorStop(0, isFlir ? 'rgba(254,240,138,0.88)' : isNeon ? 'rgba(0,245,255,0.72)' : 'rgba(255,248,214,0.75)');
+      torchG.addColorStop(0.45, isFlir ? 'rgba(255,176,32,0.28)' : 'rgba(254,240,138,0.24)');
+      torchG.addColorStop(1, 'rgba(254,240,138,0)');
+      c.fillStyle = torchG;
+      c.beginPath();
+      c.moveTo(0, -10);
+      c.lineTo(540, -195);
+      c.lineTo(540, 195);
+      c.lineTo(0, 10);
+      c.closePath();
+      c.fill();
+      c.restore();
+
+      // Dust motes caught in torchlight
+      for (let d = 0; d < 14; d++) {
+        const dx = 540 + ((d * 67 + t * 16) % 360);
+        const dy = 860 + ((d * 43 + Math.sin(t * 2 + d) * 22) % 260);
+        c.fillStyle = 'rgba(255,250,225,0.48)';
+        c.beginPath();
+        c.arc(dx, dy, 2, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+  },
 };
 
 function marchBase(s: S, horizon: number) {
@@ -10313,59 +13382,79 @@ function borderBase(s: S) {
 }
 
 function warBase(s: S) {
-  const { c, t, b } = s;
+  const { c, t, stylePreset } = s;
+  const b = styleTheme(s, s.b);
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
+  const isFlir = stylePreset === 'FLIR_RECON';
   // Deep bunker shell
-  c.fillStyle = '#090d14';
+  c.fillStyle = isNeon ? '#0b0320' : isFlir ? '#04070b' : '#090d14';
   c.fillRect(0, 0, SCENE_W, SCENE_H);
 
-  // Command room back wall with dark steel upper paneling & dark wood lower wainscot
+  // Command room back wall
   const wallG = c.createLinearGradient(0, 260, 0, 1520);
-  wallG.addColorStop(0, '#1a2333');
-  wallG.addColorStop(0.58, '#111824');
-  wallG.addColorStop(1, '#090c12');
+  if (isNeon) {
+    wallG.addColorStop(0, '#1e0a42');
+    wallG.addColorStop(0.58, '#12052c');
+    wallG.addColorStop(1, '#090218');
+  } else if (isFlir) {
+    wallG.addColorStop(0, '#0e1520');
+    wallG.addColorStop(0.58, '#080d14');
+    wallG.addColorStop(1, '#04060a');
+  } else if (isWarDoc) {
+    wallG.addColorStop(0, '#252b34');
+    wallG.addColorStop(0.58, '#1a1f26');
+    wallG.addColorStop(1, '#101318');
+  } else {
+    wallG.addColorStop(0, '#1a2333');
+    wallG.addColorStop(0.58, '#111824');
+    wallG.addColorStop(1, '#090c12');
+  }
   c.fillStyle = wallG;
   c.fillRect(52, 260, SCENE_W - 104, 1260);
 
-  // Dark steel wall paneling grid & recessed seams
+  // Wall paneling grid & recessed seams
   for (let i = 0; i < 4; i++) {
     const px = 76 + i * 238;
-    rrect(c, px, 315, 214, 460, 4, '#161f2e', 3);
-    c.strokeStyle = 'rgba(180,205,240,0.08)';
+    rrect(c, px, 315, 214, 460, 4, isNeon ? '#160934' : isFlir ? '#0b1017' : '#161f2e', 3);
+    c.strokeStyle = isNeon ? 'rgba(0,245,255,0.18)' : isFlir ? 'rgba(255,176,32,0.12)' : 'rgba(180,205,240,0.08)';
     c.lineWidth = 2;
     c.strokeRect(px + 8, 323, 198, 444);
   }
 
-  // Dark walnut wood wainscot paneling along lower wall + brushed steel chair rail
-  c.fillStyle = '#1c1511';
+  // Lower wainscot paneling + chair rail
+  c.fillStyle = isNeon ? '#12052c' : isFlir ? '#070b11' : '#1c1511';
   c.fillRect(52, 795, SCENE_W - 104, 340);
   for (let i = 0; i < 6; i++) {
     const wx = 72 + i * 158;
-    rrect(c, wx, 818, 142, 240, 3, '#241a14', 2.5);
-    c.strokeStyle = 'rgba(215,175,120,0.1)';
+    rrect(c, wx, 818, 142, 240, 3, isNeon ? '#1a0a3c' : isFlir ? '#0d131c' : '#241a14', 2.5);
+    c.strokeStyle = isNeon ? 'rgba(255,42,133,0.18)' : 'rgba(215,175,120,0.1)';
     c.lineWidth = 1.5;
     c.strokeRect(wx + 8, 826, 126, 224);
   }
-  // Brushed steel horizontal trim rail
-  c.fillStyle = '#364152';
-  c.fillRect(52, 788, SCENE_W - 104, 12);
+  c.fillStyle = isNeon ? '#00f5ff' : isFlir ? '#334155' : '#364152';
+  c.fillRect(52, 788, SCENE_W - 104, isNeon ? 5 : 12);
   c.fillStyle = 'rgba(255,255,255,0.16)';
   c.fillRect(52, 788, SCENE_W - 104, 3);
 
-  // Subtle single-nation (faction b) illuminated command accent strip on top wall
+  // Subtle single-nation illuminated command accent strip on top wall
   c.fillStyle = withAlpha(b.primary, 0.35);
   c.fillRect(360, 290, 360, 6);
   glowAt(c, CX, 294, 180, b.highlight, 0.16);
 
   // Overhead spotlight fixture bar & subtle volumetric spotlight beams
-  rrect(c, 220, 264, 640, 20, 6, '#1c222d', 3);
+  rrect(c, 220, 264, 640, 20, 6, isNeon ? '#261447' : '#1c222d', 3);
   for (const sx of [320, CX, 760]) {
-    c.fillStyle = '#fff1cc';
+    c.fillStyle = isNeon ? '#00f5ff' : isFlir ? '#fef08a' : '#fff1cc';
     c.beginPath();
     c.ellipse(sx, 284, 24, 6, 0, 0, Math.PI * 2);
     c.fill();
     const beamG = c.createLinearGradient(sx, 284, sx, 1140);
-    beamG.addColorStop(0, 'rgba(255,232,185,0.16)');
-    beamG.addColorStop(0.55, 'rgba(180,210,255,0.06)');
+    beamG.addColorStop(
+      0,
+      isNeon ? 'rgba(0,245,255,0.18)' : isFlir ? 'rgba(255,176,32,0.16)' : 'rgba(255,232,185,0.16)',
+    );
+    beamG.addColorStop(0.55, isNeon ? 'rgba(255,42,133,0.08)' : 'rgba(180,210,255,0.06)');
     beamG.addColorStop(1, 'rgba(180,210,255,0)');
     c.fillStyle = beamG;
     c.beginPath();
@@ -10382,14 +13471,14 @@ function warBase(s: S) {
   c.beginPath();
   c.ellipse(152, 956, 52, 13, 0, 0, Math.PI * 2);
   c.fill();
-  drawMountedFlag(c, b, 152, 952, 62, t, { mount: 'pole', staffHeight: 345, side: 'blue' });
+  drawMountedFlag(c, s.b, 152, 952, 62, t, { mount: 'pole', staffHeight: 345, side: 'blue' });
 
   // Ambient floating dust motes drifting through the overhead spotlight cones
   for (let i = 0; i < 24; i++) {
     const mx = 180 + ((i * 173 + t * (9 + (i % 4) * 3)) % 720);
     const my = 340 + ((i * 97 + Math.sin(t * 0.9 + i) * 28) % 690);
     const ma = 0.14 + 0.18 * (0.5 + 0.5 * Math.sin(t * 2.1 + i * 1.3));
-    c.fillStyle = `rgba(255,238,200,${ma})`;
+    c.fillStyle = isNeon ? `rgba(0,245,255,${ma})` : isFlir ? `rgba(255,176,32,${ma})` : `rgba(255,238,200,${ma})`;
     c.beginPath();
     c.arc(mx, my, 1.4 + (i % 3) * 0.9, 0, Math.PI * 2);
     c.fill();

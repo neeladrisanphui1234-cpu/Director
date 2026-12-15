@@ -1,23 +1,43 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Faction, FactionTheme, ScenarioId } from '../sim/types';
+import {
+  FORGE_MAPS,
+  FORGE_UNITS,
+  STYLE_PRESETS,
+  type BeatGrade,
+  type CameraMode,
+  type CapturedClip,
+  type Faction,
+  type FactionTheme,
+  type ForgeMapId,
+  type ForgeUnitPreset,
+  type OpticsMode,
+  type ScenarioId,
+  type StylePreset,
+} from '../sim/types';
 import {
   COUNTRIES,
   FACTION_PRESETS,
+  NAMED_FACTION_OPTIONS,
   PRODUCTION_THEATERS,
   countryToFactionTheme,
   getCountryByThemeId,
+  getFlagDescriptorForTheme,
   getProductionTheater,
+  resolveFactionTheme,
+  resolveProductionTheater,
   searchCountries,
   type CountryPreset,
   type CountryRegion,
-  type FlagDescriptor,
   type ProductionTheaterId,
 } from '../sim/factionThemes';
 import {
   SCENE_CATALOG,
   SCENE_GROUP_LABELS,
   SCENE_GROUP_ORDER,
+  formatForgeSceneId,
   getSceneById,
+  isForgeSceneId,
+  isSceneId,
   scenesInGroup,
   type SceneGroup,
   type SceneId,
@@ -28,10 +48,12 @@ import {
   PACING_PRESETS,
   PRODUCTION_H,
   PRODUCTION_W,
+  activeVoCaptionChunk,
   applyPacingToShots,
   clearPooledExportCanvases,
   exportProductionMp4,
   renderProductionScene,
+  renderSceneThumbnail,
   renderShotList,
   resolvePacedDuration,
   shotListDuration,
@@ -41,19 +63,22 @@ import {
   type ShotCue,
   type VoxStyleConfig,
 } from '../capture/ProductionRenderer';
-import {
-  generateScriptAndVoiceover,
-  loadGeminiApiKey,
-  loadGroqApiKey,
-  saveGeminiApiKey,
-  saveGroqApiKey,
-} from '../capture/DirectorAiClient';
-import { SoundEngine } from '../audio/SoundEngine';
+import { generateScriptAndVoiceover } from '../capture/DirectorAiClient';
+import { SoundEngine, type AudioPresetId } from '../audio/SoundEngine';
+import { MiniFlagSvg } from './MiniFlagSvg';
 
 interface ProductionTabProps {
   open: boolean;
   onClose: () => void;
   factionThemes: Record<Faction, FactionTheme>;
+  onFactionThemesChange?: (themes: Record<Faction, FactionTheme>) => void;
+  stylePreset?: StylePreset;
+  onStylePresetChange?: (preset: StylePreset) => void;
+  onAddClipToVault?: (clip: CapturedClip) => void;
+  onOpenVault?: () => void;
+  onDownloadAllClips?: () => void;
+  vaultClipCount?: number;
+  initialManifestText?: string | null;
   scenarioId?: ScenarioId;
 }
 
@@ -75,6 +100,8 @@ const GROUP_SHORT_LABELS: Record<SceneGroup, string> = {
   AFTERMATH_CEASEFIRE: 'Aftermath',
   STRATEGIC_CIVIC: 'Civic',
   MODERN_ESCALATION: 'Escalation',
+  DIRECTOR_CUTSCENES: 'Cutscenes',
+  SLICE_OF_LIFE: 'Life',
   LIVE_SIM: 'Live Sim',
 };
 
@@ -123,125 +150,58 @@ function triggerBrowserDownload(blob: Blob, filename: string): string {
   return url;
 }
 
-/** Lightweight inline SVG flag thumbnail for country selectors (zero image fetches). */
-function MiniFlagSvg({
-  flag,
-  fallbackPrimary,
-  fallbackAccent,
-}: {
-  flag?: FlagDescriptor;
-  fallbackPrimary: string;
-  fallbackAccent?: string;
-}) {
-  if (!flag) {
-    return (
-      <svg viewBox="0 0 30 20" className="h-4 w-6 shrink-0 rounded-[2px] ring-1 ring-white/20" aria-hidden="true">
-        <rect width="30" height="20" fill={fallbackPrimary} />
-        <polygon points="0,0 13,10 0,20" fill={fallbackAccent ?? '#0f172a'} />
-      </svg>
-    );
-  }
-  const [c1, c2, c3] = flag.colors;
-  return (
-    <svg viewBox="0 0 30 20" className="h-4 w-6 shrink-0 rounded-[2px] ring-1 ring-white/25" aria-hidden="true">
-      {flag.pattern === 'h3' && (
-        <>
-          <rect x="0" y="0" width="30" height="6.8" fill={c1} />
-          <rect x="0" y="6.6" width="30" height="6.8" fill={c2} />
-          <rect x="0" y="13.3" width="30" height="6.8" fill={c3 ?? c1} />
-        </>
-      )}
-      {flag.pattern === 'v3' && (
-        <>
-          <rect x="0" y="0" width="10.2" height="20" fill={c1} />
-          <rect x="10" y="0" width="10.2" height="20" fill={c2} />
-          <rect x="20" y="0" width="10.2" height="20" fill={c3 ?? c1} />
-        </>
-      )}
-      {flag.pattern === 'h2' && (
-        <>
-          <rect x="0" y="0" width="30" height="10.2" fill={c1} />
-          <rect x="0" y="10" width="30" height="10.2" fill={c2} />
-        </>
-      )}
-      {flag.pattern === 'v2' && (
-        <>
-          <rect x="0" y="0" width="10.5" height="20" fill={c1} />
-          <rect x="10.5" y="0" width="19.5" height={c3 ? '10.2' : '20'} fill={c2} />
-          {c3 && <rect x="10.5" y="10" width="19.5" height="10.2" fill={c3} />}
-        </>
-      )}
-      {flag.pattern === 'canton' && (
-        <>
-          <rect x="0" y="0" width="30" height="20" fill={c1} />
-          {(flag.stripes ?? 7) > 1 && (
-            <>
-              <rect x="0" y="3" width="30" height="2.6" fill={c2} />
-              <rect x="0" y="8.5" width="30" height="2.6" fill={c2} />
-              <rect x="0" y="14" width="30" height="2.6" fill={c2} />
-            </>
-          )}
-          <rect x="0" y="0" width="13.5" height="11" fill={flag.cantonColor ?? c1} />
-        </>
-      )}
-      {flag.pattern === 'nordic' && (
-        <>
-          <rect x="0" y="0" width="30" height="20" fill={c1} />
-          {c3 && (
-            <>
-              <rect x="8.5" y="0" width="5.2" height="20" fill={c3} />
-              <rect x="0" y="7.4" width="30" height="5.2" fill={c3} />
-            </>
-          )}
-          <rect x="9.5" y="0" width="3.2" height="20" fill={c2} />
-          <rect x="0" y="8.4" width="30" height="3.2" fill={c2} />
-        </>
-      )}
-      {flag.pattern === 'cross' && (
-        <>
-          <rect x="0" y="0" width="30" height="20" fill={c1} />
-          <rect x="13" y="3" width="4" height="14" fill={c2} />
-          <rect x="8" y="8" width="14" height="4" fill={c2} />
-        </>
-      )}
-      {flag.pattern === 'saltire' && (
-        <>
-          <rect x="0" y="0" width="30" height="20" fill={c1} />
-          <line x1="0" y1="0" x2="30" y2="20" stroke={c3 ?? '#fff'} strokeWidth="4.2" />
-          <line x1="30" y1="0" x2="0" y2="20" stroke={c3 ?? '#fff'} strokeWidth="4.2" />
-          <line x1="0" y1="0" x2="30" y2="20" stroke={c2} strokeWidth="2.2" />
-          <line x1="30" y1="0" x2="0" y2="20" stroke={c2} strokeWidth="2.2" />
-        </>
-      )}
-      {flag.pattern === 'chevron' && (
-        <>
-          <rect x="0" y="0" width="30" height="10.2" fill={c1} />
-          <rect x="0" y="10" width="30" height="10.2" fill={c2} />
-          <polygon points="0,0 13,10 0,20" fill={c3 ?? '#111827'} />
-        </>
-      )}
-      {flag.pattern === 'diagonal' && (
-        <>
-          <rect x="0" y="0" width="30" height="20" fill={c1} />
-          <polygon points="30,0 30,20 0,20" fill={c2} />
-          {c3 && <line x1="0" y1="20" x2="30" y2="0" stroke={c3} strokeWidth="4" />}
-        </>
-      )}
-      {flag.pattern === 'solid' && <rect x="0" y="0" width="30" height="20" fill={c1} />}
-      {flag.emblem && flag.emblem !== 'none' && (
-        <circle
-          cx={flag.pattern === 'canton' ? 6.5 : flag.pattern === 'chevron' ? 4.8 : 15}
-          cy={flag.pattern === 'canton' ? 5.5 : 10}
-          r={flag.emblem === 'disc' ? 4.4 : 2.6}
-          fill={flag.emblemColor ?? '#ffffff'}
-        />
-      )}
-    </svg>
-  );
+const VALID_CAMERA_MODE_SET = new Set<string>([
+  'PAN_CLASH',
+  'TACTICAL_MAP',
+  'TRENCH_POV',
+  'MISSILE_TRACK',
+  'LOCKED_WIDE',
+  'BIRDS_EYE_OVERWATCH',
+  'TANK_TURRET_GIMBAL',
+  'SHELL_FOLLOW_CAM',
+  'JET_CLOSEUP',
+  'SOLDIER_RUN_RELOAD',
+]);
+
+const VALID_GRADE_SET = new Set<string>([
+  'STANDARD',
+  'NVG_GREEN',
+  'FLIR_WHOT',
+  'NOIR_BORDER',
+]);
+
+const VALID_STYLE_PRESET_SET = new Set<string>([
+  'BORDERLANDS_INK',
+  'WAR_DOC_MUTED',
+  'BLOOD_DRAGON_NEON',
+  'FLIR_RECON',
+]);
+
+function normalizeStylePreset(raw?: string): StylePreset | undefined {
+  if (!raw) return undefined;
+  const upper = raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  return VALID_STYLE_PRESET_SET.has(upper) ? (upper as StylePreset) : undefined;
+}
+
+function normalizeGrade(raw?: string): BeatGrade | undefined {
+  if (!raw) return undefined;
+  const upper = raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  return VALID_GRADE_SET.has(upper) ? (upper as BeatGrade) : undefined;
+}
+
+function normalizeCameraMode(raw?: string): CameraMode | undefined {
+  if (!raw) return undefined;
+  const upper = raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  return VALID_CAMERA_MODE_SET.has(upper) ? (upper as CameraMode) : undefined;
+}
+
+function clampBeatDuration(val: number): number {
+  return Number(Math.max(1.2, Math.min(6.0, val)).toFixed(2));
 }
 
 interface BatchProgressState {
   active: boolean;
+  mode: 'catalog' | 'grid';
   paused: boolean;
   currentIndex: number;
   total: number;
@@ -250,7 +210,20 @@ interface BatchProgressState {
   completedCount: number;
 }
 
-export function ProductionTab({ open, onClose, factionThemes, scenarioId }: ProductionTabProps) {
+export function ProductionTab({
+  open,
+  onClose,
+  factionThemes,
+  onFactionThemesChange,
+  stylePreset,
+  onStylePresetChange,
+  onAddClipToVault,
+  onOpenVault,
+  onDownloadAllClips,
+  vaultClipCount = 0,
+  initialManifestText,
+  scenarioId,
+}: ProductionTabProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrubberRef = useRef<HTMLInputElement>(null);
 
@@ -259,14 +232,13 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [sceneQuery, setSceneQuery] = useState('');
   const [sceneGroupFilter, setSceneGroupFilter] = useState<SceneFilterGroup>('ALL');
-  const [keysOpen, setKeysOpen] = useState(false);
+  const [forgeMapId, setForgeMapId] = useState<ForgeMapId>('MOUNTAIN_RIDGE');
+  const [forgeUnitA, setForgeUnitA] = useState<ForgeUnitPreset>('TANK_COLUMN');
+  const [forgeUnitB, setForgeUnitB] = useState<ForgeUnitPreset>('SAM_BATTERY');
 
   const [sceneId, setSceneId] = useState<SceneId>('AWACS_SWEEP');
   const [theaterId, setTheaterId] = useState<ProductionTheaterId>(() => scenarioToTheater(scenarioId));
-  const [localThemes, setLocalThemes] = useState<Record<Faction, FactionTheme>>(() => ({
-    blue: countryToFactionTheme('IN'),
-    red: countryToFactionTheme('CN'),
-  }));
+  const [localThemes, setLocalThemes] = useState<Record<Faction, FactionTheme>>(() => factionThemes);
   const [countryPickerSide, setCountryPickerSide] = useState<Faction | null>(null);
   const [countryQuery, setCountryQuery] = useState('');
   const [countryRegion, setCountryRegion] = useState<CountryRegion | 'All' | 'Tactical'>('All');
@@ -274,6 +246,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
   const [pacing, setPacing] = useState<PacingPresetId>('standard');
   const [voxStyle, setVoxStyle] = useState<VoxStyleConfig>(() => ({
     ...DEFAULT_VOX_STYLE,
+    stylePreset: stylePreset ?? DEFAULT_VOX_STYLE.stylePreset,
     theaterLabel: getProductionTheater(scenarioToTheater(scenarioId)).mapHeader,
   }));
 
@@ -281,21 +254,51 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
   const [mode, setMode] = useState<'scene' | 'sequence'>('scene');
   const [playing, setPlaying] = useState(true);
   const [topic, setTopic] = useState('');
-  const [geminiKey, setGeminiKey] = useState(() => loadGeminiApiKey());
-  const [groqKey, setGroqKey] = useState(() => loadGroqApiKey());
+  const [pastedScript, setPastedScript] = useState('');
+  const [missingSceneIds, setMissingSceneIds] = useState<string[]>([]);
+  const [copiedMissing, setCopiedMissing] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [planSource, setPlanSource] = useState<string>('');
   const [validationNotes, setValidationNotes] = useState<string[]>([]);
   const [status, setStatus] = useState('');
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
+  const [burnInCaptions, setBurnInCaptions] = useState(false);
+  const [silentExport, setSilentExport] = useState(false);
+  const [audioPreset, setAudioPreset] = useState<AudioPresetId>('cinematic');
+  const [voVolume, setVoVolume] = useState(1.0);
+  const [sfxVolume, setSfxVolume] = useState(1.0);
+  const [masterVolume, setMasterVolume] = useState(1.0);
+  const [explosionPunch, setExplosionPunch] = useState(1.45);
+  const [ambientDuckDepth, setAmbientDuckDepth] = useState(-14);
   const [lastDownload, setLastDownload] = useState<{ url: string; filename: string } | null>(null);
 
-  // Batch extraction state (All 83 scenes or Current Group)
+  useEffect(() => {
+    previewSoundRef.current?.setVoVolume(voVolume);
+  }, [voVolume]);
+
+  useEffect(() => {
+    previewSoundRef.current?.setSfxVolume(sfxVolume);
+  }, [sfxVolume]);
+
+  useEffect(() => {
+    previewSoundRef.current?.setMasterVolume(masterVolume);
+  }, [masterVolume]);
+
+  useEffect(() => {
+    previewSoundRef.current?.setExplosionPunch(explosionPunch);
+  }, [explosionPunch]);
+
+  useEffect(() => {
+    previewSoundRef.current?.setAmbientDuckDepth(ambientDuckDepth);
+  }, [ambientDuckDepth]);
+
+  // Batch extraction state (All scenes, Current Group, or Per-Beat Grid -> Clip Vault)
   const [batchScope, setBatchScope] = useState<'all' | 'group'>('all');
   const [batchGroup, setBatchGroup] = useState<SceneGroup>('AIR_ORBITAL');
   const [batch, setBatch] = useState<BatchProgressState>({
     active: false,
+    mode: 'catalog',
     paused: false,
     currentIndex: 0,
     total: 0,
@@ -342,27 +345,50 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
     setVoxStyle((prev) => ({ ...prev, theaterLabel: getProductionTheater(mapped).mapHeader }));
   }, [scenarioId]);
 
-  // Keep synced with simulator themes only if user hasn't picked a country yet
-  const didInitSyncRef = useRef(false);
+  const applyThemesUpdate = useCallback(
+    (next: Record<Faction, FactionTheme>) => {
+      setLocalThemes(next);
+      themesRef.current = next;
+      onFactionThemesChange?.(next);
+    },
+    [onFactionThemesChange],
+  );
+
+  // Keep synced with simulator themes & style preset when updated externally in App.tsx
   useEffect(() => {
-    if (!didInitSyncRef.current) {
-      didInitSyncRef.current = true;
-      const t = getProductionTheater(scenarioToTheater(scenarioId));
-      if (t.defaultBlueIso && t.defaultRedIso) {
-        setLocalThemes({
-          blue: countryToFactionTheme(t.defaultBlueIso),
-          red: countryToFactionTheme(t.defaultRedIso),
-        });
-      } else {
-        setLocalThemes(factionThemes);
-      }
+    if (
+      factionThemes.blue.id !== localThemes.blue.id ||
+      factionThemes.blue.primary !== localThemes.blue.primary ||
+      factionThemes.red.id !== localThemes.red.id ||
+      factionThemes.red.primary !== localThemes.red.primary
+    ) {
+      setLocalThemes(factionThemes);
     }
-  }, [factionThemes, scenarioId]);
+  }, [factionThemes, localThemes.blue.id, localThemes.blue.primary, localThemes.red.id, localThemes.red.primary]);
+
+  useEffect(() => {
+    if (!stylePreset) return;
+    setVoxStyle((prev) =>
+      prev.stylePreset === stylePreset ? prev : { ...prev, stylePreset },
+    );
+  }, [stylePreset]);
+
+  const handleSelectStylePreset = useCallback(
+    (preset: StylePreset) => {
+      setVoxStyle((prev) => ({ ...prev, stylePreset: preset }));
+      onStylePresetChange?.(preset);
+    },
+    [onStylePresetChange],
+  );
 
   // Keep batch group synced when picking a scene
   useEffect(() => {
     setBatchGroup(getSceneById(sceneId).group);
   }, [sceneId]);
+
+  useEffect(() => {
+    previewSoundRef.current?.setAudioPreset(audioPreset);
+  }, [audioPreset]);
 
   const unlockPreviewSound = useCallback((mutedOverride?: boolean) => {
     if (typeof AudioContext === 'undefined') return null;
@@ -378,17 +404,19 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
       previewSoundRef.current = new SoundEngine({
         context: actx,
         startMuted: shouldMute,
+        audioPreset,
       });
     } else {
       if (previewSoundRef.current.getContext() !== actx) {
-        previewSoundRef.current.attachContext(actx, { muted: shouldMute });
+        previewSoundRef.current.attachContext(actx, { muted: shouldMute, audioPreset });
       } else {
         previewSoundRef.current.setMuted(shouldMute);
+        previewSoundRef.current.setAudioPreset(audioPreset);
         previewSoundRef.current.unlock();
       }
     }
     return previewSoundRef.current;
-  }, []);
+  }, [audioPreset]);
 
   const stopPreviewVo = useCallback((silenceSfx = true) => {
     if (previewSourceRef.current) {
@@ -564,6 +592,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
         pacingRef.current,
         voxStyleRef.current,
         activeScenarioRef.current,
+        burnInCaptions,
       );
       syncPreviewVo(t);
     } else {
@@ -573,6 +602,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
         pacing: pacingRef.current,
         voxStyle: voxStyleRef.current,
         scenarioId: activeScenarioRef.current,
+        burnInCaptions,
         showEntryTransition: true,
       });
       syncSingleSceneSfx(t);
@@ -622,7 +652,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
     setTheaterId(id);
     setVoxStyle((prev) => ({ ...prev, theaterLabel: t.mapHeader }));
     if (t.defaultBlueIso && t.defaultRedIso) {
-      setLocalThemes({
+      applyThemesUpdate({
         blue: countryToFactionTheme(t.defaultBlueIso),
         red: countryToFactionTheme(t.defaultRedIso),
       });
@@ -630,25 +660,25 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
   };
 
   const handleSwapSides = () => {
-    setLocalThemes((prev) => ({ blue: prev.red, red: prev.blue }));
+    applyThemesUpdate({ blue: themesRef.current.red, red: themesRef.current.blue });
   };
 
   const handlePickCountry = (country: CountryPreset) => {
     if (!countryPickerSide) return;
-    setLocalThemes((prev) => ({
-      ...prev,
+    applyThemesUpdate({
+      ...themesRef.current,
       [countryPickerSide]: countryToFactionTheme(country),
-    }));
+    });
     setCountryPickerSide(null);
     setCountryQuery('');
   };
 
   const handlePickTacticalPreset = (preset: FactionTheme) => {
     if (!countryPickerSide) return;
-    setLocalThemes((prev) => ({
-      ...prev,
+    applyThemesUpdate({
+      ...themesRef.current,
       [countryPickerSide]: preset,
-    }));
+    });
     setCountryPickerSide(null);
     setCountryQuery('');
   };
@@ -661,16 +691,6 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
     [countryQuery, countryRegion],
   );
 
-  const handleGeminiKeyChange = (val: string) => {
-    setGeminiKey(val);
-    saveGeminiApiKey(val);
-  };
-
-  const handleGroqKeyChange = (val: string) => {
-    setGroqKey(val);
-    saveGroqApiKey(val);
-  };
-
   const runGenerateScriptAndVo = async () => {
     const blueName = localThemes.blue.name;
     const redName = localThemes.red.name;
@@ -680,11 +700,10 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
     stopPreviewVo(true);
     setPlanning(true);
     setValidationNotes([]);
-    setStatus('Generating 8-beat script…');
+    setMissingSceneIds([]);
+    setStatus('Generating script & VO…');
     try {
       const plan = await generateScriptAndVoiceover(briefText, {
-        geminiApiKey: geminiKey,
-        groqApiKey: groqKey,
         scenarioId: activeTheater.scenarioId,
         maxShots: 8,
         onProgress: (msg, prog) => {
@@ -701,7 +720,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
       setPlanSource(`${plan.source.toUpperCase()} · VO: ${plan.ttsSource.toUpperCase()}`);
       const scaledTotal = shotListDuration(applyPacingToShots(plan.shots, pacing), pacing);
       setStatus(
-        `${plan.shots.length} beats (${scaledTotal.toFixed(1)}s · ${PACING_PRESETS[pacing].label}) via ${plan.source} · Orus ${
+        `${plan.shots.length} beats (${scaledTotal.toFixed(1)}s · ${PACING_PRESETS[pacing].label}) via ${plan.source} · VO ${
           plan.ttsSource === 'orus' ? 'ready' : 'off'
         }${plan.note ? ` — ${plan.note}` : ''}`,
       );
@@ -712,6 +731,245 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
       setExportProgress(0);
     }
   };
+
+  const loadTimelineFromText = useCallback(
+    (rawInput: string) => {
+      const trimmed = rawInput.trim();
+      if (!trimmed) return;
+      stopPreviewVo(true);
+      setCopiedMissing(false);
+      setValidationNotes([]);
+
+      const missingSet = new Set<string>();
+      const newShots: ShotCue[] = [];
+      let nextSilent = silentExport;
+      let nextThemes = themesRef.current;
+      let themesChanged = false;
+      let sourceLabel = 'Direct Screenplay Paste';
+
+      if (trimmed.startsWith('{')) {
+        try {
+          const manifest = JSON.parse(trimmed) as {
+            title?: string;
+            factionA?: string;
+            factionB?: string;
+            theater?: string;
+            stylePreset?: string;
+            silent?: boolean;
+            beats?: Array<{
+              sceneId?: string;
+              durationSec?: number;
+              cameraMode?: string;
+              grade?: string;
+              voText?: string;
+            }>;
+          };
+
+          const manifestStyle = normalizeStylePreset(manifest.stylePreset);
+          if (manifestStyle) {
+            setVoxStyle((prev) => ({ ...prev, stylePreset: manifestStyle }));
+            onStylePresetChange?.(manifestStyle);
+          }
+
+          if (manifest.factionA) {
+            const resolvedA = resolveFactionTheme(manifest.factionA);
+            if (resolvedA) {
+              nextThemes = { ...nextThemes, blue: resolvedA };
+              themesChanged = true;
+            }
+          }
+          if (manifest.factionB) {
+            const resolvedB = resolveFactionTheme(manifest.factionB);
+            if (resolvedB) {
+              nextThemes = { ...nextThemes, red: resolvedB };
+              themesChanged = true;
+            }
+          }
+          if (themesChanged) {
+            applyThemesUpdate(nextThemes);
+          }
+
+          if (manifest.theater) {
+            const resolvedTheater = resolveProductionTheater(manifest.theater);
+            if (resolvedTheater) {
+              setTheaterId(resolvedTheater);
+              const tDef = getProductionTheater(resolvedTheater);
+              setVoxStyle((prev) => ({
+                ...prev,
+                theaterLabel: manifest.title?.trim() || tDef.mapHeader,
+              }));
+            } else if (manifest.title?.trim()) {
+              setVoxStyle((prev) => ({ ...prev, theaterLabel: manifest.title!.trim() }));
+            }
+          } else if (manifest.title?.trim()) {
+            setVoxStyle((prev) => ({ ...prev, theaterLabel: manifest.title!.trim() }));
+          }
+
+          if (typeof manifest.silent === 'boolean') {
+            nextSilent = manifest.silent;
+            setSilentExport(manifest.silent);
+          }
+
+          const beats = Array.isArray(manifest.beats) ? manifest.beats : [];
+          for (let i = 0; i < beats.length; i++) {
+            const beat = beats[i];
+            const rawId = String(beat.sceneId ?? 'AWACS_SWEEP')
+              .trim()
+              .toUpperCase()
+              .replace(/[\s-]+/g, '_');
+            if (!isSceneId(rawId)) {
+              missingSet.add(rawId);
+            }
+            const resolvedDef = getSceneById(rawId);
+            const hasDur = typeof beat.durationSec === 'number' && Number.isFinite(beat.durationSec);
+            newShots.push({
+              sceneId: resolvedDef.id,
+              beatNumber: i + 1,
+              durationSec: hasDur ? clampBeatDuration(beat.durationSec!) : undefined,
+              explicitDuration: hasDur,
+              cameraMode: normalizeCameraMode(beat.cameraMode) ?? beat.cameraMode,
+              grade: normalizeGrade(beat.grade),
+              voText: beat.voText?.trim() || undefined,
+            });
+          }
+
+          sourceLabel = manifest.title?.trim()
+            ? `JSON Manifest · ${manifest.title.trim()}`
+            : 'JSON Manifest';
+        } catch (err) {
+          setStatus(
+            `Manifest JSON parse failed: ${err instanceof Error ? err.message : 'invalid JSON'}`,
+          );
+          return;
+        }
+      } else {
+        const lines = trimmed
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean);
+        const allSceneIds = SCENE_CATALOG.map((s) => s.id);
+
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const upper = line.toUpperCase();
+          let rawTagSceneId: string | null = null;
+          let customDuration: number | undefined;
+          let cameraMode: CameraMode | undefined;
+          let grade: BeatGrade | undefined;
+
+          const bracketMatch = /\[([^\]]+)\]/.exec(line);
+          if (bracketMatch) {
+            const tokens = bracketMatch[1]
+              .split('|')
+              .map((t) => t.trim())
+              .filter(Boolean);
+
+            for (const tok of tokens) {
+              const durMatch = /^(\d+(?:\.\d+)?)\s*s?$/i.exec(tok);
+              if (durMatch) {
+                customDuration = clampBeatDuration(Number(durMatch[1]));
+                continue;
+              }
+              const g = normalizeGrade(tok);
+              if (g) {
+                grade = g;
+                continue;
+              }
+              const cam = normalizeCameraMode(tok);
+              if (cam) {
+                cameraMode = cam;
+                continue;
+              }
+              const normalizedId = tok.toUpperCase().replace(/[\s-]+/g, '_');
+              if (
+                !rawTagSceneId &&
+                (isForgeSceneId(normalizedId) || /^[A-Z0-9_]+$/.test(normalizedId))
+              ) {
+                rawTagSceneId = normalizedId;
+              }
+            }
+          }
+
+          let matchedSceneId: SceneId = 'AWACS_SWEEP';
+          if (rawTagSceneId) {
+            if (!isSceneId(rawTagSceneId)) {
+              missingSet.add(rawTagSceneId);
+            }
+            matchedSceneId = getSceneById(rawTagSceneId).id;
+          } else {
+            const found = allSceneIds.find((id) => upper.includes(id));
+            if (found) {
+              matchedSceneId = found;
+            } else if (upper.includes('TANK') || upper.includes('ARMOR')) {
+              matchedSceneId = 'TANK_COLUMN_ROLLOUT';
+            } else if (upper.includes('JET') || upper.includes('DOGFIGHT') || upper.includes('AIR')) {
+              matchedSceneId = 'FIGHTER_WING_FLYPAST';
+            } else if (upper.includes('MISSILE') || upper.includes('SILO') || upper.includes('ROCKET')) {
+              matchedSceneId = 'SILO_HATCH_UNSEAL';
+            } else if (upper.includes('NAVAL') || upper.includes('SHIP') || upper.includes('SUB')) {
+              matchedSceneId = 'FLEET_SORTIE_LINE';
+            } else if (upper.includes('CYBER') || upper.includes('RADAR') || upper.includes('SAT')) {
+              matchedSceneId = 'AWACS_SWEEP';
+            } else if (upper.includes('INFANTRY') || upper.includes('SOLDIER') || upper.includes('CLASH')) {
+              matchedSceneId = 'BORDER_PATROL_CLASH';
+            } else if (upper.includes('WAR ROOM') || upper.includes('COMMAND') || upper.includes('CABINET')) {
+              matchedSceneId = 'WAR_ROOM_TABLE_SLAM';
+            }
+          }
+
+          const cleanedVo = line
+            .replace(/^\s*(?:beat\s*\d+|#\d+)\s*/i, '')
+            .replace(/\[[^\]]*\]\s*:?\s*/i, '')
+            .trim();
+
+          newShots.push({
+            sceneId: matchedSceneId,
+            beatNumber: i + 1,
+            durationSec: customDuration,
+            explicitDuration: customDuration !== undefined,
+            cameraMode,
+            grade,
+            voText: cleanedVo || undefined,
+          });
+        }
+      }
+
+      if (newShots.length === 0) {
+        newShots.push({ sceneId: 'AWACS_SWEEP', beatNumber: 1, voText: trimmed });
+      }
+
+      const missingList = Array.from(missingSet);
+      setMissingSceneIds(missingList);
+      setShots(newShots);
+      setMode('sequence');
+      unlockPreviewSound();
+      setPlaying(true);
+      timeRef.current = 0;
+      setPlanSource(sourceLabel);
+      const pacedPreview = applyPacingToShots(newShots, pacing);
+      const scaledTotal = shotListDuration(pacedPreview, pacing);
+      setStatus(
+        `Loaded ${newShots.length} beats (${scaledTotal.toFixed(1)}s${
+          nextSilent ? ' · Silent' : ''
+        })${missingList.length ? ` · ${missingList.length} fallback scene(s)` : ''}.`,
+      );
+    },
+    [applyThemesUpdate, onStylePresetChange, pacing, silentExport, stopPreviewVo, unlockPreviewSound],
+  );
+
+  const handleLoadPastedScript = () => {
+    loadTimelineFromText(pastedScript);
+  };
+
+  // Auto-load ?manifest=... passed via URL bridge
+  const appliedInitialManifestRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialManifestText || appliedInitialManifestRef.current === initialManifestText) return;
+    appliedInitialManifestRef.current = initialManifestText;
+    setPastedScript(initialManifestText);
+    setActiveTab('ai_export');
+    loadTimelineFromText(initialManifestText);
+  }, [initialManifestText, loadTimelineFromText]);
 
   const togglePlayPreview = () => {
     const next = !playing;
@@ -771,7 +1029,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
     exportAbortRef.current = ctrl;
     setExporting(true);
     setExportProgress(0.01);
-    setStatus('Starting 60fps MP4+AAC export…');
+    setStatus(silentExport ? 'Starting 60fps Silent Video-Only MP4 export…' : 'Starting 60fps MP4+AAC export…');
 
     try {
       const res = await exportProductionMp4({
@@ -781,6 +1039,9 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
         pacing: pacingRef.current,
         voxStyle: voxStyleRef.current,
         scenarioId: activeScenarioRef.current,
+        burnInCaptions,
+        silent: silentExport,
+        audioPreset,
         signal: ctrl.signal,
         onProgress: (p) => {
           setExportProgress(p.progress);
@@ -793,7 +1054,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
       }
       const filename =
         mode === 'sequence' && pacedShots.length
-          ? `${theaterId}_${pacing}_60fps.mp4`
+          ? `${theaterId}_${pacing}_${pacedShots.length}beats_60fps.mp4`
           : `${String(def.index).padStart(2, '0')}_${sceneId}.mp4`;
       const url = triggerBrowserDownload(res.blob, filename);
       lastMp4UrlRef.current = url;
@@ -817,7 +1078,176 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
   };
 
   /**
-   * Auto-Batch Sequential Scene Extractor (All 83 scenes or Current Group):
+   * Render Batch Grid (Per-Beat Clips):
+   * Encodes every beat in the active N-beat timeline individually at 1080x1920 @ 60fps
+   * and saves each beat into ClipVaultDrawer for preview or Download All (.zip).
+   */
+  const runRenderBatchGrid = async () => {
+    if (exportingRef.current) return;
+    stopPreviewVo();
+
+    const queue: ShotCue[] =
+      pacedShots.length > 0
+        ? pacedShots
+        : [{ sceneId, beatNumber: 1, durationSec: singleSceneDuration }];
+    if (!queue.length) return;
+
+    batchCancelledRef.current = false;
+    batchPausedRef.current = false;
+    setExporting(true);
+    setBatch({
+      active: true,
+      mode: 'grid',
+      paused: false,
+      currentIndex: 1,
+      total: queue.length,
+      currentLabel: getSceneById(queue[0].sceneId).label,
+      clipProgress: 0,
+      completedCount: 0,
+    });
+
+    let completed = 0;
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        while (batchPausedRef.current && !batchCancelledRef.current) {
+          setStatus(`Batch Grid paused at Beat ${i + 1}/${queue.length}`);
+          await new Promise<void>((r) => setTimeout(r, 200));
+        }
+        if (batchCancelledRef.current) break;
+
+        const beat = queue[i];
+        const sDef = getSceneById(beat.sceneId);
+        const beatDur =
+          beat.durationSec ??
+          resolvePacedDuration(sDef.durationSec, pacingRef.current, beat.voBuffer?.duration);
+        const ctrl = new AbortController();
+        exportAbortRef.current = ctrl;
+
+        setBatch({
+          active: true,
+          mode: 'grid',
+          paused: batchPausedRef.current,
+          currentIndex: i + 1,
+          total: queue.length,
+          currentLabel: sDef.label,
+          clipProgress: 0,
+          completedCount: completed,
+        });
+        setStatus(`Rendering Batch Grid: Beat ${i + 1}/${queue.length} — ${sDef.label}`);
+
+        const res = await exportProductionMp4({
+          shots: [{ ...beat, durationSec: beatDur }],
+          themes: themesRef.current,
+          fps: 60,
+          seed: 0x517cc1b7 + (i + 1) * 7919,
+          pacing: pacingRef.current,
+          voxStyle: voxStyleRef.current,
+          scenarioId: activeScenarioRef.current,
+          burnInCaptions,
+          silent: silentExport,
+          audioPreset,
+          signal: ctrl.signal,
+          onProgress: (p) => {
+            setBatch((prev) => ({
+              ...prev,
+              clipProgress: p.progress,
+            }));
+            setExportProgress((i + p.progress) / queue.length);
+          },
+        });
+
+        const thumbnailUrl = renderSceneThumbnail(beat.sceneId, themesRef.current, 270, 480, {
+          durationOverride: beatDur,
+          pacing: pacingRef.current,
+          voxStyle: voxStyleRef.current,
+          scenarioId: activeScenarioRef.current,
+          burnInCaptions,
+          cameraMode: beat.cameraMode,
+          grade: beat.grade,
+          titleOverride: beat.voText ? activeVoCaptionChunk(beat.voText, beatDur * 0.4, beatDur) : '',
+          subtitleOverride: '',
+        });
+
+        const camMode = normalizeCameraMode(beat.cameraMode) ?? 'PAN_CLASH';
+        const opticsMode: OpticsMode =
+          beat.grade === 'NVG_GREEN'
+            ? 'NVG_GREEN'
+            : beat.grade === 'FLIR_WHOT'
+              ? 'FLIR_WHOT'
+              : 'TAC_COLOR';
+        const clip: CapturedClip = {
+          id: `beat_${String(i + 1).padStart(2, '0')}_${beat.sceneId}_${Date.now()}_${Math.random()
+            .toString(36)
+            .slice(2, 6)}`,
+          scenarioId: activeScenarioRef.current,
+          scenarioName: `Beat ${i + 1}/${queue.length} · ${sDef.label}`,
+          cameraMode: camMode,
+          opticsMode,
+          shotTag: `B${String(i + 1).padStart(2, '0')}_${beat.sceneId}`,
+          createdAt: Date.now(),
+          durationSec: res.durationSec,
+          sizeBytes: res.blob.size,
+          blob: res.blob,
+          url: URL.createObjectURL(res.blob),
+          thumbnailUrl,
+          autoCaptured: false,
+          extension: 'mp4',
+          fps: 60,
+          telemetry: {
+            version: '2.0',
+            biomeId: activeScenarioRef.current,
+            biomeName: sDef.label,
+            cameraMode: camMode,
+            opticsMode,
+            fps: 60,
+            totalFrames: res.totalFrames,
+            durationSec: res.durationSec,
+            recordedAt: new Date().toISOString(),
+            sfx_cues: [],
+            telemetry_025s: [],
+            frames: [],
+          },
+        };
+
+        onAddClipToVault?.(clip);
+        completed += 1;
+        clearPooledExportCanvases();
+        exportAbortRef.current = null;
+
+        setBatch((prev) => ({
+          ...prev,
+          completedCount: completed,
+          clipProgress: 1,
+        }));
+
+        if (i + 1 < queue.length && !batchCancelledRef.current) {
+          await new Promise<void>((r) => setTimeout(r, 140));
+        }
+      }
+
+      setStatus(
+        batchCancelledRef.current
+          ? `Batch Grid cancelled after ${completed}/${queue.length} beats.`
+          : `Batch Grid complete: ${completed}/${queue.length} beat clips added to Vault.`,
+      );
+    } catch (err) {
+      setStatus(
+        batchCancelledRef.current
+          ? `Batch Grid cancelled after ${completed}/${queue.length} beats.`
+          : `Batch Grid failed at Beat ${completed + 1}: ${err instanceof Error ? err.message : 'WebCodecs error'}`,
+      );
+    } finally {
+      exportAbortRef.current = null;
+      batchPausedRef.current = false;
+      clearPooledExportCanvases();
+      setBatch((prev) => ({ ...prev, active: false, paused: false }));
+      setExporting(false);
+      setExportProgress(0);
+    }
+  };
+
+  /**
+   * Auto-Batch Sequential Scene Extractor (All catalog scenes or Current Group):
    * Encodes one clip at a time on the pooled canvas, downloads it immediately,
    * revokes its blob URL, clears pooled buffers, and yields 220ms between clips
    * so Android Chrome / mobile browsers never exhaust memory.
@@ -834,6 +1264,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
     setExporting(true);
     setBatch({
       active: true,
+      mode: 'catalog',
       paused: false,
       currentIndex: 1,
       total: queue.length,
@@ -858,6 +1289,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
 
         setBatch({
           active: true,
+          mode: 'catalog',
           paused: batchPausedRef.current,
           currentIndex: i + 1,
           total: queue.length,
@@ -875,6 +1307,9 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
           pacing: pacingRef.current,
           voxStyle: voxStyleRef.current,
           scenarioId: activeScenarioRef.current,
+          burnInCaptions,
+          silent: silentExport,
+          audioPreset,
           signal: ctrl.signal,
           onProgress: (p) => {
             setBatch((prev) => ({
@@ -929,6 +1364,8 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
 
   const blueCountry = getCountryByThemeId(localThemes.blue.id);
   const redCountry = getCountryByThemeId(localThemes.red.id);
+  const blueFlag = getFlagDescriptorForTheme(localThemes.blue);
+  const redFlag = getFlagDescriptorForTheme(localThemes.red);
   const currentGroupScenes = scenesInGroup(batchGroup);
 
   const stageTitle =
@@ -1184,6 +1621,109 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
             {/* TAB 1: SCENES */}
             {activeTab === 'scenes' && (
               <div className="space-y-3">
+                {/* Custom Forge Vignette Builder -> Live Preview / Append Beat */}
+                <section className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-950/15 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-semibold text-amber-200">
+                        Forge Vignette Builder (2.5D Live Sim)
+                      </h3>
+                      <p className="font-mono text-[10px] text-slate-400 truncate">
+                        {formatForgeSceneId(forgeMapId, forgeUnitA, forgeUnitB)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={exporting}
+                        onClick={() => {
+                          const forgedId = formatForgeSceneId(forgeMapId, forgeUnitA, forgeUnitB);
+                          stopPreviewVo(true);
+                          unlockPreviewSound();
+                          setSceneId(forgedId);
+                          setMode('scene');
+                          setPlaying(true);
+                          timeRef.current = 0;
+                        }}
+                        className="min-h-[34px] rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30 disabled:opacity-45"
+                      >
+                        Preview Forge
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exporting}
+                        onClick={() => {
+                          const forgedId = formatForgeSceneId(forgeMapId, forgeUnitA, forgeUnitB);
+                          const fDef = getSceneById(forgedId);
+                          setShots((prev) => [
+                            ...prev,
+                            {
+                              sceneId: forgedId,
+                              beatNumber: prev.length + 1,
+                              durationSec: 4.5,
+                              explicitDuration: true,
+                              cameraMode: 'PAN_CLASH',
+                              grade: 'STANDARD',
+                            },
+                          ]);
+                          setMode('sequence');
+                          unlockPreviewSound();
+                          setPlaying(true);
+                          timeRef.current = 0;
+                          setStatus(`Added Forge beat: ${fDef.label}`);
+                        }}
+                        className="min-h-[34px] rounded-lg bg-amber-500 px-2.5 text-[11px] font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-45"
+                      >
+                        + Add Beat
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                    <label className="flex flex-col gap-1 text-[10px] text-slate-400">
+                      <span>Map</span>
+                      <select
+                        value={forgeMapId}
+                        onChange={(e) => setForgeMapId(e.target.value as ForgeMapId)}
+                        className="min-h-[36px] rounded-lg border border-white/15 bg-black/55 px-2 text-xs text-white outline-none focus:border-amber-400"
+                      >
+                        {FORGE_MAPS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1 text-[10px] text-sky-300">
+                      <span>Side A ({localThemes.blue.name})</span>
+                      <select
+                        value={forgeUnitA}
+                        onChange={(e) => setForgeUnitA(e.target.value as ForgeUnitPreset)}
+                        className="min-h-[36px] rounded-lg border border-sky-400/35 bg-black/55 px-2 text-xs text-white outline-none focus:border-sky-400"
+                      >
+                        {FORGE_UNITS.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1 text-[10px] text-rose-300">
+                      <span>Side B ({localThemes.red.name})</span>
+                      <select
+                        value={forgeUnitB}
+                        onChange={(e) => setForgeUnitB(e.target.value as ForgeUnitPreset)}
+                        className="min-h-[36px] rounded-lg border border-rose-400/35 bg-black/55 px-2 text-xs text-white outline-none focus:border-rose-400"
+                      >
+                        {FORGE_UNITS.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </section>
+
                 {/* Compact Search Input */}
                 <div className="relative">
                   <input
@@ -1299,13 +1839,13 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <MiniFlagSvg
-                          flag={blueCountry?.flag}
+                          flag={blueFlag}
                           fallbackPrimary={localThemes.blue.primary}
                           fallbackAccent={localThemes.blue.armorHighlight}
                         />
                         <div className="min-w-0">
                           <div className="text-[11px] font-medium text-sky-300">
-                            Blue · {blueCountry?.iso ?? 'CUSTOM'}
+                            Blue · {blueCountry?.iso ?? (localThemes.blue.id === 'nato' ? 'NATO' : 'CUSTOM')}
                           </div>
                           <div className="truncate text-sm font-semibold text-white">
                             {localThemes.blue.name}
@@ -1336,13 +1876,13 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <MiniFlagSvg
-                          flag={redCountry?.flag}
+                          flag={redFlag}
                           fallbackPrimary={localThemes.red.primary}
                           fallbackAccent={localThemes.red.armorHighlight}
                         />
                         <div className="min-w-0">
                           <div className="text-[11px] font-medium text-rose-300">
-                            Red · {redCountry?.iso ?? 'CUSTOM'}
+                            Red · {redCountry?.iso ?? (localThemes.red.id === 'nato' ? 'NATO' : 'CUSTOM')}
                           </div>
                           <div className="truncate text-sm font-semibold text-white">
                             {localThemes.red.name}
@@ -1351,6 +1891,48 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
                       </div>
                       <span className="shrink-0 text-xs text-slate-400">Pick</span>
                     </button>
+                  </div>
+
+                  {/* Quick-Pick Country & Alliance Flag Presets */}
+                  <div className="grid grid-cols-1 gap-2 border-t border-white/10 pt-2.5 sm:grid-cols-2">
+                    {(['blue', 'red'] as Faction[]).map((side) => (
+                      <div key={side} className="space-y-1">
+                        <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                          Quick {side === 'blue' ? 'Force A' : 'Force B'} Flags
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {NAMED_FACTION_OPTIONS.map((opt) => {
+                            const selected = localThemes[side].id === opt.theme.id;
+                            return (
+                              <button
+                                key={`${side}-${opt.key}`}
+                                type="button"
+                                disabled={exporting}
+                                onClick={() =>
+                                  applyThemesUpdate({
+                                    ...themesRef.current,
+                                    [side]: opt.theme,
+                                  })
+                                }
+                                className={`flex h-7 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium transition ${
+                                  selected
+                                    ? 'border-sky-400 bg-sky-500/20 text-white'
+                                    : 'border-white/10 bg-black/35 text-slate-300 hover:bg-white/10'
+                                }`}
+                              >
+                                <MiniFlagSvg
+                                  flag={opt.flag}
+                                  fallbackPrimary={opt.theme.primary}
+                                  fallbackAccent={opt.theme.armorHighlight}
+                                  className="h-3 w-4 shrink-0 rounded-[1px]"
+                                />
+                                <span>{opt.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </section>
 
@@ -1413,9 +1995,59 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
               </div>
             )}
 
-            {/* TAB 3: STYLE (Faction Badges & Transitions) */}
+            {/* TAB 3: STYLE (4-Theme Style Pack, Faction Badges & Transitions) */}
             {activeTab === 'style' && (
               <div className="space-y-4">
+                <section className="space-y-2.5 rounded-xl border border-white/10 bg-slate-900/55 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-slate-200">
+                      4-Theme Style Pack
+                    </h3>
+                    <span className="text-[11px] text-slate-400">
+                      Applies to Studio &amp; Live Battle
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {STYLE_PRESETS.map((preset) => {
+                      const active = (voxStyle.stylePreset ?? 'BORDERLANDS_INK') === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          disabled={exporting}
+                          onClick={() => handleSelectStylePreset(preset.id)}
+                          className={`flex min-h-[60px] items-center gap-3 rounded-xl border px-3 py-2 text-left transition ${
+                            active
+                              ? 'border-sky-400 bg-sky-500/20 text-white shadow-sm'
+                              : 'border-white/10 bg-black/35 text-slate-200 hover:bg-white/10'
+                          }`}
+                        >
+                          <div className="flex shrink-0 flex-col gap-1">
+                            {preset.swatches.map((hex, idx) => (
+                              <span
+                                key={idx}
+                                className="h-2.5 w-6 rounded-xs border border-white/20"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-semibold">{preset.label}</span>
+                              <span className="font-mono text-[10px] text-slate-400">
+                                {preset.shortLabel}
+                              </span>
+                            </div>
+                            <div className="line-clamp-2 text-[11px] text-slate-400">
+                              {preset.description}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
                 <section className="space-y-2.5 rounded-xl border border-white/10 bg-slate-900/55 p-3.5">
                   <h3 className="text-xs font-semibold text-slate-200">Faction Badge Style</h3>
                   <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
@@ -1469,14 +2101,121 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
               </div>
             )}
 
-            {/* TAB 4: AI & EXPORT (Topic Brief, 8-Beat Storyboard, Batch Extract, Collapsed Keys) */}
+            {/* TAB 4: AI & EXPORT (Manifest / N-Beat Script, Storyboard, Batch Grid, Export Settings) */}
             {activeTab === 'ai_export' && (
               <div className="space-y-4">
+                {/* Direct Screenplay / JSON Manifest Paste (Hit & Forget) */}
+                <section className="space-y-3 rounded-xl border border-sky-500/30 bg-sky-950/15 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-semibold text-sky-200">
+                        Screenplay / JSON Manifest Paste (N-Beat · Hit &amp; Forget)
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        Paste any N-beat script with tags like [DOGFIGHT_FLARES | 2.2s | JET_CLOSEUP | NVG_GREEN] or a JSON manifest
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const sample = `{
+  "title": "LADAKH FLASHPOINT",
+  "factionA": "INDIA",
+  "factionB": "CHINA",
+  "theater": "ladakh",
+  "stylePreset": "BORDERLANDS_INK",
+  "silent": false,
+  "beats": [
+    { "sceneId": "AWACS_SWEEP", "durationSec": 2.4, "cameraMode": "BIRDS_EYE_OVERWATCH", "grade": "STANDARD" },
+    { "sceneId": "DOGFIGHT_FLARES", "durationSec": 2.2, "cameraMode": "JET_CLOSEUP", "grade": "NVG_GREEN" },
+    { "sceneId": "FORGE:MOUNTAIN_RIDGE:TANK_COLUMN_VS_SAM_BATTERY", "durationSec": 3.2, "cameraMode": "PAN_CLASH", "grade": "STANDARD" },
+    { "sceneId": "SILO_HATCH_UNSEAL", "durationSec": 2.5, "cameraMode": "MISSILE_TRACK", "grade": "NOIR_BORDER" }
+  ]
+}`;
+                        setPastedScript(sample);
+                      }}
+                      className="rounded border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/20"
+                    >
+                      Insert JSON Sample
+                    </button>
+                  </div>
+
+                  <textarea
+                    value={pastedScript}
+                    onChange={(e) => setPastedScript(e.target.value)}
+                    placeholder={`Paste JSON manifest ({ "title": ..., "beats": [...] }) or script lines (Beat 1 [DOGFIGHT_FLARES | 2.2s | JET_CLOSEUP]: Narration...)`}
+                    className="h-28 w-full rounded-xl border border-white/15 bg-black/45 p-3 text-xs text-white placeholder:text-slate-400 outline-none focus:border-sky-400 font-mono"
+                  />
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleLoadPastedScript}
+                      disabled={!pastedScript.trim() || exporting}
+                      className="min-h-[44px] flex-1 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-40"
+                    >
+                      Load &amp; Play Timeline
+                    </button>
+                  </div>
+
+                  {missingSceneIds.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-amber-400/50 bg-amber-950/35 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-semibold text-amber-200">
+                          Missing Catalog Scenes ({missingSceneIds.length}) — Synthesized with Fallbacks
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(missingSceneIds.join(', '));
+                            setCopiedMissing(true);
+                            window.setTimeout(() => setCopiedMissing(false), 1800);
+                          }}
+                          className="rounded-md border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-500/30"
+                        >
+                          {copiedMissing ? 'Copied!' : 'Copy Missing IDs'}
+                        </button>
+                      </div>
+                      <div className="select-all rounded-lg bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-amber-300 break-words">
+                        {missingSceneIds.join(', ')}
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Claude SFX & Scene Cheat Sheet Accordion */}
+                <section className="space-y-2 rounded-xl border border-white/10 bg-slate-900/55 p-3.5">
+                  <details className="group">
+                    <summary className="cursor-pointer text-xs font-semibold text-amber-300 select-none flex items-center justify-between">
+                      <span>📋 Claude Prompt &amp; SFX Cheat Sheet (Copy to Claude)</span>
+                      <span className="text-[10px] text-slate-400 group-open:rotate-180 transition">▼</span>
+                    </summary>
+                    <div className="mt-3 space-y-2.5 text-[11px] text-slate-300 border-t border-white/10 pt-3">
+                      <p className="text-slate-400">
+                        Give this prompt to Claude so it formats scripts or JSON manifests with any number of beats (8, 13, 16, 20+), custom durations (1.2s–6.0s), camera modes, and grades:
+                      </p>
+                      <div className="rounded-lg bg-black/60 p-3 font-mono text-[10px] text-emerald-300 select-all overflow-x-auto whitespace-pre-wrap">
+{`Act as a military documentary producer. Output either an N-beat script for [Blue Country] vs [Red Country] using bracket tags [SCENE_ID | 2.2s | CAMERA_MODE | GRADE] or custom FORGE vignettes [FORGE:MAP:UNIT_A_VS_UNIT_B | 3.2s | PAN_CLASH]:
+Beat 1 [AWACS_SWEEP | 2.2s | BIRDS_EYE_OVERWATCH | STANDARD]: Voiceover text...
+Beat 2 [FORGE:DESERT_CORRIDOR:TANK_COLUMN_VS_MLRS_BATTERY | 3.2s | TANK_TURRET_GIMBAL | STANDARD]: Voiceover text...
+Or a JSON Manifest:
+{ "title": "...", "factionA": "INDIA", "factionB": "CHINA", "theater": "ladakh", "stylePreset": "BORDERLANDS_INK", "silent": false, "beats": [{ "sceneId": "DOGFIGHT_FLARES", "durationSec": 2.2, "cameraMode": "JET_CLOSEUP", "grade": "FLIR_WHOT" }] }
+Style Presets: BORDERLANDS_INK | WAR_DOC_MUTED | BLOOD_DRAGON_NEON | FLIR_RECON
+Forge Maps: CITY_SKYLINE | MOUNTAIN_RIDGE | DESERT_CORRIDOR | COASTAL_BEACHHEAD | NAVAL_STRAIT | ARCTIC_OUTPOST
+Forge Units: TANK_COLUMN | MLRS_BATTERY | SAM_BATTERY | INFANTRY_MARCH | AMPHIBIOUS_LANDING | JET_STRIKE_FLIGHT | HELO_FAST_ROPE | SUB_TORPEDO_SALVO`}
+                      </div>
+                      <p className="text-slate-400">
+                        Available High-Impact SFX: 120mm Tank Cannon, Supersonic Rocket Exhaust, Multi-Pulse Alarm Klaxons, Mini Militia 2D Gunshots, Max Payne Gun-Punch Impacts, IGI Ballistics, Halo HUD Ticks.
+                      </p>
+                    </div>
+                  </details>
+                </section>
+
                 {/* Topic Brief & AI Script + Orus TTS */}
                 <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/55 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-semibold text-slate-200">
-                      AI Director · 8-Beat Script &amp; Orus VO
+                      AI Director · Script &amp; Orus VO ({pacedShots.length || 8} Beats)
                     </h3>
                     <span className="text-[11px] text-slate-400">
                       {activeTheater.label} · {localThemes.blue.name} vs {localThemes.red.name}
@@ -1527,10 +2266,43 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
                   )}
 
                   {pacedShots.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] font-medium text-slate-400">
-                        8-Beat Storyboard (tap beat to preview VO)
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] font-medium text-slate-400">
+                          Storyboard ({pacedShots.length} Beats — tap beat to preview)
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={exporting || planning}
+                            onClick={runRenderBatchGrid}
+                            className="min-h-[34px] rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 text-[11px] font-semibold text-sky-100 transition hover:bg-sky-500/30 disabled:opacity-40"
+                          >
+                            {batch.active && batch.mode === 'grid'
+                              ? `Beat ${batch.currentIndex}/${batch.total}`
+                              : `Render Batch Grid (${pacedShots.length} Clips)`}
+                          </button>
+                          {vaultClipCount > 0 && onDownloadAllClips && (
+                            <button
+                              type="button"
+                              onClick={onDownloadAllClips}
+                              className="min-h-[34px] rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-500/30"
+                            >
+                              Download All ({vaultClipCount})
+                            </button>
+                          )}
+                          {onOpenVault && (
+                            <button
+                              type="button"
+                              onClick={onOpenVault}
+                              className="min-h-[34px] rounded-lg border border-white/15 bg-white/5 px-2.5 text-[11px] font-medium text-slate-200 transition hover:bg-white/15"
+                            >
+                              Vault ({vaultClipCount})
+                            </button>
+                          )}
+                        </div>
                       </div>
+
                       <div className="grid gap-1.5 sm:grid-cols-2">
                         {pacedShots.map((s, idx) => {
                           const sDef = getSceneById(s.sceneId);
@@ -1573,6 +2345,14 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
                                   {dur.toFixed(1)}s
                                 </span>
                               </div>
+                              {(s.cameraMode || (s.grade && s.grade !== 'STANDARD')) && (
+                                <div className="flex flex-wrap items-center gap-1 font-mono text-[9px] text-sky-300/90">
+                                  {s.cameraMode && <span>{s.cameraMode}</span>}
+                                  {s.grade && s.grade !== 'STANDARD' && (
+                                    <span className="text-emerald-300">· {s.grade}</span>
+                                  )}
+                                </div>
+                              )}
                               <div className="line-clamp-1 text-[11px] text-slate-400">
                                 {s.voText ?? sDef.subtitle}
                               </div>
@@ -1582,6 +2362,213 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
                       </div>
                     </div>
                   )}
+                </section>
+
+                {/* Export Settings (Burn in captions, Silent Video-Only & Audio Preset selector) */}
+                <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/55 p-3.5">
+                  <h3 className="text-xs font-semibold text-slate-200">Export Settings</h3>
+                  <label className="flex items-center gap-3 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={burnInCaptions}
+                      disabled={exporting}
+                      onChange={(e) => setBurnInCaptions(e.target.checked)}
+                      className="h-4 w-4 rounded border-white/25 bg-black/50 text-emerald-500 focus:ring-emerald-400 accent-emerald-500"
+                    />
+                    <div>
+                      <div className="text-xs font-medium text-slate-200">Burn in captions</div>
+                      <div className="text-[11px] text-slate-400">
+                        Render #f5c542 voiceover subtitle overlay onto exported MP4 frames (default OFF)
+                      </div>
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-3 cursor-pointer select-none border-t border-white/10 pt-2.5">
+                    <input
+                      type="checkbox"
+                      checked={silentExport}
+                      disabled={exporting}
+                      onChange={(e) => setSilentExport(e.target.checked)}
+                      className="h-4 w-4 rounded border-white/25 bg-black/50 text-sky-500 focus:ring-sky-400 accent-sky-500"
+                    />
+                    <div>
+                      <div className="text-xs font-medium text-slate-200">Export Silent (Video-Only)</div>
+                      <div className="text-[11px] text-slate-400">
+                        Skip audio track mixing &amp; muxing during export for fast 1080×1920 @ 60fps renders
+                      </div>
+                    </div>
+                  </label>
+
+                  <div className="space-y-1.5 border-t border-white/10 pt-3">
+                    <div className="text-xs font-medium text-slate-300">Audio Preset (LUFS &amp; SFX Balance)</div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['cinematic', 'combat_heavy', 'dialogue_focus'] as AudioPresetId[]).map((id) => {
+                        const active = audioPreset === id;
+                        const label = id === 'cinematic' ? 'Cinematic' : id === 'combat_heavy' ? 'Combat Heavy' : 'Dialogue Focus';
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            disabled={exporting}
+                            onClick={() => setAudioPreset(id)}
+                            className={`min-h-[40px] rounded-lg border px-2 text-xs font-medium transition ${
+                              active
+                                ? 'border-emerald-400/85 bg-emerald-500/20 text-white'
+                                : 'border-white/10 bg-black/30 text-slate-300 hover:bg-white/10'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5 border-t border-white/10 pt-3">
+                    <div className="flex items-center justify-between text-xs font-medium text-slate-300">
+                      <span>Audio Mixer (Levels)</span>
+                      <span className="font-mono text-[10px] text-emerald-400">
+                        {pacedShots.filter((s) => s.voBuffer).length} / {pacedShots.length} VO Loaded
+                      </span>
+                    </div>
+
+                    <div className="grid gap-2 text-[11px] text-slate-400">
+                      <label className="block">
+                        <div className="flex justify-between mb-1">
+                          <span>Voiceover (VO) Volume</span>
+                          <span className="font-mono text-slate-200">{Math.round(voVolume * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={2}
+                          step={0.05}
+                          value={voVolume}
+                          onChange={(e) => setVoVolume(Number(e.target.value))}
+                          className="w-full accent-emerald-400"
+                        />
+                      </label>
+
+                      <label className="block">
+                        <div className="flex justify-between mb-1">
+                          <span>Sound Effects (SFX) Volume</span>
+                          <span className="font-mono text-slate-200">{Math.round(sfxVolume * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={2}
+                          step={0.05}
+                          value={sfxVolume}
+                          onChange={(e) => setSfxVolume(Number(e.target.value))}
+                          className="w-full accent-emerald-400"
+                        />
+                      </label>
+
+                      <label className="block">
+                        <div className="flex justify-between mb-1">
+                          <span>Master Mix Volume</span>
+                          <span className="font-mono text-slate-200">{Math.round(masterVolume * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={2}
+                          step={0.05}
+                          value={masterVolume}
+                          onChange={(e) => setMasterVolume(Number(e.target.value))}
+                          className="w-full accent-emerald-400"
+                        />
+                      </label>
+
+                      <div className="border-t border-white/10 pt-3 mt-3 space-y-2.5">
+                        <div className="flex items-center justify-between text-xs font-semibold text-emerald-200">
+                          <span>Cinematic Sound &amp; SFX Control Grid</span>
+                          <span className="font-mono text-[10px] text-emerald-400">Sidechain Ducking Active</span>
+                        </div>
+                        <p className="text-[10px] text-slate-400">
+                          Automatically ducks looping sirens and ambient beds when explosions hit so booms punch through cleanly without masking.
+                        </p>
+
+                        <div className="grid gap-2 text-[11px] text-slate-400">
+                          <label className="block">
+                            <div className="flex justify-between mb-1">
+                              <span>Explosion Impact Punch / Boom Gain</span>
+                              <span className="font-mono text-slate-200">{explosionPunch.toFixed(2)}x</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0.8}
+                              max={2.5}
+                              step={0.05}
+                              value={explosionPunch}
+                              onChange={(e) => setExplosionPunch(Number(e.target.value))}
+                              className="w-full accent-emerald-400"
+                            />
+                          </label>
+
+                          <label className="block">
+                            <div className="flex justify-between mb-1">
+                              <span>Siren &amp; Ambient Ducking Depth</span>
+                              <span className="font-mono text-slate-200">{ambientDuckDepth} dB</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={-24}
+                              max={0}
+                              step={1}
+                              value={ambientDuckDepth}
+                              onChange={(e) => setAmbientDuckDepth(Number(e.target.value))}
+                              className="w-full accent-emerald-400"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const s = unlockPreviewSound(false);
+                              s?.testExplosion();
+                            }}
+                            className="rounded border border-amber-500/30 bg-amber-500/15 py-1.5 px-2 text-[11px] font-medium text-amber-200 hover:bg-amber-500/25 transition flex items-center justify-center gap-1"
+                          >
+                            <span>💥</span> Test Boom
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const s = unlockPreviewSound(false);
+                              s?.testSiren();
+                            }}
+                            className="rounded border border-red-500/30 bg-red-500/15 py-1.5 px-2 text-[11px] font-medium text-red-200 hover:bg-red-500/25 transition flex items-center justify-center gap-1"
+                          >
+                            <span>🚨</span> Test Siren
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const s = unlockPreviewSound(false);
+                              s?.testTank();
+                            }}
+                            className="rounded border border-emerald-500/30 bg-emerald-500/15 py-1.5 px-2 text-[11px] font-medium text-emerald-200 hover:bg-emerald-200/25 transition flex items-center justify-center gap-1"
+                          >
+                            <span>🛡️</span> Test Tank
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const s = unlockPreviewSound(false);
+                              s?.testRocket();
+                            }}
+                            className="rounded border border-cyan-500/30 bg-cyan-500/15 py-1.5 px-2 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/25 transition flex items-center justify-center gap-1"
+                          >
+                            <span>🚀</span> Test Rocket
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </section>
 
                 {/* Batch Extract (Group or All 83 MP4s) */}
@@ -1642,21 +2629,31 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
                   )}
 
                   {!batch.active ? (
-                    <button
-                      type="button"
-                      disabled={exporting || planning}
-                      onClick={() => runBatchExtract(batchScope)}
-                      className="min-h-[46px] w-full rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-40"
-                    >
-                      {batchScope === 'all'
-                        ? `Extract All ${SCENE_CATALOG.length} Scenes (MP4)`
-                        : `Extract ${currentGroupScenes.length} Group Scenes (MP4)`}
-                    </button>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        disabled={exporting || planning}
+                        onClick={runRenderBatchGrid}
+                        className="min-h-[46px] w-full rounded-xl bg-sky-600 px-4 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:opacity-40"
+                      >
+                        Render Batch Grid ({pacedShots.length > 0 ? `${pacedShots.length} Beat Clips` : 'Current Clip'})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exporting || planning}
+                        onClick={() => runBatchExtract(batchScope)}
+                        className="min-h-[46px] w-full rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-40"
+                      >
+                        {batchScope === 'all'
+                          ? `Extract All ${SCENE_CATALOG.length} Scenes (MP4)`
+                          : `Extract ${currentGroupScenes.length} Group Scenes (MP4)`}
+                      </button>
+                    </div>
                   ) : (
                     <div className="space-y-2.5 rounded-xl border border-emerald-400/25 bg-black/45 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs tabular-nums">
                         <span className="font-semibold text-emerald-200">
-                          Scene {batch.currentIndex} / {batch.total} — {batch.currentLabel}
+                          {batch.mode === 'grid' ? 'Beat' : 'Scene'} {batch.currentIndex}/{batch.total} — {batch.currentLabel}
                         </span>
                         <span className="text-slate-300">
                           {Math.round(batch.clipProgress * 100)}%
@@ -1690,57 +2687,6 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
                           Cancel
                         </button>
                       </div>
-                    </div>
-                  )}
-                </section>
-
-                {/* Collapsed-by-Default API Keys Accordion */}
-                <section className="rounded-xl border border-white/10 bg-slate-900/45">
-                  <button
-                    type="button"
-                    aria-expanded={keysOpen}
-                    onClick={() => setKeysOpen((k) => !k)}
-                    className="flex min-h-[46px] w-full items-center justify-between gap-3 px-3.5 text-left transition hover:bg-white/5"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-200">
-                        API Keys (Gemini / Groq)
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        {geminiKey ? 'Gemini saved' : 'Gemini not set'} ·{' '}
-                        {groqKey ? 'Groq saved' : 'Groq optional'}
-                      </div>
-                    </div>
-                    <span className="shrink-0 font-mono text-xs text-slate-300">
-                      {keysOpen ? 'Hide −' : 'Edit +'}
-                    </span>
-                  </button>
-
-                  {keysOpen && (
-                    <div className="grid gap-2.5 border-t border-white/10 p-3.5 sm:grid-cols-2">
-                      <label className="block text-[11px] text-slate-400">
-                        <span className="mb-1 block">Gemini API Key (Orus TTS + fallback)</span>
-                        <input
-                          type="password"
-                          value={geminiKey}
-                          onChange={(e) => handleGeminiKeyChange(e.target.value)}
-                          placeholder="AIza… (saved locally)"
-                          className="min-h-[44px] w-full rounded-lg border border-white/15 bg-black/50 px-3 text-xs text-slate-100 outline-none focus:border-sky-500"
-                          autoComplete="off"
-                        />
-                      </label>
-
-                      <label className="block text-[11px] text-slate-400">
-                        <span className="mb-1 block">Optional Groq Key (llama-3.3-70b JSON)</span>
-                        <input
-                          type="password"
-                          value={groqKey}
-                          onChange={(e) => handleGroqKeyChange(e.target.value)}
-                          placeholder="gsk_… (optional fast draft)"
-                          className="min-h-[44px] w-full rounded-lg border border-white/15 bg-black/50 px-3 text-xs text-slate-100 outline-none focus:border-sky-500"
-                          autoComplete="off"
-                        />
-                      </label>
                     </div>
                   )}
                 </section>
@@ -1816,6 +2762,7 @@ export function ProductionTab({ open, onClose, factionThemes, scenarioId }: Prod
                       className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-white/10 bg-black/35 px-3 text-left transition hover:border-sky-400/60 hover:bg-white/10"
                     >
                       <MiniFlagSvg
+                        flag={getFlagDescriptorForTheme(preset)}
                         fallbackPrimary={preset.primary}
                         fallbackAccent={preset.armorHighlight}
                       />

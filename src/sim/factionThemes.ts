@@ -96,6 +96,18 @@ export const FACTION_PRESETS: FactionTheme[] = [
   buildFactionTheme('toxic_lime', 'Venom Lime', '#84cc16', '#ecfccb'),
   buildFactionTheme('inferno_orange', 'Inferno', '#f97316', '#fed7aa'),
   buildFactionTheme('arctic_white', 'Arctic Steel', '#e2e8f0', '#38bdf8'),
+  {
+    id: 'nato',
+    name: 'NATO',
+    primary: '#003399',
+    highlight: '#93c5fd',
+    shadow: '#001a4d',
+    armor: '#1e293b',
+    armorHighlight: '#ffffff',
+    armorShadow: '#0f172a',
+    visor: '#60a5fa',
+    tracer: '#60a5fa',
+  },
 ];
 
 export const DEFAULT_FACTION_THEMES: Record<Faction, FactionTheme> = {
@@ -140,7 +152,8 @@ export type FlagEmblem =
   | 'maple'
   | 'star6'
   | 'sun'
-  | 'eagle';
+  | 'eagle'
+  | 'nato_compass';
 
 export interface FlagDescriptor {
   pattern: FlagPattern;
@@ -561,4 +574,150 @@ export const PRODUCTION_THEATERS: ProductionTheaterDef[] = [
 
 export function getProductionTheater(id: ProductionTheaterId): ProductionTheaterDef {
   return PRODUCTION_THEATERS.find((t) => t.id === id) ?? PRODUCTION_THEATERS[0];
+}
+
+export const NATO_FLAG_DESCRIPTOR: FlagDescriptor = {
+  pattern: 'solid',
+  colors: ['#003399', '#ffffff'],
+  emblem: 'nato_compass',
+  emblemColor: '#ffffff',
+};
+
+const FACTION_ALIAS_TO_ISO: Record<string, string> = {
+  INDIA: 'IN',
+  IN: 'IN',
+  PAKISTAN: 'PK',
+  PK: 'PK',
+  USA: 'US',
+  US: 'US',
+  AMERICA: 'US',
+  UNITED_STATES: 'US',
+  'UNITED STATES': 'US',
+  CHINA: 'CN',
+  CN: 'CN',
+  PRC: 'CN',
+  TAIWAN: 'TW',
+  TW: 'TW',
+  ROC: 'TW',
+  RUSSIA: 'RU',
+  RU: 'RU',
+  UKRAINE: 'UA',
+  UA: 'UA',
+  ISRAEL: 'IL',
+  IRAN: 'IR',
+  UK: 'GB',
+  GREAT_BRITAIN: 'GB',
+  UNITED_KINGDOM: 'GB',
+  NORTH_KOREA: 'KP',
+  SOUTH_KOREA: 'KR',
+};
+
+export function resolveFactionTheme(input: string): FactionTheme | undefined {
+  const raw = input.trim();
+  if (!raw) return undefined;
+  const upper = raw.toUpperCase().replace(/\s+/g, ' ');
+  const keyNorm = upper.replace(/[\s-]+/g, '_');
+
+  if (keyNorm === 'NATO') {
+    return FACTION_PRESETS.find((p) => p.id === 'nato');
+  }
+  if (keyNorm === 'CYAN' || keyNorm === 'CYAN_GOLD' || keyNorm === 'CYAN_/_GOLD') {
+    return FACTION_PRESETS[0];
+  }
+  if (keyNorm === 'CRIMSON' || keyNorm === 'RED') {
+    return FACTION_PRESETS[1];
+  }
+
+  const presetMatch = FACTION_PRESETS.find(
+    (p) => p.id.toUpperCase() === keyNorm || p.name.toUpperCase() === upper,
+  );
+  if (presetMatch) return presetMatch;
+
+  if (raw.startsWith('country:')) {
+    const c = COUNTRY_BY_ISO[raw.slice(8).toUpperCase()];
+    if (c) return countryToFactionTheme(c);
+  }
+
+  const mappedIso = FACTION_ALIAS_TO_ISO[keyNorm] ?? FACTION_ALIAS_TO_ISO[upper];
+  if (mappedIso && COUNTRY_BY_ISO[mappedIso]) {
+    return countryToFactionTheme(COUNTRY_BY_ISO[mappedIso]);
+  }
+
+  if (COUNTRY_BY_ISO[upper]) {
+    return countryToFactionTheme(COUNTRY_BY_ISO[upper]);
+  }
+
+  const byName = COUNTRIES.find((c) => c.name.toUpperCase() === upper);
+  if (byName) return countryToFactionTheme(byName);
+
+  return undefined;
+}
+
+export function getFlagDescriptorForTheme(theme?: FactionTheme): FlagDescriptor | undefined {
+  if (!theme) return undefined;
+  if (theme.id === 'nato' || theme.name.toUpperCase() === 'NATO') {
+    return NATO_FLAG_DESCRIPTOR;
+  }
+  return getCountryByThemeId(theme.id)?.flag;
+}
+
+export interface NamedFactionOption {
+  key: string;
+  label: string;
+  theme: FactionTheme;
+  flag?: FlagDescriptor;
+}
+
+export const NAMED_FACTION_OPTIONS: NamedFactionOption[] = [
+  'INDIA',
+  'PAKISTAN',
+  'USA',
+  'CHINA',
+  'TAIWAN',
+  'RUSSIA',
+  'UKRAINE',
+  'NATO',
+  'CYAN',
+  'CRIMSON',
+].map((key) => {
+  const theme = resolveFactionTheme(key) ?? DEFAULT_FACTION_THEMES.blue;
+  const labelMap: Record<string, string> = {
+    INDIA: 'India',
+    PAKISTAN: 'Pakistan',
+    USA: 'USA',
+    CHINA: 'China',
+    TAIWAN: 'Taiwan',
+    RUSSIA: 'Russia',
+    UKRAINE: 'Ukraine',
+    NATO: 'NATO',
+    CYAN: 'Cyan',
+    CRIMSON: 'Crimson',
+  };
+  return {
+    key,
+    label: labelMap[key] ?? theme.name,
+    theme,
+    flag: getFlagDescriptorForTheme(theme),
+  };
+});
+
+export function resolveProductionTheater(input: string): ProductionTheaterId | undefined {
+  const upper = input.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (!upper) return undefined;
+  const exact = PRODUCTION_THEATERS.find(
+    (t) =>
+      t.id.toUpperCase() === upper ||
+      t.label.toUpperCase().replace(/[\s-]+/g, '_') === upper ||
+      t.shortLabel.toUpperCase().replace(/[\s-]+/g, '_') === upper,
+  );
+  if (exact) return exact.id;
+  if (upper.includes('LADAKH') || upper.includes('GALWAN') || upper.includes('LAC')) return 'ladakh';
+  if (upper.includes('HORMUZ') || upper.includes('PERSIAN')) return 'hormuz';
+  if (upper.includes('TAIWAN') || upper.includes('STRAIT')) return 'taiwan';
+  if (upper.includes('UKRAINE') || upper.includes('EUROPE') || upper.includes('DONBAS')) return 'eastern_europe';
+  if (upper.includes('RED_SEA') || upper.includes('MANDEB') || upper.includes('YEMEN')) return 'red_sea';
+  if (upper.includes('ARCTIC') || upper.includes('ANTARCTICA') || upper.includes('POLAR')) return 'arctic';
+  if (upper.includes('KOREA') || upper.includes('DMZ')) return 'korean_peninsula';
+  if (upper.includes('GLOBAL') || upper.includes('CUSTOM') || upper.includes('CITY')) return 'global_custom';
+  return undefined;
 }

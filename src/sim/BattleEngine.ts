@@ -1,46 +1,51 @@
 import { SoundEngine } from '../audio/SoundEngine';
 import { DEFAULT_FACTION_THEMES } from './factionThemes';
 import { SCENARIOS, SCENARIO_ORDER } from './scenarios';
-import type {
-  BattleCamera,
-  CalloutBubble,
-  CameraMode,
-  Crater,
-  DecoyFlare,
-  DestructibleBuilding,
-  DropTool,
-  DroppedMag,
-  DynamicLight,
-  Faction,
-  FactionTheme,
-  HeroCutsceneKind,
-  HeroCutsceneMode,
-  HeroCutsceneState,
-  MapTargetPin,
-  MapZoomTransitionState,
-  OpticsMode,
-  Particle,
-  PendingDecal,
-  Projectile,
-  RoadCar,
-  ScenarioConfig,
-  ScenarioId,
-  SfxCueType,
-  ShellCasing,
-  Shockwave,
-  SimHudSnapshot,
-  SustainedSequenceState,
-  TacticalPresetId,
-  TerrainProp,
-  Unit,
-  UnitKind,
-  WeatherParticle,
-  XRayPenetrationState,
+import {
+  FORGE_MAPS,
+  type BattleCamera,
+  type CalloutBubble,
+  type CameraMode,
+  type Crater,
+  type DecoyFlare,
+  type DestructibleBuilding,
+  type DropTool,
+  type DroppedMag,
+  type DynamicLight,
+  type Faction,
+  type FactionTheme,
+  type ForgeMapId,
+  type ForgeUnitPreset,
+  type ForgeVignetteState,
+  type HeroCutsceneKind,
+  type HeroCutsceneMode,
+  type HeroCutsceneState,
+  type MapTargetPin,
+  type MapZoomTransitionState,
+  type OpticsMode,
+  type Particle,
+  type PendingDecal,
+  type Projectile,
+  type RoadCar,
+  type ScenarioConfig,
+  type ScenarioId,
+  type SfxCueType,
+  type ShellCasing,
+  type Shockwave,
+  type SimHudSnapshot,
+  type StylePreset,
+  type SustainedSequenceState,
+  type TacticalPresetId,
+  type TerrainProp,
+  type Unit,
+  type UnitKind,
+  type WeatherParticle,
+  type XRayPenetrationState,
 } from './types';
 
 export const CANVAS_W = 1080;
 export const CANVAS_H = 1920;
-export const WORLD_W = 2400;
+export const WORLD_W = 3600;
 export const CAMERA_PIVOT_Y = 660;
 
 const CALLOUT_PHRASES = [
@@ -57,6 +62,15 @@ export class BattleEngine {
   public scenario: ScenarioConfig = SCENARIOS[SCENARIO_ORDER[0]];
   public cameraMode: CameraMode = 'PAN_CLASH';
   public opticsMode: OpticsMode = 'TAC_COLOR';
+  public stylePreset: StylePreset = 'BORDERLANDS_INK';
+  public forgeState: ForgeVignetteState = {
+    active: false,
+    mapId: 'MOUNTAIN_RIDGE',
+    unitA: 'TANK_COLUMN',
+    unitB: 'SAM_BATTERY',
+    phase: 'IDLE',
+    timer: 0,
+  };
   public scenarioElapsed = 0;
   public wipeoutHoldTimer = 0;
   public transitionFlash = 0;
@@ -207,6 +221,9 @@ export class BattleEngine {
   private reinforcementTimer = 0;
   private lastGunCueTime = -1;
   private sfxClock = 0;
+  private camVelX = 0;
+  private camVelY = 0;
+  private camVelZoom = 0;
   private sound: SoundEngine;
   private onScenarioChange?: (scenario: ScenarioConfig) => void;
 
@@ -302,17 +319,21 @@ export class BattleEngine {
     this.opticsMode = mode;
   }
 
+  public setStylePreset(preset: StylePreset): void {
+    this.stylePreset = preset;
+  }
+
   private ensureCameraSubjectExists(mode: CameraMode): void {
     const active = this.units.filter((u) => u.alive);
     if (mode === 'JET_CLOSEUP') {
       const hasBlueJet = active.some((u) => u.faction === 'blue' && u.kind === 'fighter_jet');
       const hasRedJet = active.some((u) => u.faction === 'red' && u.kind === 'fighter_jet');
       if (!hasBlueJet) {
-        const j = this.spawnUnit('blue', 'fighter_jet', 680, 360);
+        const j = this.spawnUnit('blue', 'fighter_jet', 820, 350);
         this.camera.jetFocusUnitId = j.id;
       }
       if (!hasRedJet) {
-        this.spawnUnit('red', 'fighter_jet', 1720, 390);
+        this.spawnUnit('red', 'fighter_jet', 2680, 390);
       }
       const focusJet = this.units.find((u) => u.alive && u.kind === 'fighter_jet');
       if (focusJet) this.camera.jetFocusUnitId = focusJet.id;
@@ -320,11 +341,11 @@ export class BattleEngine {
       let blueTank = active.find((u) => u.faction === 'blue' && (u.kind === 'tank_heavy' || u.kind === 'tank_light'));
       let redTank = active.find((u) => u.faction === 'red' && (u.kind === 'tank_heavy' || u.kind === 'tank_light'));
       if (!blueTank) {
-        blueTank = this.spawnUnit('blue', 'tank_heavy', 840);
+        blueTank = this.spawnUnit('blue', 'tank_heavy', 1240);
         blueTank.fireCooldown = mode === 'SHELL_FOLLOW_CAM' ? 0.16 : 0.25;
       }
       if (!redTank) {
-        redTank = this.spawnUnit('red', 'tank_heavy', 1480);
+        redTank = this.spawnUnit('red', 'tank_heavy', 2160);
         redTank.fireCooldown = 0.65;
       }
       this.camera.macroSourceUnitId = blueTank.id;
@@ -334,11 +355,11 @@ export class BattleEngine {
     } else if (mode === 'SOLDIER_RUN_RELOAD') {
       const blueSoldiers = active.filter((u) => u.faction === 'blue' && u.kind === 'rifleman');
       if (blueSoldiers.length === 0) {
-        this.spawnUnit('blue', 'rifleman', 880);
+        this.spawnUnit('blue', 'rifleman', 1320);
       }
       const redSoldiers = active.filter((u) => u.faction === 'red' && u.kind === 'rifleman');
       if (redSoldiers.length === 0) {
-        this.spawnUnit('red', 'rifleman', 1480);
+        this.spawnUnit('red', 'rifleman', 2080);
       }
       const lead =
         this.units.find((u) => u.alive && u.faction === 'blue' && u.kind === 'rifleman') ??
@@ -434,25 +455,25 @@ export class BattleEngine {
     const clampGroundX = (faction: Faction, rawX: number) => {
       let x = Math.max(120, Math.min(WORLD_W - 120, rawX));
       if (this.scenario.id === 'hormuz') {
-        x = faction === 'blue' ? Math.min(500, x) : Math.max(1900, x);
+        x = faction === 'blue' ? Math.min(760, x) : Math.max(2840, x);
       } else if (this.scenario.id === 'taiwan') {
-        x = Math.max(790, x);
+        x = Math.max(1180, x);
       }
       return x;
     };
 
     if (this.scenario.id !== 'hormuz') {
-      let blueCursor = Math.min(isSoldierOnlyCam ? 890 : 920, blueGround[0]?.x ?? 900);
+      let blueCursor = Math.min(isSoldierOnlyCam ? 1360 : 1420, blueGround[0]?.x ?? 1380);
       for (const u of blueGround) {
-        const minGap = isTank(u.kind) ? 130 : 64;
+        const minGap = isTank(u.kind) ? 145 : 68;
         u.x = clampGroundX('blue', Math.min(u.x, blueCursor));
         u.y = this.getGroundY(u.x);
         blueCursor = u.x - minGap;
       }
 
-      let redCursor = Math.max(isSoldierOnlyCam ? 1480 : 1420, redGround[0]?.x ?? 1440);
+      let redCursor = Math.max(isSoldierOnlyCam ? 2120 : 2060, redGround[0]?.x ?? 2100);
       for (const u of redGround) {
-        const minGap = isTank(u.kind) ? 130 : 64;
+        const minGap = isTank(u.kind) ? 145 : 68;
         u.x = clampGroundX('red', Math.max(u.x, redCursor));
         u.y = this.getGroundY(u.x);
         redCursor = u.x + minGap;
@@ -496,10 +517,10 @@ export class BattleEngine {
 
   public isOceanAt(x: number): boolean {
     if (this.scenario.id === 'hormuz') {
-      return x > 560 && x < 1840;
+      return x > 820 && x < 2780;
     }
     if (this.scenario.id === 'taiwan') {
-      return x < 740;
+      return x < 1120;
     }
     return false;
   }
@@ -517,7 +538,153 @@ export class BattleEngine {
     }
   }
 
-  public loadScenario(id: ScenarioId): void {
+  public stopForgeMode(): void {
+    if (!this.forgeState.active) return;
+    this.forgeState.active = false;
+    this.forgeState.phase = 'IDLE';
+    this.forgeState.timer = 0;
+    this.loadScenario(this.scenario.id);
+  }
+
+  public startForgeVignette(
+    mapId: ForgeMapId,
+    unitA: ForgeUnitPreset,
+    unitB: ForgeUnitPreset,
+    opts?: { cameraMode?: CameraMode; stylePreset?: StylePreset },
+  ): void {
+    const mapped = FORGE_MAPS.find((m) => m.id === mapId)?.scenarioId ?? 'ladakh';
+    const idx = SCENARIO_ORDER.indexOf(mapped);
+    if (idx !== -1) this.scenarioIndex = idx;
+
+    this.forgeState = {
+      active: true,
+      mapId,
+      unitA,
+      unitB,
+      phase: 'DEPLOY',
+      timer: 0,
+    };
+    if (opts?.stylePreset) {
+      this.stylePreset = opts.stylePreset;
+    }
+
+    this.loadScenario(mapped, { spawnForces: false, forgeMapId: mapId });
+    this.spawnForgePreset('blue', unitA, mapId);
+    this.spawnForgePreset('red', unitB, mapId);
+
+    const resolvedCam = opts?.cameraMode ?? (
+      unitA === 'JET_STRIKE_FLIGHT' || unitB === 'JET_STRIKE_FLIGHT'
+        ? 'JET_CLOSEUP'
+        : 'PAN_CLASH'
+    );
+    this.cameraMode = resolvedCam;
+    this.mapZoomTransition.active = false;
+    this.camera.x = WORLD_W * 0.5;
+    this.camera.targetX = WORLD_W * 0.5;
+    this.camera.zoom = resolvedCam === 'LOCKED_WIDE' ? 0.36 : 0.92;
+    this.camera.targetZoom = this.camera.zoom;
+
+    for (const u of this.units) {
+      u.fireCooldown = Math.max(1.25, u.fireCooldown);
+    }
+    this.spawnCallout(WORLD_W * 0.5, this.scenario.groundBaseY - 190, 'FORGE // DEPLOYING', 'blue');
+    this.onScenarioChange?.(this.scenario);
+  }
+
+  private spawnForgePreset(faction: Faction, preset: ForgeUnitPreset, mapId: ForgeMapId): void {
+    const isBlue = faction === 'blue';
+    const dir = isBlue ? 1 : -1;
+
+    const clampLandX = (rawX: number): number => {
+      let x = Math.max(140, Math.min(WORLD_W - 140, rawX));
+      if (mapId === 'NAVAL_STRAIT') {
+        x = isBlue ? Math.min(720, Math.max(200, x)) : Math.max(2880, Math.min(WORLD_W - 200, x));
+      } else if (mapId === 'COASTAL_BEACHHEAD') {
+        x = Math.max(1200, Math.min(WORLD_W - 200, x));
+      }
+      return x;
+    };
+
+    const anchorX = isBlue ? 1180 : 2420;
+    const landAnchor = clampLandX(isBlue ? (mapId === 'NAVAL_STRAIT' ? 560 : anchorX) : (mapId === 'NAVAL_STRAIT' ? 3040 : anchorX));
+
+    if (preset === 'TANK_COLUMN') {
+      [0, -145, -290].forEach((off, idx) => {
+        const tx = clampLandX(landAnchor + off * dir);
+        this.spawnUnit(faction, idx === 0 ? 'tank_heavy' : 'tank_light', tx);
+      });
+    } else if (preset === 'MLRS_BATTERY') {
+      [-60, -240].forEach((off) => {
+        const mx = clampLandX(landAnchor + off * dir);
+        const unit = this.spawnUnit(faction, 'coastal_battery', mx);
+        unit.isMlrs = true;
+        unit.preferredRange = 2400;
+      });
+      this.spawnUnit(faction, 'rifleman', clampLandX(landAnchor + 70 * dir));
+    } else if (preset === 'SAM_BATTERY') {
+      [-40, -230].forEach((off) => {
+        this.spawnUnit(faction, 'sam_dome', clampLandX(landAnchor + off * dir));
+      });
+      this.spawnUnit(faction, 'aa_turret', clampLandX(landAnchor + 110 * dir));
+    } else if (preset === 'INFANTRY_MARCH') {
+      for (let i = 0; i < 5; i++) {
+        this.spawnUnit(faction, 'rifleman', clampLandX(landAnchor - i * 82 * dir));
+      }
+      this.spawnUnit(faction, 'rocket', clampLandX(landAnchor - 125 * dir));
+    } else if (preset === 'AMPHIBIOUS_LANDING') {
+      const seaX =
+        mapId === 'NAVAL_STRAIT'
+          ? (isBlue ? 1120 : 2480)
+          : mapId === 'COASTAL_BEACHHEAD'
+            ? (isBlue ? 780 : 1020)
+            : (isBlue ? 980 : 2620);
+      this.spawnUnit(faction, 'warship', seaX);
+      const beachX = clampLandX(isBlue ? (mapId === 'COASTAL_BEACHHEAD' ? 1240 : landAnchor) : landAnchor);
+      this.spawnUnit(faction, 'tank_light', beachX);
+      this.spawnUnit(faction, 'tank_light', clampLandX(beachX - 135 * dir));
+      for (let i = 0; i < 3; i++) {
+        this.spawnUnit(faction, 'rifleman', clampLandX(beachX + (i + 1) * 70 * dir));
+      }
+    } else if (preset === 'JET_STRIKE_FLIGHT') {
+      const jx1 = isBlue ? 760 : 2840;
+      const jx2 = isBlue ? 1040 : 2560;
+      const j1 = this.spawnUnit(faction, 'fighter_jet', jx1, 310);
+      const j2 = this.spawnUnit(faction, 'fighter_jet', jx2, 390);
+      j1.flareCooldown = 0.25;
+      j2.flareCooldown = 0.55;
+      if (isBlue) this.camera.jetFocusUnitId = j1.id;
+    } else if (preset === 'HELO_FAST_ROPE') {
+      const baseH = isBlue ? 1040 : 2560;
+      this.spawnUnit(faction, 'chopper', baseH, 360);
+      this.spawnUnit(faction, 'chopper', baseH + 240 * dir, 410);
+      for (let i = 0; i < 4; i++) {
+        this.spawnUnit(faction, 'paratrooper', baseH + (i - 1.5) * 95, 450 + (i % 2) * 35);
+      }
+    } else if (preset === 'SUB_TORPEDO_SALVO') {
+      const subBase =
+        mapId === 'NAVAL_STRAIT'
+          ? (isBlue ? 1080 : 2520)
+          : mapId === 'COASTAL_BEACHHEAD'
+            ? (isBlue ? 520 : 920)
+            : (isBlue ? 1020 : 2580);
+      const s1 = this.spawnUnit(faction, 'warship', subBase);
+      const s2 = this.spawnUnit(faction, 'warship', subBase + 260 * dir);
+      s1.isSubmarine = true;
+      s2.isSubmarine = true;
+      s1.preferredRange = 2200;
+      s2.preferredRange = 2200;
+    }
+  }
+
+  public loadScenario(
+    id: ScenarioId,
+    options?: { spawnForces?: boolean; forgeMapId?: ForgeMapId },
+  ): void {
+    if (!options?.forgeMapId) {
+      this.forgeState.active = false;
+      this.forgeState.phase = 'IDLE';
+      this.forgeState.timer = 0;
+    }
     this.scenario = SCENARIOS[id];
     this.scenarioElapsed = 0;
     this.wipeoutHoldTimer = 0;
@@ -562,8 +729,8 @@ export class BattleEngine {
       phase: 'IDLE',
       timer: 0,
       phaseTimer: 0,
-      targetX: 1860,
-      impactX: 1860,
+      targetX: 2820,
+      impactX: 2820,
       impactY: this.scenario.groundBaseY,
       keysTurned: 0,
       launchSlammed: false,
@@ -618,16 +785,21 @@ export class BattleEngine {
       cue4Done: false,
     };
 
-    this.generateTerrain(id);
-    this.spawnScenarioForces(id);
+    this.generateTerrain(id, options?.forgeMapId);
+    if (options?.spawnForces !== false) {
+      this.spawnScenarioForces(id);
+    }
     this.initWeather();
 
     this.camera.x = WORLD_W * 0.5;
     this.camera.targetX = WORLD_W * 0.5;
     this.camera.y = CAMERA_PIVOT_Y;
     this.camera.targetY = CAMERA_PIVOT_Y;
-    this.camera.zoom = this.cameraMode === 'LOCKED_WIDE' ? 0.52 : 1.0;
+    this.camera.zoom = this.cameraMode === 'LOCKED_WIDE' ? 0.36 : 1.0;
     this.camera.targetZoom = this.camera.zoom;
+    this.camVelX = 0;
+    this.camVelY = 0;
+    this.camVelZoom = 0;
     this.camera.trauma = 0.14;
     this.camera.screenFlash = 0;
     this.camera.aberration = 0;
@@ -638,9 +810,9 @@ export class BattleEngine {
     this.onScenarioChange?.(this.scenario);
   }
 
-  private generateTerrain(id: ScenarioId): void {
+  private generateTerrain(id: ScenarioId, forgeMapId?: ForgeMapId): void {
     const base = this.scenario.groundBaseY;
-    const count = 121;
+    const count = 181;
     this.groundSamples = [];
 
     for (let i = 0; i < count; i++) {
@@ -648,40 +820,55 @@ export class BattleEngine {
       const wx = nx * WORLD_W;
       let offset = 0;
 
-      if (id === 'city_skyline') {
-        offset = Math.sin(nx * Math.PI * 2) * 3;
+      if (forgeMapId === 'DESERT_CORRIDOR') {
+        // Wide open sandstone valley corridor flanked by desert mesas
+        if (wx < 820) offset = -22 + Math.sin(nx * 22) * 8;
+        else if (wx > 2780) offset = -26 + Math.cos(nx * 22) * 8;
+        else offset = 10 + Math.sin(nx * Math.PI * 3) * 4;
+      } else if (id === 'city_skyline') {
+        if (wx < 860) offset = -4;
+        else if (wx < 1900) offset = 6 + Math.sin(nx * Math.PI * 3) * 4;
+        else if (wx < 2750) offset = -12 + Math.cos(nx * Math.PI * 5) * 6;
+        else offset = -24 + Math.sin(nx * Math.PI * 4) * 5;
       } else if (id === 'hormuz') {
-        // Coastal cliffs on flanks, flat water channel in middle
-        if (wx < 560) offset = -24 + Math.sin(nx * 24) * 8;
-        else if (wx > 1840) offset = -28 + Math.cos(nx * 24) * 8;
+        // Coastal Forward Airbase & cliffs on left (<820), wide Strait channel (820..2780), Radar Hill cliff (>2780)
+        if (wx < 820) offset = -26 + Math.sin(nx * 26) * 7;
+        else if (wx > 2780) offset = -34 + Math.cos(nx * 26) * 8;
         else offset = 12;
       } else if (id === 'taiwan') {
-        // Ocean on left (<740), sloped beachhead & high SAM cliff ridge on right
-        if (wx < 740) offset = 14;
-        else if (wx < 1100) offset = 14 - ((wx - 740) / 360) * 32;
-        else offset = -22 + Math.sin(nx * 18) * 10;
+        // Strait water (<1120), sloped landing valley (1120..1620), mountain ridge + radar hill (1620..3600)
+        if (wx < 1120) offset = 14;
+        else if (wx < 1620) offset = 14 - ((wx - 1120) / 500) * 30;
+        else if (wx < 2680) offset = -16 + Math.sin(nx * 20) * 10;
+        else offset = -32 + Math.cos(nx * 24) * 8;
       } else if (id === 'antarctica') {
-        offset = Math.sin(nx * Math.PI * 6) * 14 + Math.cos(nx * Math.PI * 11) * 6;
+        if (wx < 880) offset = -6;
+        else if (wx < 1850) offset = 10 + Math.sin(nx * Math.PI * 7) * 10;
+        else if (wx < 2750) offset = -20 + Math.cos(nx * Math.PI * 9) * 14;
+        else offset = -34 + Math.sin(nx * Math.PI * 6) * 8;
       } else {
-        // Ladakh ridge
-        offset = Math.sin(nx * Math.PI * 4.5) * 22 - Math.exp(-Math.pow((nx - 0.5) * 5, 2)) * 20;
+        // Ladakh multi-zone: Forward Airbase strip -> Valley Corridor -> Mountain Ridge -> Radar Hill
+        if (wx < 860) offset = -4;
+        else if (wx < 1820) offset = 16 + Math.sin(nx * Math.PI * 6) * 8;
+        else if (wx < 2740) offset = -24 - Math.exp(-Math.pow((nx - 0.62) * 7, 2)) * 24 + Math.sin(nx * Math.PI * 8) * 10;
+        else offset = -38 + Math.cos(nx * Math.PI * 6) * 9;
       }
 
       this.groundSamples.push(base + offset);
     }
 
-    // Biome Buildings & Traffic
-    if (id === 'city_skyline') {
+    // Biome Buildings & Traffic across the 3600px multi-zone theater
+    if (id === 'city_skyline' && forgeMapId !== 'DESERT_CORRIDOR') {
       const buildingSpecs: Array<{ x: number; w: number; h: number; style: DestructibleBuilding['style'] }> = [
-        { x: 240, w: 110, h: 250, style: 'tower' },
-        { x: 420, w: 130, h: 190, style: 'block' },
-        { x: 650, w: 95, h: 290, style: 'tower' },
-        { x: 960, w: 140, h: 210, style: 'dome_hall' },
-        { x: 1460, w: 120, h: 270, style: 'tower' },
-        { x: 1650, w: 145, h: 215, style: 'dome_hall' },
-        { x: 1840, w: 110, h: 320, style: 'tower' },
-        { x: 2020, w: 135, h: 245, style: 'block' },
-        { x: 2200, w: 105, h: 280, style: 'tower' },
+        { x: 260, w: 120, h: 175, style: 'radar_outpost' },
+        { x: 560, w: 145, h: 195, style: 'block' },
+        { x: 960, w: 110, h: 265, style: 'tower' },
+        { x: 1320, w: 145, h: 210, style: 'dome_hall' },
+        { x: 1980, w: 120, h: 290, style: 'tower' },
+        { x: 2320, w: 150, h: 225, style: 'dome_hall' },
+        { x: 2680, w: 115, h: 330, style: 'tower' },
+        { x: 3040, w: 140, h: 255, style: 'block' },
+        { x: 3360, w: 115, h: 295, style: 'radar_outpost' },
       ];
       for (const b of buildingSpecs) {
         this.buildings.push({
@@ -703,8 +890,8 @@ export class BattleEngine {
 
       // Road silhouette cars
       const carColors = ['#334155', '#475569', '#1e293b', '#64748b'];
-      for (let i = 0; i < 11; i++) {
-        const cx = 180 + i * 195 + Math.random() * 60;
+      for (let i = 0; i < 16; i++) {
+        const cx = 200 + i * 210 + Math.random() * 65;
         const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
         this.cars.push({
           id: this.nextId++,
@@ -722,13 +909,13 @@ export class BattleEngine {
         });
       }
     } else if (id === 'antarctica') {
-      for (const rx of [420, 1180, 1920]) {
+      for (const rx of [520, 1780, 3040]) {
         this.buildings.push({
           id: this.nextId++,
           x: rx,
           y: this.getGroundY(rx),
-          width: 110,
-          height: 110,
+          width: 115,
+          height: 115,
           floors: 2,
           style: 'radar_outpost',
           hp: 360,
@@ -740,13 +927,13 @@ export class BattleEngine {
         });
       }
     } else if (id === 'taiwan') {
-      for (const bx of [1360, 1780, 2080]) {
+      for (const bx of [2120, 2680, 3180]) {
         this.buildings.push({
           id: this.nextId++,
           x: bx,
           y: this.getGroundY(bx),
-          width: 115,
-          height: 95,
+          width: 120,
+          height: 98,
           floors: 2,
           style: 'coastal_bunker',
           hp: 400,
@@ -757,9 +944,25 @@ export class BattleEngine {
           windowSeed: bx,
         });
       }
+    } else if (id === 'ladakh') {
+      this.buildings.push({
+        id: this.nextId++,
+        x: 3120,
+        y: this.getGroundY(3120),
+        width: 115,
+        height: 115,
+        floors: 2,
+        style: 'radar_outpost',
+        hp: 400,
+        maxHp: 400,
+        collapsing: false,
+        collapseProgress: 0,
+        tilt: 0.06,
+        windowSeed: 3120,
+      });
     }
 
-    // Tactical Props
+    // Tactical Props spanning Airbase, Valley Corridor, Mountain Ridge & Radar Hill
     const addProp = (x: number, kind: TerrainProp['kind'], scale = 1, flip = false) => {
       this.props.push({
         id: this.nextId++,
@@ -773,28 +976,37 @@ export class BattleEngine {
     };
 
     if (id === 'city_skyline') {
-      addProp(780, 'blast_wall', 1.1, false);
-      addProp(1120, 'sandbag', 1.1, false);
-      addProp(1320, 'burning_wreck', 1.0, false);
-      addProp(1580, 'blast_wall', 1.1, true);
+      addProp(460, 'radar_dome', 1.1, false);
+      addProp(1120, 'blast_wall', 1.1, false);
+      addProp(1680, 'sandbag', 1.1, false);
+      addProp(2020, 'burning_wreck', 1.0, false);
+      addProp(2480, 'blast_wall', 1.15, true);
+      addProp(3180, 'radar_dome', 1.15, true);
     } else if (id === 'hormuz') {
-      addProp(380, 'blast_wall', 1.1, false);
-      addProp(2020, 'blast_wall', 1.1, true);
+      addProp(440, 'radar_dome', 1.1, false);
+      addProp(680, 'blast_wall', 1.1, false);
+      addProp(2920, 'blast_wall', 1.1, true);
+      addProp(3220, 'radar_dome', 1.15, true);
     } else if (id === 'taiwan') {
-      addProp(840, 'dragons_teeth', 1.1, false);
-      addProp(1040, 'sandbag', 1.1, false);
-      addProp(1480, 'blast_wall', 1.1, true);
+      addProp(1260, 'dragons_teeth', 1.15, false);
+      addProp(1560, 'sandbag', 1.1, false);
+      addProp(2240, 'blast_wall', 1.15, true);
+      addProp(2960, 'radar_dome', 1.15, true);
     } else if (id === 'antarctica') {
-      addProp(620, 'ice_ridge', 1.3, false);
-      addProp(960, 'radar_dome', 1.1, false);
-      addProp(1560, 'ice_ridge', 1.25, true);
-      addProp(1840, 'sandbag', 1.05, true);
+      addProp(420, 'radar_dome', 1.1, false);
+      addProp(1040, 'ice_ridge', 1.35, false);
+      addProp(1620, 'trench', 1.1, false);
+      addProp(2340, 'ice_ridge', 1.3, true);
+      addProp(2880, 'sandbag', 1.1, true);
+      addProp(3260, 'radar_dome', 1.15, true);
     } else {
-      addProp(560, 'trench', 1.15, false);
-      addProp(920, 'rock', 1.25, false);
-      addProp(1240, 'rock', 1.1, true);
-      addProp(1520, 'sandbag', 1.1, true);
-      addProp(1860, 'trench', 1.15, true);
+      addProp(480, 'radar_dome', 1.05, false);
+      addProp(960, 'trench', 1.15, false);
+      addProp(1440, 'rock', 1.25, false);
+      addProp(1940, 'rock', 1.3, true);
+      addProp(2420, 'sandbag', 1.15, true);
+      addProp(2820, 'trench', 1.15, true);
+      addProp(3260, 'radar_dome', 1.15, true);
     }
   }
 
@@ -804,21 +1016,21 @@ export class BattleEngine {
     const facing: 1 | -1 = faction === 'blue' ? 1 : -1;
 
     const specs: Record<UnitKind, { hp: number; range: number; speed: number; scale: number }> = {
-      rifleman: { hp: 82, range: 430, speed: 68, scale: 1.0 },
-      paratrooper: { hp: 86, range: 440, speed: 68, scale: 1.0 },
-      tank_light: { hp: 380, range: 640, speed: 38, scale: 1.0 },
-      tank_heavy: { hp: 620, range: 740, speed: 28, scale: 1.15 },
-      mortar: { hp: 160, range: 960, speed: 0, scale: 1.0 },
-      rocket: { hp: 120, range: 660, speed: 32, scale: 1.0 },
-      bunker: { hp: 460, range: 580, speed: 0, scale: 1.05 },
-      aa_turret: { hp: 420, range: 720, speed: 0, scale: 1.05 },
-      sam_dome: { hp: 540, range: 1350, speed: 0, scale: 1.1 },
-      nuclear_silo: { hp: 900, range: 2100, speed: 0, scale: 1.15 },
-      warship: { hp: 780, range: 1350, speed: 26, scale: 1.12 },
-      coastal_battery: { hp: 520, range: 1450, speed: 0, scale: 1.1 },
-      drone: { hp: 58, range: 820, speed: 185, scale: 1.0 },
-      chopper: { hp: 460, range: 720, speed: 105, scale: 1.1 },
-      fighter_jet: { hp: 520, range: 1380, speed: 340, scale: 1.15 },
+      rifleman: { hp: 82, range: 520, speed: 74, scale: 1.0 },
+      paratrooper: { hp: 86, range: 520, speed: 74, scale: 1.0 },
+      tank_light: { hp: 380, range: 820, speed: 44, scale: 1.0 },
+      tank_heavy: { hp: 620, range: 940, speed: 34, scale: 1.15 },
+      mortar: { hp: 160, range: 1240, speed: 0, scale: 1.0 },
+      rocket: { hp: 120, range: 780, speed: 36, scale: 1.0 },
+      bunker: { hp: 460, range: 680, speed: 0, scale: 1.05 },
+      aa_turret: { hp: 420, range: 920, speed: 0, scale: 1.05 },
+      sam_dome: { hp: 540, range: 1750, speed: 0, scale: 1.1 },
+      nuclear_silo: { hp: 900, range: 3000, speed: 0, scale: 1.15 },
+      warship: { hp: 780, range: 1680, speed: 28, scale: 1.12 },
+      coastal_battery: { hp: 520, range: 1850, speed: 0, scale: 1.1 },
+      drone: { hp: 58, range: 1120, speed: 205, scale: 1.0 },
+      chopper: { hp: 460, range: 920, speed: 120, scale: 1.1 },
+      fighter_jet: { hp: 520, range: 1780, speed: 380, scale: 1.15 },
     };
 
     const spec = specs[kind];
@@ -891,72 +1103,72 @@ export class BattleEngine {
 
   private spawnScenarioForces(id: ScenarioId): void {
     if (id === 'city_skyline') {
-      this.spawnUnit('blue', 'nuclear_silo', 290);
-      this.spawnUnit('blue', 'sam_dome', 470);
-      this.spawnUnit('blue', 'tank_heavy', 640);
-      this.spawnUnit('blue', 'tank_light', 790);
-      for (let i = 0; i < 5; i++) this.spawnUnit('blue', 'rifleman', 860 + i * 48);
-      this.spawnUnit('blue', 'drone', 420);
+      this.spawnUnit('blue', 'nuclear_silo', 340);
+      this.spawnUnit('blue', 'sam_dome', 620);
+      this.spawnUnit('blue', 'tank_heavy', 960);
+      this.spawnUnit('blue', 'tank_light', 1180);
+      for (let i = 0; i < 5; i++) this.spawnUnit('blue', 'rifleman', 1320 + i * 52);
+      this.spawnUnit('blue', 'drone', 640);
 
-      for (let i = 0; i < 5; i++) this.spawnUnit('red', 'rifleman', 1390 + i * 48);
-      this.spawnUnit('red', 'tank_heavy', 1650);
-      this.spawnUnit('red', 'sam_dome', 1860);
-      this.spawnUnit('red', 'rocket', 1980);
-      this.spawnUnit('red', 'drone', 1760);
-      this.spawnUnit('red', 'chopper', 1900, 480);
+      for (let i = 0; i < 5; i++) this.spawnUnit('red', 'rifleman', 2020 + i * 52);
+      this.spawnUnit('red', 'tank_heavy', 2380);
+      this.spawnUnit('red', 'sam_dome', 2840);
+      this.spawnUnit('red', 'rocket', 3020);
+      this.spawnUnit('red', 'drone', 2560);
+      this.spawnUnit('red', 'chopper', 2880, 470);
     } else if (id === 'hormuz') {
-      this.spawnUnit('blue', 'nuclear_silo', 220);
-      this.spawnUnit('blue', 'coastal_battery', 360);
-      this.spawnUnit('blue', 'sam_dome', 490);
-      this.spawnUnit('blue', 'warship', 740);
-      this.spawnUnit('blue', 'warship', 980);
-      this.spawnUnit('blue', 'chopper', 820, 450);
+      this.spawnUnit('blue', 'nuclear_silo', 280);
+      this.spawnUnit('blue', 'coastal_battery', 500);
+      this.spawnUnit('blue', 'sam_dome', 720);
+      this.spawnUnit('blue', 'warship', 1120);
+      this.spawnUnit('blue', 'warship', 1480);
+      this.spawnUnit('blue', 'chopper', 1240, 450);
 
-      this.spawnUnit('red', 'warship', 1420);
-      this.spawnUnit('red', 'warship', 1680);
-      this.spawnUnit('red', 'coastal_battery', 1960);
-      this.spawnUnit('red', 'sam_dome', 2100);
-      this.spawnUnit('red', 'drone', 1750);
-      this.spawnUnit('red', 'drone', 1880);
+      this.spawnUnit('red', 'warship', 2140);
+      this.spawnUnit('red', 'warship', 2520);
+      this.spawnUnit('red', 'coastal_battery', 2940);
+      this.spawnUnit('red', 'sam_dome', 3220);
+      this.spawnUnit('red', 'drone', 2620);
+      this.spawnUnit('red', 'drone', 2840);
     } else if (id === 'taiwan') {
-      this.spawnUnit('blue', 'warship', 320);
-      this.spawnUnit('blue', 'warship', 540);
-      this.spawnUnit('blue', 'tank_light', 780);
-      this.spawnUnit('blue', 'tank_heavy', 920);
-      for (let i = 0; i < 5; i++) this.spawnUnit('blue', 'rifleman', 960 + i * 45);
-      this.spawnUnit('blue', 'chopper', 640, 440);
+      this.spawnUnit('blue', 'warship', 420);
+      this.spawnUnit('blue', 'warship', 780);
+      this.spawnUnit('blue', 'tank_light', 1240);
+      this.spawnUnit('blue', 'tank_heavy', 1420);
+      for (let i = 0; i < 5; i++) this.spawnUnit('blue', 'rifleman', 1480 + i * 48);
+      this.spawnUnit('blue', 'chopper', 920, 440);
 
-      for (let i = 0; i < 5; i++) this.spawnUnit('red', 'rifleman', 1420 + i * 45);
-      this.spawnUnit('red', 'bunker', 1560);
-      this.spawnUnit('red', 'tank_heavy', 1690);
-      this.spawnUnit('red', 'sam_dome', 1880);
-      this.spawnUnit('red', 'coastal_battery', 2060);
-      this.spawnUnit('red', 'nuclear_silo', 2180);
+      for (let i = 0; i < 5; i++) this.spawnUnit('red', 'rifleman', 2120 + i * 48);
+      this.spawnUnit('red', 'bunker', 2340);
+      this.spawnUnit('red', 'tank_heavy', 2540);
+      this.spawnUnit('red', 'sam_dome', 2860);
+      this.spawnUnit('red', 'coastal_battery', 3120);
+      this.spawnUnit('red', 'nuclear_silo', 3340);
     } else if (id === 'antarctica') {
-      this.spawnUnit('blue', 'nuclear_silo', 310);
-      this.spawnUnit('blue', 'sam_dome', 520);
-      this.spawnUnit('blue', 'tank_light', 720);
-      for (let i = 0; i < 4; i++) this.spawnUnit('blue', 'rifleman', 820 + i * 50);
-      this.spawnUnit('blue', 'drone', 520);
+      this.spawnUnit('blue', 'nuclear_silo', 360);
+      this.spawnUnit('blue', 'sam_dome', 680);
+      this.spawnUnit('blue', 'tank_light', 1080);
+      for (let i = 0; i < 4; i++) this.spawnUnit('blue', 'rifleman', 1280 + i * 54);
+      this.spawnUnit('blue', 'drone', 720);
 
-      for (let i = 0; i < 4; i++) this.spawnUnit('red', 'rifleman', 1440 + i * 50);
-      this.spawnUnit('red', 'tank_heavy', 1640);
-      this.spawnUnit('red', 'sam_dome', 1840);
-      this.spawnUnit('red', 'mortar', 2040);
-      this.spawnUnit('red', 'drone', 1780);
+      for (let i = 0; i < 4; i++) this.spawnUnit('red', 'rifleman', 2160 + i * 54);
+      this.spawnUnit('red', 'tank_heavy', 2480);
+      this.spawnUnit('red', 'sam_dome', 2840);
+      this.spawnUnit('red', 'mortar', 3180);
+      this.spawnUnit('red', 'drone', 2680);
     } else {
-      // Ladakh Ridge
-      this.spawnUnit('blue', 'mortar', 340);
-      this.spawnUnit('blue', 'sam_dome', 520);
-      this.spawnUnit('blue', 'tank_heavy', 720);
-      this.spawnUnit('blue', 'tank_light', 860);
-      for (let i = 0; i < 5; i++) this.spawnUnit('blue', 'rifleman', 920 + i * 46);
+      // Ladakh Ridge across Forward Airbase, Valley Corridor, Mountain Ridge & Radar Hill
+      this.spawnUnit('blue', 'mortar', 440);
+      this.spawnUnit('blue', 'sam_dome', 720);
+      this.spawnUnit('blue', 'tank_heavy', 1080);
+      this.spawnUnit('blue', 'tank_light', 1280);
+      for (let i = 0; i < 5; i++) this.spawnUnit('blue', 'rifleman', 1380 + i * 48);
 
-      for (let i = 0; i < 5; i++) this.spawnUnit('red', 'rifleman', 1400 + i * 46);
-      this.spawnUnit('red', 'tank_light', 1620);
-      this.spawnUnit('red', 'tank_heavy', 1780);
-      this.spawnUnit('red', 'rocket', 1920);
-      this.spawnUnit('red', 'mortar', 2080);
+      for (let i = 0; i < 5; i++) this.spawnUnit('red', 'rifleman', 2080 + i * 48);
+      this.spawnUnit('red', 'tank_light', 2380);
+      this.spawnUnit('red', 'tank_heavy', 2640);
+      this.spawnUnit('red', 'rocket', 2920);
+      this.spawnUnit('red', 'mortar', 3240);
     }
     this.ensureCameraSubjectExists(this.cameraMode);
   }
@@ -1005,9 +1217,9 @@ export class BattleEngine {
     const clampGroundX = (rawX: number): number => {
       let x = Math.max(95, Math.min(WORLD_W - 95, rawX));
       if (this.scenario.id === 'hormuz') {
-        x = faction === 'blue' ? Math.min(510, x) : Math.max(1890, x);
+        x = faction === 'blue' ? Math.min(760, x) : Math.max(2840, x);
       } else if (this.scenario.id === 'taiwan') {
-        x = Math.max(780, x);
+        x = Math.max(1180, x);
       }
       return x;
     };
@@ -1199,9 +1411,9 @@ export class BattleEngine {
     const target = unit ?? this.units.find((u) => u.alive && u.kind === 'warship');
     const fallbackX =
       this.scenario.id === 'hormuz'
-        ? 1220
+        ? 1820
         : this.scenario.id === 'taiwan'
-          ? 460
+          ? 700
           : this.camera.x;
     const targetX = target ? target.x : fallbackX;
     const targetY = target ? target.y : this.scenario.groundBaseY + 14;
@@ -1435,10 +1647,44 @@ export class BattleEngine {
     this.transitionFlash = Math.max(0, this.transitionFlash - clampedDt * 2.5);
     this.intensityScore = Math.max(0, this.intensityScore - clampedDt * 7.5);
 
-    this.reinforcementTimer -= simDt;
-    if (this.reinforcementTimer <= 0 && this.scenarioElapsed < this.scenario.durationSec - 4.0) {
-      this.reinforcementTimer = 4.6;
-      this.spawnWaveReinforcements();
+    if (this.forgeState.active) {
+      const prevPhase = this.forgeState.phase;
+      this.forgeState.timer += simDt;
+      const ft = this.forgeState.timer;
+      if (ft < 1.25) {
+        this.forgeState.phase = 'DEPLOY';
+        for (const u of this.units) {
+          if (u.alive) u.fireCooldown = Math.max(u.fireCooldown, 1.3 - ft);
+        }
+      } else if (ft < 2.15) {
+        this.forgeState.phase = 'AIM';
+        if (prevPhase !== 'AIM') {
+          this.spawnCallout(WORLD_W * 0.5, this.scenario.groundBaseY - 190, 'WEAPONS LOCK', 'blue');
+        }
+        for (const u of this.units) {
+          if (u.alive) u.fireCooldown = Math.max(u.fireCooldown, 2.2 - ft);
+        }
+      } else if (ft < 4.35) {
+        this.forgeState.phase = 'FIRE';
+        if (prevPhase !== 'FIRE') {
+          this.spawnCallout(WORLD_W * 0.5, this.scenario.groundBaseY - 190, 'SALVO AWAY!', 'red');
+          let stagger = 0;
+          for (const u of this.units) {
+            if (u.alive) {
+              u.fireCooldown = Math.min(u.fireCooldown, 0.08 + (stagger % 4) * 0.14);
+              stagger += 1;
+            }
+          }
+        }
+      } else {
+        this.forgeState.phase = 'IMPACT';
+      }
+    } else {
+      this.reinforcementTimer -= simDt;
+      if (this.reinforcementTimer <= 0 && this.scenarioElapsed < this.scenario.durationSec - 4.0) {
+        this.reinforcementTimer = 4.6;
+        this.spawnWaveReinforcements();
+      }
     }
 
     if (!this.sequence.active && !this.heroCutscene.active) {
@@ -1491,7 +1737,7 @@ export class BattleEngine {
       }
     }
 
-    if (this.autoCycleEnabled && !this.sequence.active && !this.heroCutscene.active) {
+    if (this.autoCycleEnabled && !this.forgeState.active && !this.sequence.active && !this.heroCutscene.active) {
       const blueCount = this.units.filter((u) => u.alive && u.faction === 'blue').length;
       const redCount = this.units.filter((u) => u.alive && u.faction === 'red').length;
 
@@ -2177,14 +2423,14 @@ export class BattleEngine {
       const redSquad = redUnits.filter((u) => u.kind === 'rifleman' || u.kind === 'rocket' || u.kind === 'mortar').length;
 
       if (this.cameraMode === 'TANK_TURRET_GIMBAL' || this.cameraMode === 'SHELL_FOLLOW_CAM') {
-        if (blueTanks < 1) this.spawnUnit('blue', 'tank_heavy', 820);
-        if (redTanks < 1) this.spawnUnit('red', 'tank_heavy', 1500);
+        if (blueTanks < 1) this.spawnUnit('blue', 'tank_heavy', 1240);
+        if (redTanks < 1) this.spawnUnit('red', 'tank_heavy', 2160);
       } else if (this.cameraMode === 'SOLDIER_RUN_RELOAD') {
-        if (blueSquad < 1) this.spawnUnit('blue', 'rifleman', 880);
-        if (redSquad < 1) this.spawnUnit('red', 'rifleman', 1480);
+        if (blueSquad < 1) this.spawnUnit('blue', 'rifleman', 1320);
+        if (redSquad < 1) this.spawnUnit('red', 'rifleman', 2080);
       } else if (this.cameraMode === 'JET_CLOSEUP') {
-        if (!blueUnits.some((u) => u.kind === 'fighter_jet')) this.spawnUnit('blue', 'fighter_jet', 680, 360);
-        if (!redUnits.some((u) => u.kind === 'fighter_jet')) this.spawnUnit('red', 'fighter_jet', 1720, 390);
+        if (!blueUnits.some((u) => u.kind === 'fighter_jet')) this.spawnUnit('blue', 'fighter_jet', 820, 350);
+        if (!redUnits.some((u) => u.kind === 'fighter_jet')) this.spawnUnit('red', 'fighter_jet', 2680, 390);
       }
       return;
     }
@@ -2194,18 +2440,18 @@ export class BattleEngine {
 
     if (blueAlive < 10) {
       if (this.scenario.id === 'hormuz') {
-        this.spawnUnit('blue', 'drone', 420);
+        this.spawnUnit('blue', 'drone', 520);
       } else {
-        this.spawnUnit('blue', 'rifleman', 320 + Math.random() * 140);
-        if (Math.random() < 0.65) this.spawnUnit('blue', 'drone', 480);
+        this.spawnUnit('blue', 'rifleman', 460 + Math.random() * 240);
+        if (Math.random() < 0.65) this.spawnUnit('blue', 'drone', 640);
       }
     }
     if (redAlive < 10) {
       if (this.scenario.id === 'hormuz') {
-        this.spawnUnit('red', 'drone', 1960);
+        this.spawnUnit('red', 'drone', 3020);
       } else {
-        this.spawnUnit('red', 'rifleman', WORLD_W - 340 - Math.random() * 140);
-        if (Math.random() < 0.65) this.spawnUnit('red', 'drone', WORLD_W - 480);
+        this.spawnUnit('red', 'rifleman', WORLD_W - 480 - Math.random() * 220);
+        if (Math.random() < 0.65) this.spawnUnit('red', 'drone', WORLD_W - 640);
       }
     }
   }
@@ -2417,13 +2663,13 @@ export class BattleEngine {
       }
 
       if (u.kind === 'warship') {
-        // Patrol ocean channel cleanly
-        const minWater = this.scenario.id === 'hormuz' ? 640 : 200;
-        const maxWater = this.scenario.id === 'hormuz' ? 1760 : 680;
+        // Patrol ocean channel cleanly across wider Strait bounds
+        const minWater = this.scenario.id === 'hormuz' ? 920 : 240;
+        const maxWater = this.scenario.id === 'hormuz' ? 2680 : WORLD_W - 240;
         const dir = u.faction === 'blue' ? 1 : -1;
-        u.x += Math.sin(u.stateTimer * 0.4 + u.id) * u.moveSpeed * dt + dir * 4 * dt;
+        u.x += Math.sin(u.stateTimer * 0.4 + u.id) * u.moveSpeed * dt + dir * 5 * dt;
         u.x = Math.max(minWater, Math.min(maxWater, u.x));
-        u.y = this.scenario.groundBaseY + 14 + Math.sin(u.stateTimer * 2 + u.id) * 2.5;
+        u.y = this.scenario.groundBaseY + (u.isSubmarine ? 18 : 14) + Math.sin(u.stateTimer * 2 + u.id) * 2.5;
         if (target) {
           u.aimAngle = Math.atan2(target.y - 24 - (u.y - 22), target.x - u.x);
           u.turretAngle = u.aimAngle;
@@ -2701,12 +2947,12 @@ export class BattleEngine {
       u.fireCooldown = 1.35 + Math.random() * 0.45;
       this.fireWeapon(u, target, muzzleY, pan);
     } else if (u.kind === 'sam_dome' || u.kind === 'coastal_battery') {
-      u.burstRemaining = 2;
-      u.burstCooldown = 0.2;
-      u.fireCooldown = 2.0 + Math.random() * 0.5;
+      u.burstRemaining = u.isMlrs ? 4 : 2;
+      u.burstCooldown = u.isMlrs ? 0.14 : 0.2;
+      u.fireCooldown = u.isMlrs ? 2.4 + Math.random() * 0.5 : 2.0 + Math.random() * 0.5;
     } else if (u.kind === 'warship') {
-      u.burstRemaining = 2;
-      u.burstCooldown = 0.25;
+      u.burstRemaining = u.isSubmarine ? 3 : 2;
+      u.burstCooldown = 0.22;
       u.fireCooldown = 2.1 + Math.random() * 0.6;
     } else if (u.kind === 'tank_light' || u.kind === 'tank_heavy') {
       u.fireCooldown = u.kind === 'tank_heavy' ? 2.1 + Math.random() * 0.5 : 1.7 + Math.random() * 0.45;
@@ -2931,7 +3177,8 @@ export class BattleEngine {
         });
       }
       this.spawnDustBurst(u.x, u.y, 6);
-      this.addTrauma(0.24);
+      this.addTrauma(0.26);
+      this.camVelX -= u.facing * 45;
       this.intensityScore += 9;
       this.sound.playTankFire(pan);
       this.emitSfxCue('cannon_fire');
@@ -3752,14 +3999,14 @@ export class BattleEngine {
     if (effectiveMode === 'LOCKED_WIDE' || effectiveMode === 'TACTICAL_MAP') {
       this.camera.targetX = WORLD_W * 0.5;
       this.camera.targetY = CAMERA_PIVOT_Y;
-      this.camera.targetZoom = 0.52;
+      this.camera.targetZoom = 0.36;
     } else if (effectiveMode === 'BIRDS_EYE_OVERWATCH') {
       // Top-down UAV drone overwatch framing the battlefield
       this.camera.targetX = frontlineX;
       this.camera.targetY = CAMERA_PIVOT_Y;
-      this.camera.targetZoom = 0.72;
+      this.camera.targetZoom = 0.62;
     } else if (effectiveMode === 'TANK_TURRET_GIMBAL') {
-      // Closer 3.1x turret gimbal lock: stay locked on Tank A through its full firing cycle before swapping cleanly to Tank B
+      // Closer 3.1x turret gimbal lock with barrel lead & gimbal inertia
       let lockedTank =
         this.camera.macroSourceUnitId !== null
           ? active.find(
@@ -3791,10 +4038,11 @@ export class BattleEngine {
       }
       if (focusTank) {
         this.camera.macroSourceUnitId = focusTank.id;
-        this.camera.targetZoom = 3.1;
+        this.camera.targetZoom = 3.1 - Math.min(0.18, focusTank.recoil * 0.008);
         this.camera.targetY = focusTank.y - 40;
         const halfView = (CANVAS_W * 0.5) / this.camera.targetZoom;
-        this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, focusTank.x + focusTank.facing * 26));
+        const barrelLead = focusTank.facing * 32 - focusTank.recoil * focusTank.facing * 0.6;
+        this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, focusTank.x + barrelLead));
       }
     } else if (effectiveMode === 'SHELL_FOLLOW_CAM') {
       // Hold 0.20s on muzzle flash, then track flying APFSDS shell at 0.45x slow-mo into target impact & X-Ray
@@ -3823,7 +4071,10 @@ export class BattleEngine {
         this.camera.targetZoom = 3.1;
         this.camera.targetY = Math.max(220, Math.min(920, trackedProj.y - 18));
         const halfView = (CANVAS_W * 0.5) / this.camera.targetZoom;
-        this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, trackedProj.x + Math.sign(trackedProj.vx || 1) * 28));
+        this.camera.targetX = Math.max(
+          halfView,
+          Math.min(WORLD_W - halfView, trackedProj.x + trackedProj.vx * 0.045)
+        );
       } else {
         let idleTank = focusTank;
         if (!idleTank) {
@@ -3852,7 +4103,8 @@ export class BattleEngine {
         this.camera.targetZoom = 2.15;
         this.camera.targetY = focusJet.y + 45;
         const halfView = (CANVAS_W * 0.5) / this.camera.targetZoom;
-        this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, focusJet.x + focusJet.facing * 55));
+        const jetLead = focusJet.facing * 65 + focusJet.vx * 0.08;
+        this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, focusJet.x + jetLead));
       }
     } else if (effectiveMode === 'SOLDIER_RUN_RELOAD') {
       let focusSoldier =
@@ -3868,11 +4120,11 @@ export class BattleEngine {
         this.camera.targetZoom = 2.45;
         this.camera.targetY = focusSoldier.y - 38;
         const halfView = (CANVAS_W * 0.5) / this.camera.targetZoom;
-        this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, focusSoldier.x + focusSoldier.facing * 38));
+        this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, focusSoldier.x + focusSoldier.facing * 42));
       }
     } else if (effectiveMode === 'TRENCH_POV') {
       // Low-angle Metal Slug side-scroller view (ground at y = 0.78H..0.84H!)
-      const focusX = blueUnits.length ? maxBlueX + 120 : frontlineX;
+      const focusX = blueUnits.length ? maxBlueX + 140 : frontlineX;
       this.camera.targetZoom = 1.25;
       this.camera.targetY = 285;
       const halfView = (CANVAS_W * 0.5) / this.camera.targetZoom;
@@ -3900,35 +4152,49 @@ export class BattleEngine {
         this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, silo ? silo.x + 140 : frontlineX));
       }
     } else {
-      // PAN_CLASH: Smoothly pan across wide 2400px battlefield following frontline collision
-      const zoomBoost = Math.min(0.16, this.intensityScore * 0.008);
+      // PAN_CLASH: Smoothly sweep across the wider 3600px multi-zone battlefield following frontline & active blasts
+      const zoomBoost = Math.min(0.18, this.intensityScore * 0.008);
       this.camera.targetZoom = 1.0 + zoomBoost;
       this.camera.targetY = CAMERA_PIVOT_Y;
       const halfView = (CANVAS_W * 0.5) / this.camera.targetZoom;
-      const panSweep = Math.sin(this.scenarioElapsed * 0.35) * 160;
-      const desiredX = frontlineX + panSweep;
+      const latestBlast = this.dynamicLights.find((l) => l.isBlast);
+      const hotspotBias = latestBlast ? (latestBlast.x - frontlineX) * 0.25 : 0;
+      const panSweep = Math.sin(this.scenarioElapsed * 0.28) * 340;
+      const desiredX = frontlineX + panSweep + hotspotBias;
       this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, desiredX));
     }
 
-    const followRate =
+    // Critically-damped gimbal spring inertia across X, Y & zoom
+    const stiffness =
       effectiveMode === 'SHELL_FOLLOW_CAM' &&
       this.camera.shellFollowHoldTimer <= 0 &&
       this.camera.macroTargetProjectileId !== null
-        ? 14.5
+        ? 110
         : this.mapZoomTransition.active
-          ? 12
+          ? 85
           : this.isCloseUpCamera()
-            ? 9.5
-            : 3.1;
-    this.camera.x += (this.camera.targetX - this.camera.x) * Math.min(1, dt * followRate);
-    this.camera.y += (this.camera.targetY - this.camera.y) * Math.min(1, dt * followRate);
+            ? 56
+            : 18;
+    const damping = 2 * Math.sqrt(stiffness) * 0.92;
+
+    const ax = (this.camera.targetX - this.camera.x) * stiffness - this.camVelX * damping;
+    const ay = (this.camera.targetY - this.camera.y) * stiffness - this.camVelY * damping;
+    this.camVelX += ax * dt;
+    this.camVelY += ay * dt;
+    this.camera.x += this.camVelX * dt;
+    this.camera.y += this.camVelY * dt;
+
     if (this.mapZoomTransition.active) {
       const p = Math.max(0, Math.min(1, this.mapZoomTransition.progress));
       const ease = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
       const desiredZoom = 1.05 + (this.camera.targetZoom - 1.05) * ease;
-      this.camera.zoom += (desiredZoom - this.camera.zoom) * Math.min(1, dt * 14);
+      const az = (desiredZoom - this.camera.zoom) * 80 - this.camVelZoom * 16;
+      this.camVelZoom += az * dt;
+      this.camera.zoom += this.camVelZoom * dt;
     } else {
-      this.camera.zoom += (this.camera.targetZoom - this.camera.zoom) * Math.min(1, dt * followRate);
+      const az = (this.camera.targetZoom - this.camera.zoom) * stiffness - this.camVelZoom * damping;
+      this.camVelZoom += az * dt;
+      this.camera.zoom += this.camVelZoom * dt;
     }
 
     this.updateCameraShakeAndFlash(dt);
@@ -3957,19 +4223,31 @@ export class BattleEngine {
       this.camera.shakeY = hhY + (Math.random() * 2 - 1) * 10 * shake;
       this.camera.shakeAngle = hhAngle + (Math.random() * 2 - 1) * 0.008 * shake;
     } else {
-      this.camera.shakeX = (Math.random() * 2 - 1) * 14 * shake;
-      this.camera.shakeY = (Math.random() * 2 - 1) * 10 * shake;
-      this.camera.shakeAngle = (Math.random() * 2 - 1) * 0.008 * shake;
+      const t = this.scenarioElapsed;
+      const floatX = Math.sin(t * 1.6) * 1.4 + Math.cos(t * 2.9) * 0.7;
+      const floatY = Math.cos(t * 1.3) * 1.1 + Math.sin(t * 2.4) * 0.6;
+      const floatAngle = Math.sin(t * 0.9) * 0.0012;
+      this.camera.shakeX = floatX + (Math.random() * 2 - 1) * 14 * shake;
+      this.camera.shakeY = floatY + (Math.random() * 2 - 1) * 10 * shake;
+      this.camera.shakeAngle = floatAngle + (Math.random() * 2 - 1) * 0.008 * shake;
     }
   }
 
   public getHudSnapshot(): SimHudSnapshot {
     return {
       scenarioId: this.scenario.id,
-      scenarioName: this.scenario.name,
-      scenarioSubtitle: this.scenario.subtitle,
+      scenarioName: this.forgeState.active
+        ? `FORGE // ${this.forgeState.mapId.replace(/_/g, ' ')}`
+        : this.scenario.name,
+      scenarioSubtitle: this.forgeState.active
+        ? `${this.forgeState.unitA.replace(/_/g, ' ')} VS ${this.forgeState.unitB.replace(/_/g, ' ')}`
+        : this.scenario.subtitle,
       cameraMode: this.cameraMode,
       opticsMode: this.opticsMode,
+      stylePreset: this.stylePreset,
+      forgeActive: this.forgeState.active,
+      forgePhase: this.forgeState.phase,
+      forgeMapId: this.forgeState.mapId,
       scenarioElapsed: this.scenarioElapsed,
       scenarioDuration: this.scenario.durationSec,
       blueAlive: this.units.filter((u) => u.alive && u.faction === 'blue').length,
