@@ -33,6 +33,8 @@ export type CountryHardwareKey =
   | 'NATO'
   | 'ISRAEL'
   | 'IRAN'
+  | 'NORTH_KOREA'
+  | 'JAPAN'
   | 'GENERIC';
 
 export type RoundelKind =
@@ -264,6 +266,44 @@ export const COUNTRY_HARDWARE_PROFILES: Record<CountryHardwareKey, CountryHardwa
       ship: 'Moudge Frigate',
     },
   },
+  NORTH_KOREA: {
+    key: 'NORTH_KOREA',
+    fighter: 'light_multirole',
+    bomber: 'stealth_delta',
+    tank: 't90m_relikt',
+    sam: 's400_quad_tel',
+    missile: 'kalibr_slender',
+    ship: 'patrol_frigate',
+    sub: 'attack_teardrop',
+    roundel: 'cn_red_star',
+    markingColors: ['#dc2626', '#1d4ed8', '#f8fafc'],
+    labels: {
+      fighter: 'MiG-29 / MiG-21',
+      sam: 'KN-06 SAM',
+      tank: 'Chonma-2 / Pokpung-ho',
+      missile: 'Hwasong-12 / KN-23',
+      ship: 'Amnok-class Frigate',
+    },
+  },
+  JAPAN: {
+    key: 'JAPAN',
+    fighter: 'twin_flanker',
+    bomber: 'stealth_delta',
+    tank: 'ztz_wedge',
+    sam: 'patriot_box_array',
+    missile: 'kalibr_slender',
+    ship: 'patrol_frigate',
+    sub: 'attack_teardrop',
+    roundel: 'nato_compass',
+    markingColors: ['#f8fafc', '#dc2626'],
+    labels: {
+      fighter: 'F-15J / F-35A',
+      sam: 'Patriot PAC-3 / Type 03',
+      tank: 'Type 10 MBT',
+      missile: 'SM-3 / Type 12',
+      ship: 'Maya-class Aegis Destroyer',
+    },
+  },
   GENERIC: {
     key: 'GENERIC',
     fighter: 'light_multirole',
@@ -342,6 +382,16 @@ const HARDWARE_ALIAS_MAP: Record<string, CountryHardwareKey> = {
   IRN: 'IRAN',
   IRAN: 'IRAN',
   'COUNTRY:IR': 'IRAN',
+  KP: 'NORTH_KOREA',
+  PRK: 'NORTH_KOREA',
+  DPRK: 'NORTH_KOREA',
+  NORTH_KOREA: 'NORTH_KOREA',
+  'NORTH KOREA': 'NORTH_KOREA',
+  'COUNTRY:KP': 'NORTH_KOREA',
+  JP: 'JAPAN',
+  JPN: 'JAPAN',
+  JAPAN: 'JAPAN',
+  'COUNTRY:JP': 'JAPAN',
 };
 
 export function resolveCountryHardwareKey(input?: FactionTheme | string): CountryHardwareKey {
