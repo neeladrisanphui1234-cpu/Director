@@ -3,6 +3,7 @@ import type {
   FactionTheme,
   FighterSilhouette,
   HardwareLoadoutOverride,
+  HistoricalEra,
   MissileSilhouette,
   SamSilhouette,
   ShipSilhouette,
@@ -546,6 +547,98 @@ export function resolveCountryHardware(input?: FactionTheme | string): CountryHa
         : base.labels.ship,
     },
   };
+}
+
+export function normalizeHistoricalEra(raw?: string): HistoricalEra | undefined {
+  if (!raw) return undefined;
+  const u = raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (u === 'WWI' || u === 'WW1' || u === 'WORLD_WAR_I' || u === '1914') return 'WWI';
+  if (u === 'WWII' || u === 'WW2' || u === 'WORLD_WAR_II' || u === '1940' || u === '1944') return 'WWII';
+  if (u === 'MODERN' || u === 'CONTEMPORARY' || u === '2025') return 'MODERN';
+  return undefined;
+}
+
+export function resolveEraHardwareLabel(
+  hw: CountryHardwareProfile,
+  slot: 'fighter' | 'tank' | 'sam' | 'missile' | 'ship',
+  era: HistoricalEra = 'MODERN',
+): string {
+  if (era === 'MODERN') return hw.labels[slot];
+  if (era === 'WWII') {
+    const ww2ByKey: Partial<Record<CountryHardwareKey, Record<typeof slot, string>>> = {
+      USA: {
+        fighter: 'P-51D Mustang',
+        tank: 'M4 Sherman',
+        sam: 'M1 90mm AA',
+        missile: 'V-1 / JB-2',
+        ship: 'USS Iowa BB-61',
+      },
+      RUSSIA: {
+        fighter: 'Yak-3 / La-7',
+        tank: 'T-34-85',
+        sam: '37mm 61-K AA',
+        missile: 'Katyusha / A4',
+        ship: 'Gangut BB',
+      },
+      NATO: {
+        fighter: 'Spitfire Mk IX',
+        tank: 'Churchill / Cromwell',
+        sam: 'QF 3.7-inch AA',
+        missile: 'V-2 Pad',
+        ship: 'HMS King George V',
+      },
+      INDIA: {
+        fighter: 'Hurricane / Spitfire',
+        tank: 'Sherman V / Stuart',
+        sam: '40mm Bofors AA',
+        missile: 'Rocket Battery',
+        ship: 'HMIS Delhi Cruiser',
+      },
+    };
+    return (
+      ww2ByKey[hw.key]?.[slot] ??
+      {
+        fighter: 'WWII Prop Fighter',
+        tank: 'WWII Medium Tank',
+        sam: 'Twin Flak 88 AA',
+        missile: 'V-2 Ballistic Rocket',
+        ship: 'WWII Battleship',
+      }[slot]
+    );
+  }
+  const ww1ByKey: Partial<Record<CountryHardwareKey, Record<typeof slot, string>>> = {
+    USA: {
+      fighter: 'SPAD S.XIII Biplane',
+      tank: 'M1917 / Mark V',
+      sam: '75mm AA Field Gun',
+      missile: 'Rail Siege Howitzer',
+      ship: 'USS Pennsylvania',
+    },
+    RUSSIA: {
+      fighter: 'Nieuport 17 Biplane',
+      tank: 'Mark V Heavy Tank',
+      sam: '76mm M1902 Field Gun',
+      missile: 'Siege Mortar',
+      ship: 'Imperatritsa BB',
+    },
+    NATO: {
+      fighter: 'Sopwith Camel Biplane',
+      tank: 'Mark V Rhomboid',
+      sam: '18-pdr Field Gun',
+      missile: '9.2-in Siege Howitzer',
+      ship: 'HMS Dreadnought',
+    },
+  };
+  return (
+    ww1ByKey[hw.key]?.[slot] ??
+    {
+      fighter: 'WWI Biplane',
+      tank: 'Mark V Rhomboid Tank',
+      sam: 'Trench Field Gun',
+      missile: 'Heavy Siege Howitzer',
+      ship: 'Dreadnought Battleship',
+    }[slot]
+  );
 }
 
 /**

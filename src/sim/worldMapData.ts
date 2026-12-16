@@ -363,6 +363,68 @@ function easeInOutCubic(t: number): number {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
+/** Smooth History-Lore style cubic-bezier camera easing (p1x, p1y, p2x, p2y). */
+function cubicBezierEase(t: number, x1 = 0.42, y1 = 0.0, x2 = 0.2, y2 = 1.0): number {
+  const u = Math.max(0, Math.min(1, t));
+  let s = u;
+  for (let i = 0; i < 6; i++) {
+    const inv = 1 - s;
+    const x = 3 * inv * inv * s * x1 + 3 * inv * s * s * x2 + s * s * s;
+    const dx = 3 * inv * inv * x1 + 6 * inv * s * (x2 - x1) + 3 * s * s * (1 - x2);
+    if (Math.abs(dx) < 1e-5) break;
+    s = Math.max(0, Math.min(1, s - (x - u) / dx));
+  }
+  const inv = 1 - s;
+  return 3 * inv * inv * s * y1 + 3 * inv * s * s * y2 + s * s * s;
+}
+
+function resolveWaypointLonLat(wp: string | [number, number]): [number, number] {
+  if (Array.isArray(wp) && wp.length >= 2) {
+    return [Number(wp[0]) || 0, Number(wp[1]) || 0];
+  }
+  const key = resolveMapRegionKey(String(wp));
+  return WORLD_COUNTRY_POLYGONS[key].center;
+}
+
+function buildRoutePath(fromReg: MapRegionPolygon, toReg: MapRegionPolygon, mapSpec: MapSpec): Array<[number, number]> {
+  const midPts = (mapSpec.waypoints ?? []).map(resolveWaypointLonLat);
+  return [fromReg.center, ...midPts, toReg.center];
+}
+
+function sampleSlerpPath(points: Array<[number, number]>, frac: number): [number, number] {
+  if (points.length === 0) return [0, 0];
+  if (points.length === 1) return points[0];
+  const u = Math.max(0, Math.min(1, frac));
+  const segCount = points.length - 1;
+  const scaled = u * segCount;
+  const idx = Math.min(segCount - 1, Math.floor(scaled));
+  const localFrac = scaled - idx;
+  // Smooth blend near segment corners for silky multi-waypoint pan
+  const pPrev = points[Math.max(0, idx - 1)];
+  const p0 = points[idx];
+  const p1 = points[idx + 1];
+  const pNext = points[Math.min(segCount, idx + 2)];
+  const basePt = slerpLonLat(p0, p1, localFrac);
+  if (segCount > 1) {
+    const t2 = localFrac * localFrac;
+    const t3 = t2 * localFrac;
+    const crLon =
+      0.5 *
+      ((2 * p0[0]) +
+        (-pPrev[0] + p1[0]) * localFrac +
+        (2 * pPrev[0] - 5 * p0[0] + 4 * p1[0] - pNext[0]) * t2 +
+        (-pPrev[0] + 3 * p0[0] - 3 * p1[0] + pNext[0]) * t3);
+    const crLat =
+      0.5 *
+      ((2 * p0[1]) +
+        (-pPrev[1] + p1[1]) * localFrac +
+        (2 * pPrev[1] - 5 * p0[1] + 4 * p1[1] - pNext[1]) * t2 +
+        (-pPrev[1] + 3 * p0[1] - 3 * p1[1] + pNext[1]) * t3);
+    return [basePt[0] * 0.25 + crLon * 0.75, basePt[1] * 0.25 + crLat * 0.75];
+  }
+  return basePt;
+}
+
 function tracePolyOnGlobe(
   ctx: CanvasRenderingContext2D,
   ring: Array<[number, number]>,
@@ -567,6 +629,7 @@ export function computeVoxGlobeCamera(
 ): {
   fromReg: MapRegionPolygon;
   toReg: MapRegionPolygon;
+  routePath: Array<[number, number]>;
   centerLon: number;
   centerLat: number;
   R: number;
@@ -579,23 +642,30 @@ export function computeVoxGlobeCamera(
   const fromReg = WORLD_COUNTRY_POLYGONS[fromKey];
   const toReg = WORLD_COUNTRY_POLYGONS[toKey];
 
+  const routePath = buildRoutePath(fromReg, toReg, mapSpec);
   const distDeg = greatCircleDistanceDeg(fromReg.center, toReg.center);
-  const isLocalBorder = distDeg < 18;
-  const smoothU = easeInOutCubic(u);
+  const isLocalBorder = distDeg < 18 && routePath.length <= 2;
+  const smoothU = cubicBezierEase(u, 0.42, 0.0, 0.18, 1.0);
 
-  const [centerLon, centerLat] = slerpLonLat(fromReg.center, toReg.center, 0.18 + smoothU * 0.82);
+  const [centerLon, centerLat] = sampleSlerpPath(routePath, 0.14 + smoothU * 0.86);
 
-  // Curved globe radius: zoomed wide enough at mid-arc for trans-oceanic routes, tight zoom on target pin by beat end
-  const baseRadius = isLocalBorder ? width * 2.15 : Math.max(width * 0.72, width * (1.28 - Math.min(0.56, distDeg / 160)));
+  // Use Math.min(width, height) so both 9:16 (1080x1920) and 16:9 (1920x1080) frame the globe cleanly
+  const refDim = Math.min(width, height);
+  const zoomMult = Math.max(0.55, Math.min(1.85, mapSpec.zoomLevel ?? 1.0));
+  const baseRadius =
+    (isLocalBorder ? refDim * 2.15 : Math.max(refDim * 0.72, refDim * (1.28 - Math.min(0.56, distDeg / 160)))) *
+    zoomMult;
   const zoomCurve =
     1.0 +
-    (isLocalBorder ? smoothU * 0.55 : Math.sin(smoothU * Math.PI) * -0.14 + Math.pow(smoothU, 1.5) * 0.62);
+    (isLocalBorder
+      ? smoothU * 0.52
+      : Math.sin(smoothU * Math.PI) * -0.14 + Math.pow(smoothU, 1.45) * 0.58);
   const R = baseRadius * zoomCurve;
   const cx = width * 0.5;
-  const cy = height * 0.49;
+  const cy = height * (width > height ? 0.51 : 0.49);
 
   const toScreen = projectGlobePoint(toReg.center[0], toReg.center[1], centerLon, centerLat, R, cx, cy);
-  return { fromReg, toReg, centerLon, centerLat, R, cx, cy, toScreen };
+  return { fromReg, toReg, routePath, centerLon, centerLat, R, cx, cy, toScreen };
 }
 
 /**
@@ -620,7 +690,7 @@ export function renderVoxGlobeMapBeat(
   const isFlir = stylePreset === 'FLIR_RECON';
   const isMuted = stylePreset === 'WAR_DOC_MUTED';
 
-  const { fromReg, toReg, centerLon, centerLat, R, cx, cy, toScreen } = computeVoxGlobeCamera(
+  const { fromReg, toReg, routePath, centerLon, centerLat, R, cx, cy, toScreen } = computeVoxGlobeCamera(
     width,
     height,
     mapSpec,
@@ -804,16 +874,16 @@ export function renderVoxGlobeMapBeat(
     }
   }
 
-  // Plane 3 (Fore, 1.2x): Great-circle curved dashed vector arc + silhouette + target reticle lock
-  const arcSteps = 44;
+  // Plane 3 (Fore, 1.2x): History-Lore multi-waypoint spline arc, glowing pincer arrows & contested frontline
+  const arcSteps = 56;
   const routePts: ProjectedPoint[] = [];
-  const arcSpan = Math.max(0.05, Math.min(1, u * 1.18));
+  const arcSpan = Math.max(0.05, Math.min(1, cubicBezierEase(u * 1.15, 0.25, 0.1, 0.25, 1.0)));
   for (let i = 0; i <= arcSteps; i++) {
     const f = (i / arcSteps) * arcSpan;
-    const [lon, lat] = slerpLonLat(fromReg.center, toReg.center, f);
+    const [lon, lat] = sampleSlerpPath(routePath, f);
     const pt = projectGlobePoint(lon, lat, centerLon, centerLat, R, cx, cy);
     // Elevate arc subtly upward in mid-flight to mimic high-altitude trajectory curve
-    const arcLift = Math.sin((i / arcSteps) * arcSpan * Math.PI) * Math.min(110, R * 0.14);
+    const arcLift = Math.sin((i / arcSteps) * arcSpan * Math.PI) * Math.min(105, R * 0.12);
     routePts.push({ x: pt.x, y: pt.y - arcLift, visible: pt.visible, cosC: pt.cosC });
   }
 
@@ -823,7 +893,7 @@ export function renderVoxGlobeMapBeat(
   ctx.beginPath();
   for (let i = 0; i <= arcSteps; i++) {
     const f = (i / arcSteps) * arcSpan;
-    const [lon, lat] = slerpLonLat(fromReg.center, toReg.center, f);
+    const [lon, lat] = sampleSlerpPath(routePath, f);
     const pt = projectGlobePoint(lon, lat, centerLon, centerLat, R, cx, cy);
     if (i === 0) ctx.moveTo(pt.x, pt.y);
     else ctx.lineTo(pt.x, pt.y);
@@ -847,6 +917,106 @@ export function renderVoxGlobeMapBeat(
   });
   ctx.stroke();
   ctx.restore();
+
+  // History-Lore glowing animated twin flanking pincer arrows along offensive corridor
+  const showPincers = mapSpec.pincers !== false && (mapSpec.pincers === true || mapSpec.unit !== 'radar_sweep');
+  if (showPincers && routePts.length >= 4) {
+    const pHead = routePts[0];
+    const pTail = routePts[routePts.length - 1];
+    const dx = pTail.x - pHead.x;
+    const dy = pTail.y - pHead.y;
+    const chordLen = Math.hypot(dx, dy);
+    if (chordLen > 40) {
+      const nx = -dy / chordLen;
+      const ny = dx / chordLen;
+      const bowOff = Math.min(95, chordLen * 0.24);
+      const pincerColor = isNeon ? '#ff2a85' : isFlir ? '#fde047' : '#ef4444';
+      const pincerP = Math.max(0.08, Math.min(1, cubicBezierEase(u * 1.12, 0.35, 0.0, 0.2, 1.0)));
+
+      for (const sideDir of [-1, 1]) {
+        const ctrlX = (pHead.x + pTail.x) * 0.5 + nx * bowOff * sideDir;
+        const ctrlY = (pHead.y + pTail.y) * 0.5 + ny * bowOff * sideDir;
+        const endT = pincerP;
+        const inv = 1 - endT;
+        const tipX = inv * inv * pHead.x + 2 * inv * endT * ctrlX + endT * endT * pTail.x;
+        const tipY = inv * inv * pHead.y + 2 * inv * endT * ctrlY + endT * endT * pTail.y;
+        const tanX = 2 * inv * (ctrlX - pHead.x) + 2 * endT * (pTail.x - ctrlX);
+        const tanY = 2 * inv * (ctrlY - pHead.y) + 2 * endT * (pTail.y - ctrlY);
+        const ang = Math.atan2(tanY, tanX);
+
+        ctx.save();
+        ctx.strokeStyle = withAlpha(pincerColor, 0.85);
+        ctx.shadowColor = pincerColor;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 4.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        const segN = 20;
+        for (let k = 0; k <= segN; k++) {
+          const tt = (k / segN) * endT;
+          const iv = 1 - tt;
+          const qx = iv * iv * pHead.x + 2 * iv * tt * ctrlX + tt * tt * pTail.x;
+          const qy = iv * iv * pHead.y + 2 * iv * tt * ctrlY + tt * tt * pTail.y;
+          if (k === 0) ctx.moveTo(qx, qy);
+          else ctx.lineTo(qx, qy);
+        }
+        ctx.stroke();
+
+        // Crisp glowing pincer arrowhead
+        ctx.translate(tipX, tipY);
+        ctx.rotate(ang);
+        ctx.fillStyle = pincerColor;
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-10, -8);
+        ctx.lineTo(-5, 0);
+        ctx.lineTo(-10, 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  // Animated glowing contested frontline zone arc (explicit points or midpoint battle line)
+  if (mapSpec.frontline !== false) {
+    const flPts: ProjectedPoint[] = [];
+    if (Array.isArray(mapSpec.frontline) && mapSpec.frontline.length >= 2) {
+      const coords = mapSpec.frontline.map(resolveWaypointLonLat);
+      for (let i = 0; i <= 24; i++) {
+        const [lon, lat] = sampleSlerpPath(coords, i / 24);
+        flPts.push(projectGlobePoint(lon, lat, centerLon, centerLat, R, cx, cy));
+      }
+    } else {
+      const [midLon, midLat] = slerpLonLat(fromReg.center, toReg.center, 0.52);
+      const dLon = toReg.center[0] - fromReg.center[0];
+      const dLat = toReg.center[1] - fromReg.center[1];
+      const len = Math.max(0.01, Math.hypot(dLon, dLat));
+      const pLon = (-dLat / len) * 6.5;
+      const pLat = (dLon / len) * 6.5;
+      for (let i = -10; i <= 10; i++) {
+        const f = i / 10;
+        flPts.push(projectGlobePoint(midLon + pLon * f, midLat + pLat * f, centerLon, centerLat, R, cx, cy));
+      }
+    }
+    if (flPts.length >= 2) {
+      const flPulse = 0.55 + 0.45 * Math.sin(localT * 6.5);
+      ctx.save();
+      ctx.strokeStyle = withAlpha('#fb7185', 0.65 + flPulse * 0.25);
+      ctx.shadowColor = '#ef4444';
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 10]);
+      ctx.lineDashOffset = localT * 32;
+      ctx.beginPath();
+      flPts.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 
   // Origin & Destination Overshoot Pop-in Pins + Country Flags
   const fromPt = projectGlobePoint(fromReg.center[0], fromReg.center[1], centerLon, centerLat, R, cx, cy);
@@ -932,11 +1102,11 @@ export function renderVoxGlobeMapBeat(
 
   ctx.restore(); // end globe clip
 
-  // Optional clean route label chip in lower safe area (respects Shorts framing)
+  // Optional clean route label chip in lower safe area (respects both 9:16 Shorts and 16:9 framing)
   if (mapSpec.label) {
     const labelScale = Math.max(0.01, easeOutBack(Math.min(1, u * 3.0)));
     ctx.save();
-    ctx.translate(width * 0.5, height * 0.77);
+    ctx.translate(width * 0.5, height * (width > height ? 0.85 : 0.77));
     ctx.scale(labelScale, labelScale);
     const txt = mapSpec.label.toUpperCase();
     ctx.font = '800 26px "JetBrains Mono", monospace';

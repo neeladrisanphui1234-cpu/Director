@@ -230,12 +230,13 @@ export function renderAnimatedChartBeat(
   const progressNorm = clamp01(t / Math.max(0.8, dur * 0.68));
   const slideY = (1 - enterP) * 56;
 
-  // Main Card Container (keeps generous clearance below top banner and above lower caption zone)
-  const padX = 68;
+  // Main Card Container (keeps generous clearance below top banner & adapts cleanly to 9:16 and 16:9)
+  const isLandscape = w > h;
+  const padX = isLandscape ? 120 : 68;
   const cardX = padX;
-  const cardY = 300 + slideY;
+  const cardY = (isLandscape ? 182 : 300) + slideY;
   const cardW = w - padX * 2;
-  const cardH = 1220;
+  const cardH = isLandscape ? h - 242 : 1220;
 
   ctx.save();
   ctx.globalAlpha = enterP;
@@ -264,36 +265,36 @@ export function renderAnimatedChartBeat(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '900 48px Impact, "Arial Black", sans-serif';
-  const titleLines = wrapLines(ctx, spec.title.toUpperCase(), cardW - 88).slice(0, 2);
+  ctx.font = `900 ${isLandscape ? 42 : 48}px Impact, "Arial Black", sans-serif`;
+  const titleLines = wrapLines(ctx, spec.title.toUpperCase(), cardW - 88).slice(0, isLandscape ? 1 : 2);
   titleLines.forEach((ln, idx) => {
-    ctx.fillText(ln, cardX + 44, cardY + 96 + idx * 54);
+    ctx.fillText(ln, cardX + 44, cardY + (isLandscape ? 84 : 96) + idx * 54);
   });
 
-  const subStartY = cardY + 96 + titleLines.length * 54 + 6;
+  const subStartY = cardY + (isLandscape ? 84 : 96) + titleLines.length * (isLandscape ? 46 : 54) + 6;
   if (spec.subtitle) {
     ctx.fillStyle = isFlir ? '#fcd34d' : '#94a3b8';
-    ctx.font = '700 22px ui-monospace, "Liberation Mono", monospace';
-    const subLines = wrapLines(ctx, spec.subtitle, cardW - 88).slice(0, 2);
+    ctx.font = `700 ${isLandscape ? 20 : 22}px ui-monospace, "Liberation Mono", monospace`;
+    const subLines = wrapLines(ctx, spec.subtitle, cardW - 88).slice(0, isLandscape ? 1 : 2);
     subLines.forEach((ln, idx) => {
-      ctx.fillText(ln, cardX + 44, subStartY + idx * 30);
+      ctx.fillText(ln, cardX + 44, subStartY + idx * 28);
     });
   }
 
-  const contentTop = subStartY + 86;
+  const contentTop = subStartY + (isLandscape ? 44 : 86);
 
   if (spec.kind === 'escalation_meter') {
     const targetLevel = Math.max(5, Math.min(100, spec.level ?? 78));
     const animP = easeOutCubic(progressNorm);
     const currentLevel = targetLevel * animP;
-    const gCx = cardX + cardW * 0.5;
-    const gCy = contentTop + 310;
-    const radius = 250;
+    const gCx = isLandscape ? cardX + cardW * 0.28 : cardX + cardW * 0.5;
+    const gCy = isLandscape ? contentTop + 265 : contentTop + 310;
+    const radius = isLandscape ? 210 : 250;
 
     // Background gauge arc
     ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
-    ctx.lineWidth = 42;
+    ctx.lineWidth = isLandscape ? 36 : 42;
     ctx.beginPath();
     ctx.arc(gCx, gCy, radius, Math.PI, Math.PI * 2);
     ctx.stroke();
@@ -304,7 +305,7 @@ export function renderAnimatedChartBeat(
     arcGrad.addColorStop(0.5, '#f59e0b');
     arcGrad.addColorStop(1, accentRed);
     ctx.strokeStyle = arcGrad;
-    ctx.lineWidth = 42;
+    ctx.lineWidth = isLandscape ? 36 : 42;
     ctx.beginPath();
     ctx.arc(gCx, gCy, radius, Math.PI, Math.PI + Math.PI * (currentLevel / 100));
     ctx.stroke();
@@ -315,8 +316,8 @@ export function renderAnimatedChartBeat(
     for (let s = 0; s <= 10; s++) {
       const a = Math.PI + (s / 10) * Math.PI;
       ctx.beginPath();
-      ctx.moveTo(gCx + Math.cos(a) * (radius + 30), gCy + Math.sin(a) * (radius + 30));
-      ctx.lineTo(gCx + Math.cos(a) * (radius + 46), gCy + Math.sin(a) * (radius + 46));
+      ctx.moveTo(gCx + Math.cos(a) * (radius + 26), gCy + Math.sin(a) * (radius + 26));
+      ctx.lineTo(gCx + Math.cos(a) * (radius + 42), gCy + Math.sin(a) * (radius + 42));
       ctx.stroke();
     }
 
@@ -348,8 +349,8 @@ export function renderAnimatedChartBeat(
     // Ticking numeric alert readout
     ctx.textAlign = 'center';
     ctx.fillStyle = currentLevel > 72 ? accentRed : accentGold;
-    ctx.font = '900 92px ui-monospace, "Liberation Mono", monospace';
-    ctx.fillText(`${Math.round(currentLevel)}%`, gCx, gCy + 110);
+    ctx.font = `900 ${isLandscape ? 78 : 92}px ui-monospace, "Liberation Mono", monospace`;
+    ctx.fillText(`${Math.round(currentLevel)}%`, gCx, gCy + (isLandscape ? 92 : 110));
 
     const tierLabel =
       currentLevel >= 82
@@ -358,15 +359,18 @@ export function renderAnimatedChartBeat(
           ? 'ELEVATED · HIGH READINESS'
           : 'GUARDED · FORWARD WATCH';
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '900 28px Impact, "Arial Black", sans-serif';
-    ctx.fillText(tierLabel, gCx, gCy + 162);
+    ctx.font = `900 ${isLandscape ? 24 : 28}px Impact, "Arial Black", sans-serif`;
+    ctx.fillText(tierLabel, gCx, gCy + (isLandscape ? 138 : 162));
 
-    // 5 DEFCON blocks lighting up sequentially
-    const blockW = (cardW - 120) / 5 - 12;
-    const blockY = gCy + 205;
+    // 5 DEFCON blocks + secondary telemetry bars (side-by-side right column in 16:9, stacked in 9:16)
+    const rightX = isLandscape ? cardX + cardW * 0.54 : cardX + 44;
+    const rightW = isLandscape ? cardW * 0.42 : cardW - 88;
+    const blockGap = 12;
+    const blockW = (rightW - blockGap * 4) / 5;
+    const blockY = isLandscape ? contentTop + 56 : gCy + 205;
     const activeBlocks = Math.max(1, Math.ceil((currentLevel / 100) * 5));
     for (let b = 0; b < 5; b++) {
-      const bx = cardX + 44 + b * (blockW + 15);
+      const bx = rightX + b * (blockW + blockGap);
       const lit = b < activeBlocks;
       const bCol = b >= 3 ? accentRed : b >= 2 ? '#f59e0b' : '#22c55e';
       ctx.fillStyle = lit ? bCol : 'rgba(148,163,184,0.14)';
@@ -377,33 +381,32 @@ export function renderAnimatedChartBeat(
       ctx.lineWidth = 3;
       ctx.stroke();
       ctx.fillStyle = lit ? '#090d16' : '#94a3b8';
-      ctx.font = '900 22px ui-monospace, "Liberation Mono", monospace';
-      ctx.fillText(`LVL ${b + 1}`, bx + blockW / 2, blockY + 36);
+      ctx.font = '900 20px ui-monospace, "Liberation Mono", monospace';
+      ctx.fillText(`LVL ${b + 1}`, bx + blockW / 2, blockY + 35);
     }
 
-    // Secondary mini telemetry bars below blocks
     const subItems = spec.items ?? [];
     subItems.slice(0, 3).forEach((item, idx) => {
       const by = blockY + 106 + idx * 82;
-      const barMaxW = cardW - 88;
+      const barMaxW = rightW;
       const itemP = easeOutCubic((progressNorm - idx * 0.08) / 0.85);
       const fillFrac = clamp01((item.value / (item.maxValue || 100)) * itemP);
       const col = item.faction === 'red' ? accentRed : accentBlue;
       ctx.textAlign = 'left';
       ctx.fillStyle = '#cbd5e1';
       ctx.font = 'bold 21px ui-monospace, "Liberation Mono", monospace';
-      ctx.fillText(item.label, cardX + 44, by);
+      ctx.fillText(item.label, rightX, by);
       ctx.textAlign = 'right';
       ctx.fillStyle = '#f8fafc';
-      ctx.fillText(formatTickValue(item.value * itemP, item.value, item.unit), cardX + cardW - 44, by);
+      ctx.fillText(formatTickValue(item.value * itemP, item.value, item.unit), rightX + rightW, by);
 
       ctx.fillStyle = 'rgba(148,163,184,0.16)';
       ctx.beginPath();
-      ctx.roundRect(cardX + 44, by + 14, barMaxW, 24, 6);
+      ctx.roundRect(rightX, by + 14, barMaxW, 24, 6);
       ctx.fill();
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.roundRect(cardX + 44, by + 14, Math.max(12, barMaxW * fillFrac), 24, 6);
+      ctx.roundRect(rightX, by + 14, Math.max(12, barMaxW * fillFrac), 24, 6);
       ctx.fill();
     });
   } else if (spec.kind === 'timeline_rise') {
@@ -414,9 +417,9 @@ export function renderAnimatedChartBeat(
       { label: 'DAY 7', value: 94 },
     ];
     const plotX = cardX + 76;
-    const plotY = contentTop + 40;
+    const plotY = contentTop + 26;
     const plotW = cardW - 140;
-    const plotH = 540;
+    const plotH = isLandscape ? Math.max(280, cardY + cardH - plotY - 120) : 540;
     const maxV = Math.max(...items.map((it) => it.maxValue ?? it.value), 1) * 1.15;
     const animP = easeOutCubic(progressNorm);
 
@@ -484,15 +487,28 @@ export function renderAnimatedChartBeat(
     // 'bar_duel' — 60fps kinetic horizontal comparison bars + ticking numeric counters
     const items = (spec.items ?? []).slice(0, 4);
     const maxV = Math.max(...items.map((it) => it.maxValue ?? it.value), 1);
-    const rowSpacing = items.length <= 2 ? 270 : items.length === 3 ? 215 : 178;
-    const barH = items.length <= 2 ? 78 : 62;
-    const barTrackW = cardW - 88;
+    const useTwoCols = isLandscape && items.length >= 3;
+    const colGap = 56;
+    const barTrackW = useTwoCols ? (cardW - 88 - colGap) / 2 : cardW - 88;
+    const rowSpacing = isLandscape
+      ? useTwoCols
+        ? 220
+        : 210
+      : items.length <= 2
+        ? 270
+        : items.length === 3
+          ? 215
+          : 178;
+    const barH = isLandscape ? 64 : items.length <= 2 ? 78 : 62;
 
     items.forEach((item, idx) => {
       const stagger = clamp01((progressNorm - idx * 0.08) / 0.72);
       const animFrac = easeOutBack(Math.min(1, stagger * 0.96));
       const cleanFrac = easeOutCubic(stagger);
-      const rowY = contentTop + 26 + idx * rowSpacing;
+      const colIdx = useTwoCols ? idx % 2 : 0;
+      const rowIdx = useTwoCols ? Math.floor(idx / 2) : idx;
+      const itemX = cardX + 44 + colIdx * (barTrackW + colGap);
+      const rowY = contentTop + (isLandscape ? 32 : 26) + rowIdx * rowSpacing;
       const barCol =
         item.color ??
         (item.faction === 'red' ? accentRed : item.faction === 'neutral' ? accentGold : accentBlue);
@@ -502,20 +518,20 @@ export function renderAnimatedChartBeat(
       // Label + Live Ticking Number
       ctx.textAlign = 'left';
       ctx.fillStyle = '#e2e8f0';
-      ctx.font = '900 28px Impact, "Arial Black", sans-serif';
-      ctx.fillText(item.label.toUpperCase(), cardX + 44, rowY + 6, barTrackW * 0.65);
+      ctx.font = `900 ${useTwoCols ? 24 : 28}px Impact, "Arial Black", sans-serif`;
+      ctx.fillText(item.label.toUpperCase(), itemX, rowY + 6, barTrackW * 0.65);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = barCol;
-      ctx.font = '900 40px ui-monospace, "Liberation Mono", monospace';
+      ctx.font = `900 ${useTwoCols ? 34 : 40}px ui-monospace, "Liberation Mono", monospace`;
       const displayVal = item.value * cleanFrac;
-      ctx.fillText(formatTickValue(displayVal, item.value, item.unit), cardX + cardW - 44, rowY + 8);
+      ctx.fillText(formatTickValue(displayVal, item.value, item.unit), itemX + barTrackW, rowY + 8);
 
       // Track background
       const trackY = rowY + 28;
       ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
       ctx.beginPath();
-      ctx.roundRect(cardX + 44, trackY, barTrackW, barH, 10);
+      ctx.roundRect(itemX, trackY, barTrackW, barH, 10);
       ctx.fill();
       ctx.strokeStyle = '#090d16';
       ctx.lineWidth = 3;
@@ -524,38 +540,38 @@ export function renderAnimatedChartBeat(
       // Animated filled bar with cel highlight & diagonal hazard sheen
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(cardX + 44, trackY, fillW, barH, 10);
+      ctx.roundRect(itemX, trackY, fillW, barH, 10);
       ctx.clip();
 
-      const barGrad = ctx.createLinearGradient(cardX + 44, trackY, cardX + 44 + fillW, trackY);
+      const barGrad = ctx.createLinearGradient(itemX, trackY, itemX + fillW, trackY);
       barGrad.addColorStop(0, barCol);
       barGrad.addColorStop(1, accentGold);
       ctx.fillStyle = barGrad;
-      ctx.fillRect(cardX + 44, trackY, fillW, barH);
+      ctx.fillRect(itemX, trackY, fillW, barH);
 
       // Subtle animated diagonal stripe
       ctx.fillStyle = 'rgba(255,255,255,0.12)';
       const stripeOff = (t * 50) % 40;
       for (let sx = -40 + stripeOff; sx < fillW + 40; sx += 40) {
         ctx.beginPath();
-        ctx.moveTo(cardX + 44 + sx, trackY);
-        ctx.lineTo(cardX + 44 + sx + 18, trackY);
-        ctx.lineTo(cardX + 44 + sx - 4, trackY + barH);
-        ctx.lineTo(cardX + 44 + sx - 22, trackY + barH);
+        ctx.moveTo(itemX + sx, trackY);
+        ctx.lineTo(itemX + sx + 18, trackY);
+        ctx.lineTo(itemX + sx - 4, trackY + barH);
+        ctx.lineTo(itemX + sx - 22, trackY + barH);
         ctx.closePath();
         ctx.fill();
       }
 
       // Top highlight strip
       ctx.fillStyle = 'rgba(255,255,255,0.28)';
-      ctx.fillRect(cardX + 44, trackY + 3, fillW, 8);
+      ctx.fillRect(itemX, trackY + 3, fillW, 8);
       ctx.restore();
 
       // Bold ink bar outline + leading spark cap
       ctx.strokeStyle = '#090d16';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.roundRect(cardX + 44, trackY, fillW, barH, 10);
+      ctx.roundRect(itemX, trackY, fillW, barH, 10);
       ctx.stroke();
     });
   }

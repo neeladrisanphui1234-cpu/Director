@@ -7,6 +7,7 @@ import {
   FORGE_UNITS,
   type ForgeMapId,
   type ForgeUnitPreset,
+  type HistoricalEra,
   type MapSpec,
   type ScenarioId,
   type SceneEnvironmentKind,
@@ -692,6 +693,46 @@ function slugCustomSceneId(rawId: string | undefined, narration: string | undefi
   return `CUSTOM_${base}` as SceneId;
 }
 
+function sanitizeEnvironmentForEra(env: SceneEnvironmentKind, era: HistoricalEra): SceneEnvironmentKind {
+  if (era === 'MODERN') return env;
+  if (env === 'space') return 'air';
+  return env;
+}
+
+export function sanitizeSceneSpecForEra(
+  spec: SceneSpec,
+  era: HistoricalEra = 'MODERN',
+): SceneSpec {
+  if (era === 'MODERN') return spec;
+  const env = spec.environment ? sanitizeEnvironmentForEra(spec.environment, era) : undefined;
+  const light = spec.light === 'thermal' ? (era === 'WWI' ? 'dusk' : 'night') : spec.light;
+  const actors = spec.actors?.map((actor): SceneSpecActor => {
+    let kind = actor.kind;
+    let action = actor.action;
+    if (era === 'WWI') {
+      if (kind === 'chopper' || kind === 'missile') kind = 'jet';
+      if (kind === 'sam' || kind === 'radar') kind = 'tank';
+      if (action === 'launch') action = 'fire';
+    } else if (era === 'WWII') {
+      if (kind === 'chopper') kind = 'jet';
+      if (kind === 'sam' || kind === 'radar') kind = 'tank';
+    }
+    return clampActorSafeZone({ ...actor, kind, action });
+  });
+  const fx = spec.fx?.filter((f) => {
+    if (era === 'WWI') return f !== 'radar_sweep' && f !== 'flares';
+    if (era === 'WWII') return f !== 'flares';
+    return true;
+  });
+  return {
+    ...spec,
+    ...(env ? { environment: env } : {}),
+    ...(light ? { light } : {}),
+    ...(actors ? { actors } : {}),
+    ...(fx ? { fx } : {}),
+  };
+}
+
 export function composeCustomSceneDef(input: {
   sceneId?: string;
   narration?: string;
@@ -699,9 +740,12 @@ export function composeCustomSceneDef(input: {
   flags?: string[];
   cameraMode?: string;
   beatIndex?: number;
+  era?: HistoricalEra;
 }): SceneDef {
+  const era = input.era ?? 'MODERN';
   const combined = `${input.sceneId ?? ''} ${input.narration ?? ''} ${input.sceneSpec?.label ?? ''}`;
-  const env = inferEnvironmentFromKeywords(combined, input.sceneSpec);
+  const rawEnv = inferEnvironmentFromKeywords(combined, input.sceneSpec);
+  const env = sanitizeEnvironmentForEra(rawEnv, era);
   const light = inferLightFromKeywords(combined, env, input.sceneSpec);
   const rawActors = input.sceneSpec?.actors?.length
     ? input.sceneSpec.actors
@@ -711,7 +755,7 @@ export function composeCustomSceneDef(input: {
   const cinematography = inferCinematographyFromKeywords(combined, env, fx, input.sceneSpec);
 
   const hwA = input.flags?.[0] ? resolveCountryHardware(input.flags[0]) : undefined;
-  const hardwareNote = hwA && hwA.key !== 'GENERIC' ? ` · ${hwA.labels.fighter}` : '';
+  const hardwareNote = hwA && hwA.key !== 'GENERIC' && era === 'MODERN' ? ` · ${hwA.labels.fighter}` : '';
   const finalId = slugCustomSceneId(input.sceneId, input.narration, input.beatIndex ?? CUSTOM_SCENES.length);
   const label =
     input.sceneSpec?.label?.trim() ||
@@ -721,16 +765,19 @@ export function composeCustomSceneDef(input: {
       .toLowerCase()
       .replace(/\b\w/g, (ch) => ch.toUpperCase());
 
-  const composedSpec: SceneSpec = {
-    environment: env,
-    light,
-    actors,
-    fx,
-    camera: input.sceneSpec?.camera ?? input.cameraMode,
-    cinematography,
-    label,
-    subtitle: input.sceneSpec?.subtitle,
-  };
+  const composedSpec = sanitizeSceneSpecForEra(
+    {
+      environment: env,
+      light,
+      actors,
+      fx,
+      camera: input.sceneSpec?.camera ?? input.cameraMode,
+      cinematography,
+      label,
+      subtitle: input.sceneSpec?.subtitle,
+    },
+    era,
+  );
 
   return {
     id: finalId,
@@ -738,7 +785,7 @@ export function composeCustomSceneDef(input: {
     group: env === 'domestic' ? 'SLICE_OF_LIFE' : 'MODERN_ESCALATION',
     label,
     archetype: environmentToArchetype(env),
-    light,
+    light: composedSpec.light ?? light,
     durationSec: 5.5,
     subtitle: (input.sceneSpec?.subtitle || `${env.toUpperCase()} · COMPOSED 2.5D SCENE${hardwareNote}`).slice(0, 64),
     aiHint: input.narration?.trim() || `Self-composed 2.5D scene: ${label}`,
@@ -762,49 +809,392 @@ function isDirectPresetSceneId(normId: string): boolean {
   return isNewspaperSceneId(normId) || isChartSceneId(normId) || DIRECT_TACTICAL_PRESET_IDS.has(normId);
 }
 
+const WWI_REMAP_MAP: Partial<Record<SceneId, { target: SceneId; reason: string }>> = {
+  // Missiles, SAMs, Radar, Bunkers, Silos -> Trench artillery / AA / Border fire
+  SAM_DISH_LOCK: { target: 'HOWITZER_FIRING_BATTERY', reason: 'SAM turret blocked in WWI -> trench artillery battery' },
+  MANPADS_SHOULDER_LOCK: { target: 'BORDER_PATROL_CLASH', reason: 'MANPADS blocked in WWI -> infantry AA/rifle fire' },
+  CIWS_SPIN_UP: { target: 'COASTAL_BATTERY_HATCH', reason: 'CIWS blocked in WWI -> coastal artillery battery' },
+  SEAD_RADAR_LOCK: { target: 'HOWITZER_FIRING_BATTERY', reason: 'SEAD/radar blocked in WWI -> trench artillery battery' },
+  MLRS_POD_ELEVATE: { target: 'HOWITZER_FIRING_BATTERY', reason: 'MLRS rocket pod blocked in WWI -> trench howitzer battery' },
+  MISSILE_PARADE_ERECT: { target: 'ARTILLERY_BATTERY_MARCH', reason: 'Missile erector blocked in WWI -> artillery battery march' },
+  SILO_HATCH_UNSEAL: { target: 'HOWITZER_FIRING_BATTERY', reason: 'Missile silo blocked in WWI -> trench siege artillery' },
+  UNDERGROUND_MISSILE_TUNNEL: { target: 'MORTAR_BARRAGE_GRID', reason: 'Missile tunnel blocked in WWI -> trench mortar barrage' },
+  RADAR_BORDER_WALL: { target: 'BORDER_GATE_STANDOFF', reason: 'Radar wall blocked in WWI -> frontier trench standoff' },
+  SONAR_PING_CONTACT: { target: 'SUB_PERISCOPE_RISE', reason: 'Active sonar blocked in WWI -> U-boat periscope hunt' },
+  HYPERSONIC_DROP: { target: 'MORTAR_BARRAGE_GRID', reason: 'Hypersonic glide blocked in WWI -> heavy mortar barrage' },
+  EXOATMOSPHERE_INTERCEPT: { target: 'HOWITZER_FIRING_BATTERY', reason: 'Exo-intercept blocked in WWI -> trench artillery fire' },
+  SUB_VLS_HATCH_OPEN: { target: 'TORPEDO_FLOOD_FIRE', reason: 'Sub VLS missile blocked in WWI -> U-boat torpedo attack' },
+  BUNKER_BUSTER_DROP: { target: 'MORTAR_BARRAGE_GRID', reason: 'Bunker buster blocked in WWI -> heavy siege barrage' },
+  LASER_PAINT_TANK: { target: 'FROZEN_RIDGE_AMBUSH', reason: 'Laser designation blocked in WWI -> ridge ambush' },
+  TUNNEL_THERMAL_SWEEP: { target: 'BREACH_COUNTDOWN', reason: 'Thermal sweep blocked in WWI -> trench raid breach' },
+  AUTOLOADER_CHAMBER: { target: 'TANK_COLUMN_ROLLOUT', reason: 'Autoloader blocked in WWI -> Mark V tank rollout' },
+  MECH_IFV_CONVOY: { target: 'TANK_COLUMN_ROLLOUT', reason: 'Modern IFV blocked in WWI -> Mark V tank column' },
+  // Jets, Stealth, Helicopters, Drones, Satellites, Carriers -> Biplanes & Dreadnoughts
+  AWACS_SWEEP: { target: 'DOGFIGHT_FLARES', reason: 'AWACS radar jet blocked in WWI -> biplane air patrol' },
+  STEALTH_BAY_OPEN: { target: 'DOGFIGHT_FLARES', reason: 'Stealth bomber blocked in WWI -> biplane dogfight' },
+  CARRIER_CATAPULT: { target: 'FLEET_SORTIE_LINE', reason: 'Jet catapult carrier blocked in WWI -> dreadnought fleet' },
+  DRONE_HIVE_RELEASE: { target: 'DOGFIGHT_FLARES', reason: 'Drone swarm blocked in WWI -> biplane dogfight' },
+  ASAT_ORBIT_ALIGN: { target: 'DOGFIGHT_FLARES', reason: 'Orbital ASAT blocked in WWI -> biplane dogfight' },
+  FPV_DRONE_COCKPIT: { target: 'DOGFIGHT_FLARES', reason: 'FPV drone blocked in WWI -> biplane dogfight' },
+  USV_DRONE_BOAT_RUN: { target: 'TORPEDO_FLOOD_FIRE', reason: 'USV drone boat blocked in WWI -> torpedo strike' },
+  AIS_TRANSPONDER_DARK: { target: 'TANKER_BLOCKADE_HALT', reason: 'AIS transponder blocked in WWI -> naval blockade' },
+  FIGHTER_WING_FLYPAST: { target: 'DOGFIGHT_FLARES', reason: 'Modern jet wing blocked in WWI -> biplane squadron' },
+  JET_HANGAR_SCRAMBLE: { target: 'DOGFIGHT_FLARES', reason: 'Jet scramble blocked in WWI -> biplane scramble' },
+  AIRSPACE_INTERCEPT_ESCORT: { target: 'DOGFIGHT_FLARES', reason: 'Jet intercept blocked in WWI -> biplane dogfight' },
+  DOOMSDAY_PLANE_SCRAMBLE: { target: 'DOGFIGHT_FLARES', reason: 'Doomsday jet blocked in WWI -> biplane patrol' },
+  SPY_RECON_LOCK: { target: 'DOGFIGHT_FLARES', reason: 'Recon satellite blocked in WWI -> biplane aerial recon' },
+  PARATROOPER_PARADE_LOAD: { target: 'INFANTRY_BATTALION_MARCH', reason: 'Heavy airlift blocked in WWI -> infantry battalion march' },
+  HALO_NIGHT_DROP: { target: 'BORDER_PATROL_CLASH', reason: 'HALO drop blocked in WWI -> night trench raid' },
+  BLACKHAWK_FAST_ROPE: { target: 'INFANTRY_BATTALION_MARCH', reason: 'Helicopter blocked in WWI -> infantry march' },
+  HELO_ASSAULT_WAVE: { target: 'INFANTRY_BATTALION_MARCH', reason: 'Helicopter assault blocked in WWI -> infantry assault' },
+  DIPLOMATIC_EMBASSY_EVAC: { target: 'REFUGEE_HIGHWAY_EXODUS', reason: 'Helo evac blocked in WWI -> civilian road exodus' },
+  AIRPORT_EVAC_CROWD: { target: 'REFUGEE_HIGHWAY_EXODUS', reason: 'Jet airport blocked in WWI -> civilian evacuation' },
+  FOREIGN_ARMS_AIRLIFT: { target: 'LOGISTICS_FUEL_CONVOY', reason: 'Cargo jet airlift blocked in WWI -> supply convoy' },
+  CUTSCENE_LAST_TRANSMISSION: { target: 'RED_PHONE_HOTLINE', reason: 'Modern cockpit HUD blocked in WWI -> field telegraph' },
+  CUTSCENE_EVAC_LAST_SEAT: { target: 'FIELD_HOSPITAL_TENT', reason: 'Helo evac cutscene blocked in WWI -> field hospital' },
+  // Cyber, Modern Comms, Nuclear, TV News -> Field Telegraph / Period War Room / Newspaper
+  CYBER_GRID_BREACH: { target: 'RED_PHONE_HOTLINE', reason: 'Cyber grid blocked in WWI -> field telegraph war room' },
+  CYBER_OPS_WALL: { target: 'RED_PHONE_HOTLINE', reason: 'Cyber ops wall blocked in WWI -> field telegraph war room' },
+  EW_SIGNAL_BLACKOUT: { target: 'RED_PHONE_HOTLINE', reason: 'EW jamming blocked in WWI -> field telegraph wire' },
+  GPS_SPOOF_DRIFT: { target: 'RED_PHONE_HOTLINE', reason: 'GPS spoofing blocked in WWI -> field telegraph dispatch' },
+  SUBSEA_CABLE_SEVER: { target: 'MINEFIELD_DRIFT', reason: 'Modern subsea data cable blocked in WWI -> naval mines' },
+  SAT_COMMS_DISH_JAM: { target: 'RED_PHONE_HOTLINE', reason: 'Satcom dish blocked in WWI -> field telegraph war room' },
+  CLEANROOM_POWER_TRIP: { target: 'SHELL_FACTORY_LINE', reason: 'Chip fab blocked in WWI -> shell munitions factory' },
+  SWIFT_BANK_CUTOFF: { target: 'SANCTIONS_EMBARGO_STAMP', reason: 'SWIFT cutoff blocked in WWI -> trade embargo stamp' },
+  TICKER_FLASH_CRASH: { target: 'NEWSPAPER_TARIFFS', reason: 'Electronic ticker blocked in WWI -> financial broadsheet' },
+  GRID_ARC_FLASH: { target: 'AIR_RAID_SIREN_SPIN', reason: 'HV smart grid blocked in WWI -> civil defense alarm' },
+  LNG_VALVE_SHUTOFF: { target: 'OIL_REFINERY_INFERNO', reason: 'LNG pipeline blocked in WWI -> fuel depot fire' },
+  COVERT_OPS_WAR_ROOM: { target: 'RED_PHONE_HOTLINE', reason: 'Holographic war room blocked in WWI -> field telegraph room' },
+  WAR_ROOM_TABLE_SLAM: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Holographic table blocked in WWI -> emergency cabinet' },
+  DEFCON_BOARD_FLIP: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'DEFCON board blocked in WWI -> emergency cabinet' },
+  ESCALATION_METER: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Modern DEFCON meter blocked in WWI -> emergency cabinet' },
+  UN_COUNCIL_VETO: { target: 'CEASEFIRE_TABLE_SIGNING', reason: 'UN Council did not exist in WWI -> armistice table' },
+  BREAKING_NEWS_BROADCAST: { target: 'NEWSPAPER_FLASH', reason: 'TV newsroom blocked in WWI -> flash newspaper extra' },
+  NUCLEAR_FACILITY_CORE: { target: 'SHELL_FACTORY_LINE', reason: 'Nuclear core blocked in WWI -> munitions factory line' },
+  METRO_BUNKER_SHELTER: { target: 'COMMAND_BUNKER_SEAL', reason: 'Modern metro shelter blocked in WWI -> concrete dugout bunker' },
+  LIFE_DELHI_STREET_COMMUTE: { target: 'LIFE_CHAI_MORNING_NEWS', reason: 'Modern auto-rickshaw blocked in WWI -> morning paper' },
+  LIFE_APARTMENT_BLACKOUT: { target: 'NIGHT_CURFEW_BLACKOUT', reason: 'Modern ceiling fan blackout blocked in WWI -> night curfew' },
+  // Live Sim (Modern BattleEngine assets) -> WWI Era-Aware 2D Archetypes
+  SIM_PAN_CLASH: { target: 'BORDER_PATROL_CLASH', reason: 'Modern live sim blocked in WWI -> trench skirmish' },
+  SIM_BIRDS_EYE: { target: 'MORTAR_BARRAGE_GRID', reason: 'Modern live sim blocked in WWI -> trench mortar grid' },
+  SIM_TANK_GIMBAL: { target: 'TANK_COLUMN_ROLLOUT', reason: 'Modern tank sim blocked in WWI -> Mark V tank rollout' },
+  SIM_SHELL_XRAY: { target: 'HOWITZER_FIRING_BATTERY', reason: 'Modern APFSDS x-ray blocked in WWI -> siege howitzer' },
+  SIM_SOLDIER_RELOAD: { target: 'BORDER_PATROL_CLASH', reason: 'Modern carbine sim blocked in WWI -> bolt-action skirmish' },
+  SIM_DOGFIGHT_JET_GIMBAL: { target: 'DOGFIGHT_FLARES', reason: 'Supersonic jet sim blocked in WWI -> biplane dogfight' },
+  SIM_TROOPS_SAM_CHAOS: { target: 'HOWITZER_FIRING_BATTERY', reason: 'Modern SAM sim blocked in WWI -> trench artillery fire' },
+  SIM_CHOPPER_MAYDAY: { target: 'DOGFIGHT_FLARES', reason: 'Helicopter sim blocked in WWI -> biplane dogfight' },
+  SIM_SHIP_SINKING: { target: 'TORPEDO_FLOOD_FIRE', reason: 'Modern warship sim blocked in WWI -> torpedo attack' },
+  SIM_MEDIC_EVAC: { target: 'FIELD_HOSPITAL_TENT', reason: 'Dustoff chopper evac blocked in WWI -> field hospital tent' },
+  SIM_TANK_CREW: { target: 'TANK_COLUMN_ROLLOUT', reason: '120mm tank sim blocked in WWI -> Mark V tank rollout' },
+  SIM_SOLDIER_ADVANCE: { target: 'TROOP_MARCH_MOBILIZATION', reason: 'Modern squad sim blocked in WWI -> trench infantry advance' },
+  SIM_SATELLITE_STRIKE: { target: 'MORTAR_BARRAGE_GRID', reason: 'Orbital strike blocked in WWI -> trench mortar barrage' },
+  SIM_NIGHT_VISION: { target: 'NIGHT_CURFEW_BLACKOUT', reason: 'NVG optics blocked in WWI -> night blackout patrol' },
+  SIM_DRONE_SWARM: { target: 'DOGFIGHT_FLARES', reason: 'Drone swarm blocked in WWI -> biplane dogfight' },
+  SIM_NUKE_BUNKER: { target: 'COMMAND_BUNKER_SEAL', reason: 'Nuclear launch bunker blocked in WWI -> command dugout' },
+};
+
+const WWII_REMAP_MAP: Partial<Record<SceneId, { target: SceneId; reason: string }>> = {
+  // Modern SAMs / Precision missiles -> Flak 88 AA Battery (SAM_DISH_LOCK renders Flak 88 in WWII) or V-2 / Howitzer
+  MANPADS_SHOULDER_LOCK: { target: 'SAM_DISH_LOCK', reason: 'MANPADS blocked in WWII -> Flak 88 AA battery' },
+  CIWS_SPIN_UP: { target: 'SAM_DISH_LOCK', reason: 'CIWS blocked in WWII -> Flak 88 AA battery' },
+  SEAD_RADAR_LOCK: { target: 'SAM_DISH_LOCK', reason: 'SEAD missile blocked in WWII -> Flak 88 AA battery' },
+  EXOATMOSPHERE_INTERCEPT: { target: 'SAM_DISH_LOCK', reason: 'Exo-intercept blocked in WWII -> Flak 88 AA battery' },
+  UNDERGROUND_MISSILE_TUNNEL: { target: 'SILO_HATCH_UNSEAL', reason: 'Modern TEL tunnel blocked in WWII -> V-2 rocket pad' },
+  MISSILE_PARADE_ERECT: { target: 'SILO_HATCH_UNSEAL', reason: 'Modern TEL missile blocked in WWII -> V-2 launch pad' },
+  SUB_VLS_HATCH_OPEN: { target: 'TORPEDO_FLOOD_FIRE', reason: 'Submarine VLS ICBM blocked in WWII -> torpedo salvo' },
+  HYPERSONIC_DROP: { target: 'FIGHTER_WING_FLYPAST', reason: 'Hypersonic glide blocked in WWII -> heavy bomber raid' },
+  BUNKER_BUSTER_DROP: { target: 'FIGHTER_WING_FLYPAST', reason: 'Precision bunker-buster blocked in WWII -> heavy bomber raid' },
+  LASER_PAINT_TANK: { target: 'TANK_COLUMN_ROLLOUT', reason: 'Laser designation blocked in WWII -> armored tank rollout' },
+  AUTOLOADER_CHAMBER: { target: 'TANK_COLUMN_ROLLOUT', reason: 'Autoloader blocked in WWII -> WWII tank column' },
+  MECH_IFV_CONVOY: { target: 'TANK_COLUMN_ROLLOUT', reason: 'Modern 8x8 IFV blocked in WWII -> WWII armor column' },
+  // Drones, Stealth Jets, Helicopters, Satellites -> Prop Fighters / Paratroopers / Battleships
+  DRONE_HIVE_RELEASE: { target: 'DOGFIGHT_FLARES', reason: 'Drone hive blocked in WWII -> prop fighter dogfight' },
+  FPV_DRONE_COCKPIT: { target: 'DOGFIGHT_FLARES', reason: 'FPV drone blocked in WWII -> prop fighter dogfight' },
+  USV_DRONE_BOAT_RUN: { target: 'TORPEDO_FLOOD_FIRE', reason: 'USV drone boat blocked in WWII -> torpedo attack' },
+  AIS_TRANSPONDER_DARK: { target: 'TANKER_BLOCKADE_HALT', reason: 'AIS transponder blocked in WWII -> maritime blockade' },
+  STEALTH_BAY_OPEN: { target: 'FIGHTER_WING_FLYPAST', reason: 'Stealth bomber blocked in WWII -> heavy bomber raid' },
+  AWACS_SWEEP: { target: 'FIGHTER_WING_FLYPAST', reason: 'AWACS jet blocked in WWII -> prop air patrol' },
+  AIRSPACE_INTERCEPT_ESCORT: { target: 'DOGFIGHT_FLARES', reason: 'Jet intercept blocked in WWII -> prop fighter dogfight' },
+  ASAT_ORBIT_ALIGN: { target: 'DOGFIGHT_FLARES', reason: 'Orbital ASAT blocked in WWII -> high-altitude prop dogfight' },
+  CARRIER_CATAPULT: { target: 'NAVAL_CARRIER_STRIKE_GROUP', reason: 'Steam jet catapult blocked in WWII -> battleship task force' },
+  BLACKHAWK_FAST_ROPE: { target: 'PARATROOPER_PARADE_LOAD', reason: 'Modern helicopter blocked in WWII -> paratrooper drop' },
+  HELO_ASSAULT_WAVE: { target: 'PARATROOPER_PARADE_LOAD', reason: 'Helicopter wave blocked in WWII -> airborne paratroopers' },
+  DIPLOMATIC_EMBASSY_EVAC: { target: 'REFUGEE_HIGHWAY_EXODUS', reason: 'Helo evacuation blocked in WWII -> highway exodus' },
+  CUTSCENE_EVAC_LAST_SEAT: { target: 'FIELD_HOSPITAL_TENT', reason: 'Chopper dustoff blocked in WWII -> forward field hospital' },
+  HALO_NIGHT_DROP: { target: 'PARATROOPER_PARADE_LOAD', reason: 'HALO night drop blocked in WWII -> paratrooper jump' },
+  DOOMSDAY_PLANE_SCRAMBLE: { target: 'FIGHTER_WING_FLYPAST', reason: 'Doomsday jet blocked in WWII -> heavy bomber wing' },
+  TUNNEL_THERMAL_SWEEP: { target: 'BREACH_COUNTDOWN', reason: 'FLIR thermal sweep blocked in WWII -> bunker breach' },
+  // Cyber, Modern Intel, DEFCON, Modern TV -> Enigma / Codebreaker War Room / Rotary / Newspaper
+  CYBER_GRID_BREACH: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Cyber grid blocked in WWII -> Enigma codebreaker war room' },
+  CYBER_OPS_WALL: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Cyber ops wall blocked in WWII -> Enigma codebreaker war room' },
+  EW_SIGNAL_BLACKOUT: { target: 'RED_PHONE_HOTLINE', reason: 'Digital EW blocked in WWII -> rotary command dispatch' },
+  GPS_SPOOF_DRIFT: { target: 'GENERAL_MAP_PIN_STRIKE', reason: 'GPS spoofing blocked in WWII -> Enigma map room' },
+  SAT_COMMS_DISH_JAM: { target: 'RED_PHONE_HOTLINE', reason: 'Satcom dish blocked in WWII -> command hotline' },
+  SPY_RECON_LOCK: { target: 'GENERAL_MAP_PIN_STRIKE', reason: 'Recon satellite blocked in WWII -> codebreaker map strike' },
+  SUBSEA_CABLE_SEVER: { target: 'MINEFIELD_DRIFT', reason: 'Fiber subsea cable blocked in WWII -> strait minefield' },
+  CLEANROOM_POWER_TRIP: { target: 'SHELL_FACTORY_LINE', reason: 'Semiconductor fab blocked in WWII -> war factory line' },
+  SWIFT_BANK_CUTOFF: { target: 'SANCTIONS_EMBARGO_STAMP', reason: 'SWIFT cutoff blocked in WWII -> embargo decree stamp' },
+  COVERT_OPS_WAR_ROOM: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Holographic war room blocked in WWII -> Enigma war room' },
+  WAR_ROOM_TABLE_SLAM: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Holographic table blocked in WWII -> war cabinet table' },
+  DEFCON_BOARD_FLIP: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Cold War DEFCON board blocked in WWII -> command huddle' },
+  ESCALATION_METER: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'DEFCON gauge blocked in WWII -> emergency war cabinet' },
+  BREAKING_NEWS_BROADCAST: { target: 'NEWSPAPER_FLASH', reason: '24-hr TV news blocked in WWII -> flash newspaper extra' },
+  UN_COUNCIL_VETO: { target: 'CEASEFIRE_TABLE_SIGNING', reason: 'Post-war UN veto blocked in WWII -> armistice table' },
+  // Live Sim (Modern BattleEngine assets) -> WWII Era-Aware 2D Archetypes
+  SIM_PAN_CLASH: { target: 'ARMORED_COLUMN_ADVANCE', reason: 'Modern live sim blocked in WWII -> Sherman/Tiger armor clash' },
+  SIM_BIRDS_EYE: { target: 'MORTAR_BARRAGE_GRID', reason: 'Modern live sim blocked in WWII -> tactical mortar grid' },
+  SIM_TANK_GIMBAL: { target: 'ARMORED_COLUMN_ADVANCE', reason: 'Modern tank sim blocked in WWII -> WWII armor advance' },
+  SIM_SHELL_XRAY: { target: 'HOWITZER_FIRING_BATTERY', reason: 'Modern APFSDS x-ray blocked in WWII -> heavy howitzer fire' },
+  SIM_SOLDIER_RELOAD: { target: 'BORDER_PATROL_CLASH', reason: 'Modern carbine sim blocked in WWII -> WWII rifle clash' },
+  SIM_DOGFIGHT_JET_GIMBAL: { target: 'DOGFIGHT_FLARES', reason: 'Supersonic jet sim blocked in WWII -> prop fighter dogfight' },
+  SIM_TROOPS_SAM_CHAOS: { target: 'SAM_DISH_LOCK', reason: 'Modern SAM sim blocked in WWII -> Flak 88 AA battery' },
+  SIM_CHOPPER_MAYDAY: { target: 'DOGFIGHT_FLARES', reason: 'Helicopter sim blocked in WWII -> prop fighter dogfight' },
+  SIM_SHIP_SINKING: { target: 'TORPEDO_FLOOD_FIRE', reason: 'Modern warship sim blocked in WWII -> submarine torpedo strike' },
+  SIM_MEDIC_EVAC: { target: 'FIELD_HOSPITAL_TENT', reason: 'Dustoff chopper evac blocked in WWII -> field hospital tent' },
+  SIM_TANK_CREW: { target: 'TANK_COLUMN_ROLLOUT', reason: '120mm tank sim blocked in WWII -> WWII tank column' },
+  SIM_SOLDIER_ADVANCE: { target: 'TROOP_MARCH_MOBILIZATION', reason: 'Modern squad sim blocked in WWII -> WWII infantry advance' },
+  SIM_SATELLITE_STRIKE: { target: 'FIGHTER_WING_FLYPAST', reason: 'Orbital strike blocked in WWII -> heavy bomber raid' },
+  SIM_NIGHT_VISION: { target: 'NIGHT_CURFEW_BLACKOUT', reason: 'NVG optics blocked in WWII -> blackout searchlight patrol' },
+  SIM_DRONE_SWARM: { target: 'DOGFIGHT_FLARES', reason: 'FPV drone swarm blocked in WWII -> prop fighter dogfight' },
+  SIM_NUKE_BUNKER: { target: 'SILO_HATCH_UNSEAL', reason: 'Modern ICBM bunker blocked in WWII -> V-2 rocket pad' },
+};
+
+export function isSceneAllowedInEra(sceneId: string, era: HistoricalEra = 'MODERN'): boolean {
+  if (era === 'MODERN') return true;
+  const normId = sceneId.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (isForgeSceneId(normId)) return false;
+  if (era === 'WWI') return !WWI_REMAP_MAP[normId as SceneId];
+  return !WWII_REMAP_MAP[normId as SceneId];
+}
+
+export function applyEraGuardrails(
+  sceneId: SceneId | string,
+  era: HistoricalEra = 'MODERN',
+  textHint = '',
+): { sceneId: SceneId; remappedFrom?: string; reason?: string } {
+  const normId = (sceneId ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_') as SceneId;
+  if (era === 'MODERN') {
+    return { sceneId: normId };
+  }
+
+  // Forge uses modern BattleEngine assets; route to era-authentic 2D archetype equivalents
+  const forgeParsed = parseForgeSceneId(normId);
+  if (forgeParsed) {
+    const unitHint = `${forgeParsed.unitA} ${forgeParsed.unitB}`;
+    if (era === 'WWI') {
+      if (/(SAM|MLRS)/i.test(unitHint)) {
+        return {
+          sceneId: 'HOWITZER_FIRING_BATTERY',
+          remappedFrom: normId,
+          reason: 'Modern Forge battery blocked in WWI -> trench artillery battery',
+        };
+      }
+      if (/(JET|HELO)/i.test(unitHint)) {
+        return {
+          sceneId: 'DOGFIGHT_FLARES',
+          remappedFrom: normId,
+          reason: 'Modern Forge aircraft blocked in WWI -> biplane dogfight',
+        };
+      }
+      if (/(SUB|AMPHIB)/i.test(unitHint)) {
+        return {
+          sceneId: 'TORPEDO_FLOOD_FIRE',
+          remappedFrom: normId,
+          reason: 'Forge naval unit mapped to WWI U-boat torpedo salvo',
+        };
+      }
+      return {
+        sceneId: 'TANK_COLUMN_ROLLOUT',
+        remappedFrom: normId,
+        reason: 'Modern Forge sim mapped to WWI Mark V tank rollout',
+      };
+    }
+    // WWII Forge remap
+    if (/(SAM)/i.test(unitHint)) {
+      return {
+        sceneId: 'SAM_DISH_LOCK',
+        remappedFrom: normId,
+        reason: 'Modern Forge SAM mapped to WWII Flak 88 AA battery',
+      };
+    }
+    if (/(JET|HELO)/i.test(unitHint)) {
+      return {
+        sceneId: 'DOGFIGHT_FLARES',
+        remappedFrom: normId,
+        reason: 'Modern Forge aircraft mapped to WWII prop fighter dogfight',
+      };
+    }
+    if (/(SUB)/i.test(unitHint)) {
+      return {
+        sceneId: 'TORPEDO_FLOOD_FIRE',
+        remappedFrom: normId,
+        reason: 'Forge sub mapped to WWII torpedo salvo',
+      };
+    }
+    return {
+      sceneId: 'ARMORED_COLUMN_ADVANCE',
+      remappedFrom: normId,
+      reason: 'Modern Forge sim mapped to WWII armored column',
+    };
+  }
+
+  if (era === 'WWI') {
+    const rule = WWI_REMAP_MAP[normId];
+    if (rule) {
+      let target = rule.target;
+      if (
+        (normId === 'SAM_DISH_LOCK' || normId === 'SILO_HATCH_UNSEAL' || normId === 'MLRS_POD_ELEVATE') &&
+        /\b(mortar|barrage|shelling)\b/i.test(textHint)
+      ) {
+        target = 'MORTAR_BARRAGE_GRID';
+      } else if (normId === 'SAM_DISH_LOCK' && /\b(machine\s+gun|infantry|trench)\b/i.test(textHint)) {
+        target = 'BORDER_PATROL_CLASH';
+      }
+      return { sceneId: target, remappedFrom: normId, reason: rule.reason };
+    }
+
+    // Text-cue guardrail when narration itself carries anachronistic WWI terms
+    if (
+      /\b(cyber|hacker|hack|malware|firewall|packet|sigint|comms\s+grid|encrypted|satcom)\b/i.test(textHint) &&
+      normId !== 'RED_PHONE_HOTLINE' &&
+      normId !== 'EMERGENCY_CABINET_HUDDLE'
+    ) {
+      return {
+        sceneId: 'RED_PHONE_HOTLINE',
+        remappedFrom: normId,
+        reason: 'Modern cyber/comms cue blocked in WWI -> field telegraph war room',
+      };
+    }
+    if (
+      /\b(fpv|drone|uav|stealth|f-?35|f-?22|rafale|j-?20|jet|spitfire|messerschmitt|bf-?109|p-?51|b-?17|monoplane)\b/i.test(
+        textHint,
+      ) &&
+      normId !== 'DOGFIGHT_FLARES'
+    ) {
+      return {
+        sceneId: 'DOGFIGHT_FLARES',
+        remappedFrom: normId,
+        reason: 'Jet/drone/WWII monoplane cue blocked in WWI -> biplane dogfight',
+      };
+    }
+    if (
+      /\b(icbm|nuclear\s+silo|silo\s+hatch|bunker\s+buster|surface[- ]to[- ]air|sam\s+battery|missile|v-?2)\b/i.test(
+        textHint,
+      ) &&
+      normId !== 'HOWITZER_FIRING_BATTERY' &&
+      normId !== 'MORTAR_BARRAGE_GRID'
+    ) {
+      return {
+        sceneId: 'HOWITZER_FIRING_BATTERY',
+        remappedFrom: normId,
+        reason: 'Missile/SAM/silo cue blocked in WWI -> trench artillery battery',
+      };
+    }
+    return { sceneId: normId };
+  }
+
+  // WWII Guardrails (1939-1945)
+  const ww2Rule = WWII_REMAP_MAP[normId];
+  if (ww2Rule) {
+    let target = ww2Rule.target;
+    if (normId === 'CYBER_GRID_BREACH' && /\b(map|pin|convoy|coord)\b/i.test(textHint)) {
+      target = 'GENERAL_MAP_PIN_STRIKE';
+    } else if (normId === 'BUNKER_BUSTER_DROP' && /\b(v-?2|rocket|pad|missile)\b/i.test(textHint)) {
+      target = 'SILO_HATCH_UNSEAL';
+    }
+    return { sceneId: target, remappedFrom: normId, reason: ww2Rule.reason };
+  }
+
+  if (
+    /\b(cyber|hacker|hack|malware|firewall|packet|swift|gps\s+spoof)\b/i.test(textHint) &&
+    normId !== 'EMERGENCY_CABINET_HUDDLE' &&
+    normId !== 'GENERAL_MAP_PIN_STRIKE' &&
+    normId !== 'RED_PHONE_HOTLINE'
+  ) {
+    return {
+      sceneId: 'EMERGENCY_CABINET_HUDDLE',
+      remappedFrom: normId,
+      reason: 'Modern cyber/intel cue blocked in WWII -> Enigma codebreaker war room',
+    };
+  }
+  if (
+    /\b(fpv|drone|uav|loitering\s+munition|stealth|f-?35|f-?22|j-?20|rafale)\b/i.test(textHint) &&
+    normId !== 'DOGFIGHT_FLARES' &&
+    normId !== 'FIGHTER_WING_FLYPAST'
+  ) {
+    return {
+      sceneId: 'DOGFIGHT_FLARES',
+      remappedFrom: normId,
+      reason: 'Modern drone/stealth cue blocked in WWII -> prop fighter dogfight',
+    };
+  }
+  if (
+    /\b(icbm|nuclear\s+silo|silo\s+hatch|bunker\s+buster)\b/i.test(textHint) &&
+    normId !== 'SILO_HATCH_UNSEAL' &&
+    normId !== 'FIGHTER_WING_FLYPAST'
+  ) {
+    return {
+      sceneId: 'SILO_HATCH_UNSEAL',
+      remappedFrom: normId,
+      reason: 'ICBM/bunker-buster cue blocked in WWII -> V-2 rocket pad / bomber raid',
+    };
+  }
+  if (
+    /\b(s-?400|patriot|akash|hq-?9|manpads|surface[- ]to[- ]air\s+missile)\b/i.test(textHint) &&
+    normId !== 'SAM_DISH_LOCK'
+  ) {
+    return {
+      sceneId: 'SAM_DISH_LOCK',
+      remappedFrom: normId,
+      reason: 'Modern SAM cue blocked in WWII -> Flak 88 AA battery',
+    };
+  }
+  return { sceneId: normId };
+}
+
 /**
  * High-precision semantic mapper for narration / unmapped beat descriptions so tactical prompts
  * reliably land on the intended sustained scene rather than falling back to generic vehicles.
  */
-export function inferSemanticCatalogSceneId(text: string, rawId?: string): SceneId | null {
+export function inferSemanticCatalogSceneId(
+  text: string,
+  rawId?: string,
+  era: HistoricalEra = 'MODERN',
+): SceneId | null {
   const combined = `${rawId ?? ''} ${text ?? ''}`.trim();
   if (!combined) return null;
 
+  let candidate: SceneId | null = null;
   if (/\b(mortar|mortars|artillery\s+barrage|barrage|shelling)\b/i.test(combined)) {
-    return 'MORTAR_BARRAGE_GRID';
-  }
-  if (/\b(artillery|howitzer|howitzers|shells|spg|field\s+gun)\b/i.test(combined) && !/\bfactory\b/i.test(combined)) {
-    return 'HOWITZER_FIRING_BATTERY';
-  }
-  if (/\b(warhead|launch\s+rail|subterranean|missile\s+silo|silo\s+hatch|icbm)\b/i.test(combined)) {
-    return 'SILO_HATCH_UNSEAL';
-  }
-  if (/\b(carrier|battle\s+group|carrier\s+strike|shipping\s+lanes|blockade)\b/i.test(combined)) {
-    return 'NAVAL_CARRIER_STRIKE_GROUP';
-  }
-  if (/\b(sam|surface[- ]to[- ]air|s-400|patriot|akash|hq-9|air\s+defense)\b/i.test(combined)) {
-    return 'SAM_DISH_LOCK';
-  }
-  if (/\b(encrypted|cyber|grid\s+breach|firewall|hack|packet)\b/i.test(combined)) {
-    return 'CYBER_GRID_BREACH';
-  }
-  if (/\b(command\s+cell|covert|war\s+room|situation\s+table|black\s+site)\b/i.test(combined)) {
-    return 'COVERT_OPS_WAR_ROOM';
-  }
-  if (/\b(intercept|signals|comms|sigint)\b/i.test(combined)) {
+    candidate = 'MORTAR_BARRAGE_GRID';
+  } else if (/\b(artillery|howitzer|howitzers|shells|spg|field\s+gun)\b/i.test(combined) && !/\bfactory\b/i.test(combined)) {
+    candidate = 'HOWITZER_FIRING_BATTERY';
+  } else if (/\b(warhead|launch\s+rail|subterranean|missile\s+silo|silo\s+hatch|icbm)\b/i.test(combined)) {
+    candidate = 'SILO_HATCH_UNSEAL';
+  } else if (/\b(carrier|battle\s+group|carrier\s+strike|shipping\s+lanes|blockade)\b/i.test(combined)) {
+    candidate = 'NAVAL_CARRIER_STRIKE_GROUP';
+  } else if (/\b(sam|surface[- ]to[- ]air|s-400|patriot|akash|hq-9|air\s+defense)\b/i.test(combined)) {
+    candidate = 'SAM_DISH_LOCK';
+  } else if (/\b(encrypted|cyber|grid\s+breach|firewall|hack|packet)\b/i.test(combined)) {
+    candidate = 'CYBER_GRID_BREACH';
+  } else if (/\b(command\s+cell|covert|war\s+room|situation\s+table|black\s+site)\b/i.test(combined)) {
+    candidate = 'COVERT_OPS_WAR_ROOM';
+  } else if (/\b(intercept|signals|comms|sigint)\b/i.test(combined)) {
     if (/\b(jet|fighter|airspace|aircraft|wing|radar)\b/i.test(combined)) {
-      return /\b(radar|sam)\b/i.test(combined) ? 'SAM_DISH_LOCK' : 'AIRSPACE_INTERCEPT_ESCORT';
+      candidate = /\b(radar|sam)\b/i.test(combined) ? 'SAM_DISH_LOCK' : 'AIRSPACE_INTERCEPT_ESCORT';
+    } else {
+      candidate = 'CYBER_GRID_BREACH';
     }
-    return 'CYBER_GRID_BREACH';
   }
-  return null;
+  if (!candidate) return null;
+  return era === 'MODERN' ? candidate : applyEraGuardrails(candidate, era, combined).sceneId;
 }
 
 /**
  * Self-building scene resolver:
- * - Exact Forge ID -> Forge vignette
- * - Exact valid catalog sceneId (without custom sceneSpec override) -> preserve verbatim, never silently override!
- * - Semantic keyword match -> best tactical catalog scene
+ * - Exact Forge ID -> Forge vignette (remapped if era !== 'MODERN')
+ * - Exact valid catalog sceneId -> guarded against Era Tech Guardrails for WWI/WWII, otherwise preserved verbatim
+ * - Semantic keyword match -> best era-valid tactical catalog scene
  * - Score narration against `sceneCatalog.ts` (including saved custom scenes)
  * - Otherwise compose a rich 2.5D animated scene from `sceneSpec` / keywords + `countryHardware.ts`
  *   and persist it permanently via `saveCustomSceneToLibrary` (`sustain_custom_scenes_v1`).
@@ -817,7 +1207,9 @@ export function resolveOrComposeBeatScene(input: {
   flags?: string[];
   cameraMode?: string;
   beatIndex?: number;
-}): { def: SceneDef; score: number; composedNew: boolean } {
+  era?: HistoricalEra;
+}): { def: SceneDef; score: number; composedNew: boolean; guardrailNote?: string } {
+  const era = input.era ?? 'MODERN';
   const normId = (input.sceneId ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
 
   if (input.mapSpec) {
@@ -826,6 +1218,16 @@ export function resolveOrComposeBeatScene(input: {
   }
 
   if (normId && isForgeSceneId(normId)) {
+    if (era !== 'MODERN') {
+      const guarded = applyEraGuardrails(normId, era, input.narration ?? '');
+      const remappedDef = getSceneById(guarded.sceneId);
+      return {
+        def: remappedDef,
+        score: 1,
+        composedNew: false,
+        guardrailNote: guarded.reason ? `Beat ${(input.beatIndex ?? 0) + 1}: ${guarded.reason}` : undefined,
+      };
+    }
     return { def: getSceneById(normId), score: 1, composedNew: false };
   }
 
@@ -834,15 +1236,24 @@ export function resolveOrComposeBeatScene(input: {
       (input.sceneSpec.actors?.length || input.sceneSpec.environment || input.sceneSpec.fx?.length),
   );
 
-  // Never silently override a valid existing sceneId from the catalog when no custom sceneSpec is given
+  // Preserve valid catalog sceneId (applying Era Guardrails first when era !== 'MODERN')
   if (normId && BY_ID.has(normId as SceneId) && !hasExplicitSpec) {
-    const exact = BY_ID.get(normId as SceneId)!;
-    return { def: exact, score: 1, composedNew: false };
+    const guarded = applyEraGuardrails(normId, era, input.narration ?? '');
+    const exact = BY_ID.get(guarded.sceneId) ?? BY_ID.get(normId as SceneId)!;
+    return {
+      def: exact,
+      score: 1,
+      composedNew: false,
+      guardrailNote:
+        guarded.remappedFrom && guarded.reason
+          ? `Beat ${(input.beatIndex ?? 0) + 1}: ${guarded.reason} (${guarded.remappedFrom} -> ${guarded.sceneId})`
+          : undefined,
+    };
   }
 
   // Semantic narration mapping when sceneId is omitted, CUSTOM, or unrecognized (and no custom sceneSpec)
   if (!hasExplicitSpec) {
-    const semanticId = inferSemanticCatalogSceneId(input.narration ?? '', normId);
+    const semanticId = inferSemanticCatalogSceneId(input.narration ?? '', normId, era);
     if (semanticId && BY_ID.has(semanticId)) {
       return { def: BY_ID.get(semanticId)!, score: 0.92, composedNew: false };
     }
@@ -850,6 +1261,7 @@ export function resolveOrComposeBeatScene(input: {
     let best: SceneDef | null = null;
     let bestScore = 0;
     for (const candidate of getAllCatalogScenes()) {
+      if (era !== 'MODERN' && !isSceneAllowedInEra(candidate.id, era)) continue;
       const s = scoreSceneMatch(candidate, normId, input.narration);
       if (s > bestScore) {
         bestScore = s;
@@ -857,11 +1269,13 @@ export function resolveOrComposeBeatScene(input: {
       }
     }
     if (best && bestScore >= 0.6) {
-      return { def: best, score: bestScore, composedNew: false };
+      const guarded = applyEraGuardrails(best.id, era, input.narration ?? '');
+      const finalDef = BY_ID.get(guarded.sceneId) ?? best;
+      return { def: finalDef, score: bestScore, composedNew: false };
     }
   }
 
-  // New sceneId OR explicit sceneSpec -> compose 2.5D scene & persist permanently
+  // New sceneId OR explicit sceneSpec -> compose era-safe 2.5D scene & persist permanently
   const composed = composeCustomSceneDef({
     sceneId: normId && !BY_ID.has(normId as SceneId) ? normId : undefined,
     narration: input.narration,
@@ -869,6 +1283,7 @@ export function resolveOrComposeBeatScene(input: {
     flags: input.flags,
     cameraMode: input.cameraMode,
     beatIndex: input.beatIndex,
+    era,
   });
   saveCustomSceneToLibrary(composed);
   return { def: composed, score: 0, composedNew: true };

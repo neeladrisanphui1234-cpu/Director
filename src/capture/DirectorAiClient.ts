@@ -1,13 +1,16 @@
 import {
   SCENE_CATALOG,
   SCENE_GENERATOR_CINEMA_GUIDE,
+  applyEraGuardrails,
   getSceneById,
   inferSemanticCatalogSceneId,
+  isSceneAllowedInEra,
   isSceneId,
   resolveOrComposeBeatScene,
+  sanitizeSceneSpecForEra,
   type SceneId,
 } from '../sim/sceneCatalog';
-import type { ScenarioId, SceneSpec } from '../sim/types';
+import type { HistoricalEra, ScenarioId, SceneSpec } from '../sim/types';
 import type { ShotCue } from './ProductionRenderer';
 
 /**
@@ -47,6 +50,7 @@ export interface DirectorPlan {
 
 export interface PlanOptions {
   scenarioId?: ScenarioId;
+  era?: HistoricalEra;
   maxShots?: number;
   generateVoiceover?: boolean;
   voiceName?: string;
@@ -136,6 +140,30 @@ const ARMOR_POOL: SceneId[] = [
   'BRIDGE_PONTOON_CROSSING',
 ];
 
+const WWI_FALLBACK_POOL: SceneId[] = [
+  'HOWITZER_FIRING_BATTERY',
+  'MORTAR_BARRAGE_GRID',
+  'TROOP_MARCH_MOBILIZATION',
+  'TANK_COLUMN_ROLLOUT',
+  'DOGFIGHT_FLARES',
+  'BORDER_PATROL_CLASH',
+  'RED_PHONE_HOTLINE',
+  'EMERGENCY_CABINET_HUDDLE',
+  'VICTORY_OR_STALEMATE_MAP',
+];
+
+const WWII_FALLBACK_POOL: SceneId[] = [
+  'ARMORED_COLUMN_ADVANCE',
+  'SAM_DISH_LOCK',
+  'DOGFIGHT_FLARES',
+  'HOWITZER_FIRING_BATTERY',
+  'FIGHTER_WING_FLYPAST',
+  'NAVAL_CARRIER_STRIKE_GROUP',
+  'SILO_HATCH_UNSEAL',
+  'EMERGENCY_CABINET_HUDDLE',
+  'VICTORY_OR_STALEMATE_MAP',
+];
+
 const TRAILING_STOP_WORDS = new Set([
   'a',
   'across',
@@ -184,7 +212,24 @@ function ensureTerminalPunctuation(text: string): string {
   return /[.!?]$/.test(clean) ? clean : `${clean}.`;
 }
 
-function buildBeatOneFallbackClause(sceneId: SceneId, scenarioId?: ScenarioId, brief = ''): string[] {
+function buildBeatOneFallbackClause(
+  sceneId: SceneId,
+  scenarioId?: ScenarioId,
+  brief = '',
+  era: HistoricalEra = 'MODERN',
+): string[] {
+  if (era === 'WWI') {
+    if (scenarioId === 'hormuz' || scenarioId === 'taiwan' || MARITIME_BRIEF_RE.test(brief)) {
+      return ['Dreadnought', 'squadrons', 'and', 'torpedoes', 'clash', 'across', 'the', 'contested', 'sea', 'lane.'];
+    }
+    return ['At', 'dawn,', 'heavy', 'trench', 'howitzers', 'shatter', 'the', 'frozen', 'western', 'ridge', 'line.'];
+  }
+  if (era === 'WWII') {
+    if (scenarioId === 'hormuz' || scenarioId === 'taiwan' || MARITIME_BRIEF_RE.test(brief)) {
+      return ['Battleships', 'and', 'prop', 'squadrons', 'clash', 'across', 'the', 'contested', 'coastal', 'strait.'];
+    }
+    return ['At', '04:00,', 'heavy', 'armored', 'columns', 'roll', 'out', 'under', 'Flak', '88', 'fire.'];
+  }
   if (scenarioId === 'ladakh' || /ladakh|galwan|ridge|mountain/i.test(brief)) {
     return ['At', '4,900', 'meters,', 'armored', 'columns', 'clash', 'across', 'the', 'frozen', 'ridge', 'pass.'];
   }
@@ -217,6 +262,7 @@ export function enforceBeatOneHook(
   brief: string,
   sceneId: SceneId,
   scenarioId?: ScenarioId,
+  era: HistoricalEra = 'MODERN',
 ): string {
   let cleaned = (rawText ?? '').trim();
   cleaned = cleaned
@@ -229,7 +275,7 @@ export function enforceBeatOneHook(
     .trim();
 
   let tokens = cleaned.split(/\s+/).filter(Boolean);
-  const padPool = buildBeatOneFallbackClause(sceneId, scenarioId, brief);
+  const padPool = buildBeatOneFallbackClause(sceneId, scenarioId, brief, era);
 
   if (tokens.length < 3) {
     tokens = [...padPool];
@@ -264,7 +310,12 @@ export function enforceBeatOneHook(
   return ensureTerminalPunctuation(capped);
 }
 
-function synthesizeDocumentaryLine(sceneId: SceneId, beatNum: number, brief: string): string {
+function synthesizeDocumentaryLine(
+  sceneId: SceneId,
+  beatNum: number,
+  brief: string,
+  era: HistoricalEra = 'MODERN',
+): string {
   const spec = getSceneById(sceneId);
   const topicWord =
     brief
@@ -273,11 +324,23 @@ function synthesizeDocumentaryLine(sceneId: SceneId, beatNum: number, brief: str
       .filter((w) => w.length > 3)[0]
       ?.replace(/[^a-zA-Z0-9-]/g, '') || 'the sector';
   const hint = spec.aiHint.trim().replace(/\.$/, '');
+  const pressurePhrase =
+    era === 'WWI'
+      ? 'sustained artillery bombardment'
+      : era === 'WWII'
+        ? 'heavy flak and armor pressure'
+        : 'heavy electronic pressure';
+  const reconPhrase =
+    era === 'WWI'
+      ? 'biplane reconnaissance'
+      : era === 'WWII'
+        ? 'prop fighter reconnaissance'
+        : 'continuous aerial reconnaissance';
   if (beatNum === 2) return `Within minutes across ${topicWord}, ${hint} to establish immediate forward fire superiority.`;
   if (beatNum === 3) return `As escalation widens, ${hint}, forcing commanders to commit reserve units immediately.`;
-  if (beatNum === 4) return `Under heavy electronic pressure, ${hint} along the primary supply corridor.`;
+  if (beatNum === 4) return `Under ${pressurePhrase}, ${hint} along the primary supply corridor.`;
   if (beatNum === 5) return `Deep inside high command, ${hint} while front-line crews brace for counterfire.`;
-  if (beatNum === 6) return `Supply lines tighten fast as ${hint} under continuous aerial reconnaissance.`;
+  if (beatNum === 6) return `Supply lines tighten fast as ${hint} under ${reconPhrase}.`;
   if (beatNum === 7) return `With casualties climbing, ${hint} before both sides exhaust critical ammunition stocks.`;
   return `By dawn, ${hint}, locking a tense new frontline across the disputed border.`;
 }
@@ -327,11 +390,20 @@ export function normalizeRuntimeToTarget(
   return scaled.map((d) => Number(d.toFixed(2)));
 }
 
-function buildLocalBeats(brief: string, maxShots = 8, scenarioId?: ScenarioId): DirectorBeatInput[] {
+function buildLocalBeats(
+  brief: string,
+  maxShots = 8,
+  scenarioId?: ScenarioId,
+  era: HistoricalEra = 'MODERN',
+): DirectorBeatInput[] {
   const words = brief.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
   const landlocked = isLandlockedScenario(scenarioId, brief);
 
-  const scored = SCENE_CATALOG.filter((d) => !(landlocked && NAVAL_BLOCKED_RAW_IDS.has(d.id))).map((d) => {
+  const allowedCatalog = SCENE_CATALOG.filter(
+    (d) => !(landlocked && NAVAL_BLOCKED_RAW_IDS.has(d.id)) && isSceneAllowedInEra(d.id, era),
+  );
+
+  const scored = allowedCatalog.map((d) => {
     const hay = `${d.id} ${d.label} ${d.subtitle} ${d.aiHint}`.toLowerCase();
     let score = 0;
     for (const w of words) {
@@ -342,20 +414,25 @@ function buildLocalBeats(brief: string, maxShots = 8, scenarioId?: ScenarioId): 
 
   const hits = scored.filter((s) => s.score > 0).sort((a, b) => b.score - a.score || a.d.index - b.d.index);
   const fallbackPool =
-    scenarioId === 'city_skyline'
-      ? LAND_POOL_CITY
-      : landlocked
-        ? LAND_POOL_LADAKH
-        : GENERAL_POOL;
+    era === 'WWI'
+      ? WWI_FALLBACK_POOL
+      : era === 'WWII'
+        ? WWII_FALLBACK_POOL
+        : scenarioId === 'city_skyline'
+          ? LAND_POOL_CITY
+          : landlocked
+            ? LAND_POOL_LADAKH
+            : GENERAL_POOL;
 
   const picked = hits.slice(0, maxShots).map((h) => h.d.id);
   for (const id of fallbackPool) {
     if (picked.length >= maxShots) break;
+    if (landlocked && NAVAL_BLOCKED_RAW_IDS.has(id)) continue;
+    if (!isSceneAllowedInEra(id, era)) continue;
     if (!picked.includes(id)) picked.push(id);
   }
-  for (const d of SCENE_CATALOG) {
+  for (const d of allowedCatalog) {
     if (picked.length >= maxShots) break;
-    if (landlocked && NAVAL_BLOCKED_RAW_IDS.has(d.id)) continue;
     if (!picked.includes(d.id)) picked.push(d.id);
   }
 
@@ -367,13 +444,14 @@ function buildLocalBeats(brief: string, maxShots = 8, scenarioId?: ScenarioId): 
     hookLabel: getSceneById(sceneId).label.toUpperCase(),
     voText:
       i === 0
-        ? enforceBeatOneHook('', brief, sceneId, scenarioId)
-        : synthesizeDocumentaryLine(sceneId, i + 1, brief),
+        ? enforceBeatOneHook('', brief, sceneId, scenarioId, era)
+        : synthesizeDocumentaryLine(sceneId, i + 1, brief, era),
   }));
 }
 
 /**
  * Deterministic post-validation run on AI (Groq/Gemini) and local outputs:
+ * - Hard-blocks anachronistic tech/scenes in WWI (1914-1918) and WWII (1939-1945) via Era Guardrails.
  * - Hard-blocks SHIP_SINKING and all naval scenes on landlocked scenarios (ladakh, city_skyline).
  * - Hard-blocks MEDIC_EVAC / FIELD_HOSPITAL_TENT on armor-rush narration.
  * - Enforces Beat 1 concrete-stake 8–12 word hook.
@@ -381,34 +459,43 @@ function buildLocalBeats(brief: string, maxShots = 8, scenarioId?: ScenarioId): 
  */
 export function validateDirectorBeats(
   rawBeats: DirectorBeatInput[],
-  opts: { brief: string; scenarioId?: ScenarioId; maxShots?: number },
+  opts: { brief: string; scenarioId?: ScenarioId; era?: HistoricalEra; maxShots?: number },
 ): { shots: ShotCue[]; totalDurationSec: number; validationNotes: string[] } {
   const maxShots = Math.max(1, opts.maxShots ?? 8);
+  const era: HistoricalEra = opts.era ?? 'MODERN';
   const landlocked = isLandlockedScenario(opts.scenarioId, opts.brief);
   const validationNotes: string[] = [];
   const used = new Set<SceneId>();
 
   const defaultPool =
-    opts.scenarioId === 'city_skyline'
-      ? LAND_POOL_CITY
-      : landlocked
-        ? LAND_POOL_LADAKH
-        : GENERAL_POOL;
+    era === 'WWI'
+      ? WWI_FALLBACK_POOL
+      : era === 'WWII'
+        ? WWII_FALLBACK_POOL
+        : opts.scenarioId === 'city_skyline'
+          ? LAND_POOL_CITY
+          : landlocked
+            ? LAND_POOL_LADAKH
+            : GENERAL_POOL;
+
+  const isEligible = (id: SceneId): boolean =>
+    !used.has(id) && !(landlocked && NAVAL_BLOCKED_RAW_IDS.has(id)) && isSceneAllowedInEra(id, era);
 
   const pickUnused = (preferred: SceneId[]): SceneId => {
     for (const id of preferred) {
-      if (!used.has(id) && !(landlocked && NAVAL_BLOCKED_RAW_IDS.has(id))) return id;
+      if (isEligible(id)) return id;
     }
     for (const id of defaultPool) {
-      if (!used.has(id) && !(landlocked && NAVAL_BLOCKED_RAW_IDS.has(id))) return id;
+      if (isEligible(id)) return id;
     }
     for (const d of SCENE_CATALOG) {
-      if (!used.has(d.id) && !(landlocked && NAVAL_BLOCKED_RAW_IDS.has(d.id))) return d.id;
+      if (isEligible(d.id)) return d.id;
     }
-    return defaultPool[0];
+    const base = defaultPool.find((id) => isSceneAllowedInEra(id, era) && !(landlocked && NAVAL_BLOCKED_RAW_IDS.has(id)));
+    return base ?? 'HOWITZER_FIRING_BATTERY';
   };
 
-  const localSeed = buildLocalBeats(opts.brief, maxShots, opts.scenarioId);
+  const localSeed = buildLocalBeats(opts.brief, maxShots, opts.scenarioId, era);
   const seeded: DirectorBeatInput[] = rawBeats.slice(0, maxShots);
   while (seeded.length < maxShots) {
     seeded.push(localSeed[seeded.length % localSeed.length]);
@@ -436,15 +523,24 @@ export function validateDirectorBeats(
       }
     }
 
-    let composedSpec: SceneSpec | undefined = raw.sceneSpec;
+    let composedSpec: SceneSpec | undefined = raw.sceneSpec ? sanitizeSceneSpecForEra(raw.sceneSpec, era) : undefined;
     if (!sceneId) {
-      const semanticHint = voText ? inferSemanticCatalogSceneId(voText, rawId || undefined) : null;
-      if (isSceneId(rawId) && !used.has(rawId) && !raw.sceneSpec) {
-        sceneId = rawId;
+      const semanticHint = voText ? inferSemanticCatalogSceneId(voText, rawId || undefined, era) : null;
+      if (isSceneId(rawId) && !raw.sceneSpec) {
+        const guarded = applyEraGuardrails(rawId, era, voText);
+        if (guarded.remappedFrom && guarded.reason) {
+          sceneId = used.has(guarded.sceneId) ? pickUnused([guarded.sceneId, ...defaultPool]) : guarded.sceneId;
+          validationNotes.push(`Beat ${i + 1}: ${guarded.reason} (${guarded.remappedFrom} -> ${sceneId}).`);
+        } else if (!used.has(guarded.sceneId) && isSceneAllowedInEra(guarded.sceneId, era)) {
+          sceneId = guarded.sceneId;
+        } else {
+          sceneId = pickUnused(defaultPool);
+        }
       } else if (
         semanticHint &&
         !used.has(semanticHint) &&
         !(landlocked && NAVAL_BLOCKED_RAW_IDS.has(semanticHint)) &&
+        isSceneAllowedInEra(semanticHint, era) &&
         !raw.sceneSpec &&
         (!rawId || !isSceneId(rawId))
       ) {
@@ -456,12 +552,14 @@ export function validateDirectorBeats(
         const composed = resolveOrComposeBeatScene({
           sceneId: rawId || undefined,
           narration: voText,
-          sceneSpec: raw.sceneSpec,
+          sceneSpec: composedSpec,
           cameraMode: raw.cameraMode,
           beatIndex: i,
+          era,
         });
         sceneId = composed.def.id;
         composedSpec = composed.def.sceneSpec;
+        if (composed.guardrailNote) validationNotes.push(composed.guardrailNote);
       } else {
         sceneId = pickUnused(defaultPool);
         if (rawId && !isSceneId(rawId)) {
@@ -470,12 +568,21 @@ export function validateDirectorBeats(
       }
     }
 
+    // Final era guardrail sweep so no path ever emits an anachronistic sceneId
+    if (era !== 'MODERN') {
+      const finalGuard = applyEraGuardrails(sceneId, era, voText);
+      if (finalGuard.remappedFrom && finalGuard.sceneId !== sceneId) {
+        sceneId = isEligible(finalGuard.sceneId) ? finalGuard.sceneId : pickUnused([finalGuard.sceneId, ...defaultPool]);
+        validationNotes.push(`Beat ${i + 1}: ${finalGuard.reason ?? 'Era guardrail remap'} (${finalGuard.remappedFrom} -> ${sceneId}).`);
+      }
+    }
+
     used.add(sceneId);
 
     if (i === 0) {
-      voText = enforceBeatOneHook(voText, opts.brief, sceneId, opts.scenarioId);
+      voText = enforceBeatOneHook(voText, opts.brief, sceneId, opts.scenarioId, era);
     } else if (!voText) {
-      voText = synthesizeDocumentaryLine(sceneId, i + 1, opts.brief);
+      voText = synthesizeDocumentaryLine(sceneId, i + 1, opts.brief, era);
     }
 
     const hookLabel =
@@ -492,6 +599,7 @@ export function validateDirectorBeats(
     shots.push({
       beatNumber: i + 1,
       sceneId,
+      era: era !== 'MODERN' ? era : undefined,
       cameraMode: raw.cameraMode,
       sceneSpec: composedSpec,
       voText,
@@ -512,8 +620,33 @@ export function validateDirectorBeats(
   return { shots, totalDurationSec, validationNotes };
 }
 
-function buildDirectorPrompt(brief: string, maxShots: number, scenarioId?: ScenarioId): string {
-  const catalog = SCENE_CATALOG.map((d) => `${d.id} [${d.group}]: ${d.aiHint}`).join('\n');
+function buildEraPromptRules(era: HistoricalEra): string {
+  if (era === 'WWI') {
+    return (
+      `HISTORICAL ERA LOCK: WWI (1914–1918). STRICT TECH GUARDRAILS:\n` +
+      `- ALLOWED HARDWARE ONLY: Mark V rhomboid tanks, biplanes (DOGFIGHT_FLARES), trench field howitzers & mortars (HOWITZER_FIRING_BATTERY, MORTAR_BARRAGE_GRID), dreadnoughts & U-boats (FLEET_SORTIE_LINE, TORPEDO_FLOOD_FIRE, SUB_PERISCOPE_RISE), bolt-action infantry in Brodie/Stahlhelm/Adrian helmets (TROOP_MARCH_MOBILIZATION, INFANTRY_BATTALION_MARCH, BORDER_PATROL_CLASH), field telegraph war room (RED_PHONE_HOTLINE, EMERGENCY_CABINET_HUDDLE), and period newspapers (NEWSPAPER_FLASH, NEWSPAPER_WAR).\n` +
+      `- STRICTLY FORBIDDEN (never select sceneIds or write VO mentioning): missiles, rockets, SAM turrets, radar dishes, stealth/jet fighters, WWII monoplanes or WWII tanks (Sherman/Tiger/T-34), bunker busters, nuclear silos/ICBMs, drones/UAVs, helicopters, cyber grids, satellites/ASAT, GPS, NVG/thermal optics, or TV anchors.`
+    );
+  }
+  if (era === 'WWII') {
+    return (
+      `HISTORICAL ERA LOCK: WWII (1939–1945). STRICT TECH GUARDRAILS:\n` +
+      `- ALLOWED HARDWARE ONLY: Sherman/Tiger/T-34 armor (TANK_COLUMN_ROLLOUT, ARMORED_COLUMN_ADVANCE), prop fighters & heavy bomber wings (DOGFIGHT_FLARES, FIGHTER_WING_FLYPAST, PARATROOPER_PARADE_LOAD), Flak 88 AA guns with black airburst puffs (SAM_DISH_LOCK), V-2 launch pad (SILO_HATCH_UNSEAL), Enigma/codebreaker war room & rotary phones (EMERGENCY_CABINET_HUDDLE, GENERAL_MAP_PIN_STRIKE, RED_PHONE_HOTLINE), battleships & submarines (NAVAL_CARRIER_STRIKE_GROUP, TORPEDO_FLOOD_FIRE, SUBMARINE_TORPEDO_AMBUSH), and broadsheet extras (NEWSPAPER_FLASH, NEWSPAPER_WAR).\n` +
+      `- STRICTLY FORBIDDEN (never select sceneIds or write VO mentioning): modern SAM turrets (S-400/Patriot/MANPADS), precision bunker-busters, FPV/loitering drones, cyber grids/hacking, stealth jets/fighters, satellites/ASAT, helicopters, GPS/NVG/thermal optics, or modern ICBMs.`
+    );
+  }
+  return `HISTORICAL ERA LOCK: MODERN (Contemporary 21st-century military hardware).`;
+}
+
+function buildDirectorPrompt(
+  brief: string,
+  maxShots: number,
+  scenarioId?: ScenarioId,
+  era: HistoricalEra = 'MODERN',
+): string {
+  const catalog = SCENE_CATALOG.filter((d) => isSceneAllowedInEra(d.id, era))
+    .map((d) => `${d.id} [${d.group}]: ${d.aiHint}`)
+    .join('\n');
   const theaterHint = scenarioId
     ? `Active theater: "${scenarioId}" (${isLandlockedScenario(scenarioId, brief) ? 'LANDLOCKED — NEVER use naval/ship/sea/cable/port scenes' : 'maritime/coastal allowed'}).`
     : 'Check theater geography carefully before selecting maritime or mountain scenes.';
@@ -521,19 +654,20 @@ function buildDirectorPrompt(brief: string, maxShots: number, scenarioId?: Scena
   return (
     `You are a viral YouTube Shorts war-documentary director (OverSimplified x Zack D. pace).\n` +
     `${theaterHint}\n` +
-    `Create an ${maxShots}-beat film totaling 44–47 seconds from the catalog below (or craft a custom sceneSpec beat when needed).\n` +
+    `${buildEraPromptRules(era)}\n` +
+    `Create an ${maxShots}-beat film totaling 44–47 seconds from the era-allowed catalog below (or craft a custom sceneSpec beat when needed).\n` +
     `${SCENE_GENERATOR_CINEMA_GUIDE}\n` +
     `Strict rules:\n` +
     `1) Return JSON object ONLY: {"beats":[{"beat":1,"sceneId":"...","cameraMode":"PAN_CLASH|MISSILE_TRACK|JET_CLOSEUP|TANK_TURRET_GIMBAL|TRENCH_POV|BIRDS_EYE_OVERWATCH|LOCKED_WIDE","voText":"...","hookLabel":"...","durationSec":4.5,"sceneSpec":{"environment":"...","light":"...","cinematography":"sicario_dusk|crimson_tide|top_gun_86|patlabor_eva","actors":[...],"fx":[...]}}, ...]}.\n` +
     `   ("sceneSpec" is optional and should only be included when designing a custom 2.5D beat not covered by the catalog.)\n` +
     `2) Beat 1 "voText" MUST be 8 to 12 words stating an immediate concrete physical stake (NO "What if", NO "Imagine").\n` +
-    `3) Beats 2–${maxShots} "voText" must each be 12–17 crisp documentary words matching the exact sceneId.\n` +
+    `3) Beats 2–${maxShots} "voText" must each be 12–17 crisp documentary words matching the exact sceneId and active historical era (${era}).\n` +
     `4) Do NOT pick SHIP_SINKING or any NAVAL/maritime scene on landlocked theaters (ladakh, city_skyline, inland ridges).\n` +
     `5) Do NOT pick FIELD_HOSPITAL_TENT or MEDIC_EVAC unless voText explicitly depicts medics, triage, or wounded evacuation.\n` +
     `6) Do not repeat sceneIds across beats, and vary cameraMode & lighting tension across beats (escalating from setup to impact climax).\n` +
     `7) Keep focal subjects framed cleanly between yNorm 0.28 and 0.63 so y=0.15 and y=0.67 Shorts caption safe zones remain unobstructed.\n\n` +
     `TOPIC BRIEF: ${brief}\n\n` +
-    `CATALOG (${SCENE_CATALOG.length} scenes):\n${catalog}`
+    `ERA-ALLOWED CATALOG (${SCENE_CATALOG.filter((d) => isSceneAllowedInEra(d.id, era)).length} scenes):\n${catalog}`
   );
 }
 
@@ -563,12 +697,13 @@ async function requestServerScript(
   brief: string,
   maxShots: number,
   scenarioId?: ScenarioId,
+  era: HistoricalEra = 'MODERN',
 ): Promise<{ beats: DirectorBeatInput[]; source: 'groq' | 'gemini' }> {
   const res = await fetch('/api/director/script', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      prompt: buildDirectorPrompt(brief, maxShots, scenarioId),
+      prompt: buildDirectorPrompt(brief, maxShots, scenarioId, era),
     }),
   });
   const data = (await res.json().catch(() => ({}))) as {
@@ -703,9 +838,10 @@ export function planShotsLocally(
   brief: string,
   maxShots = 8,
   scenarioId?: ScenarioId,
+  era: HistoricalEra = 'MODERN',
 ): ShotCue[] {
-  const raw = buildLocalBeats(brief, maxShots, scenarioId);
-  return validateDirectorBeats(raw, { brief, scenarioId, maxShots }).shots;
+  const raw = buildLocalBeats(brief, maxShots, scenarioId, era);
+  return validateDirectorBeats(raw, { brief, scenarioId, era, maxShots }).shots;
 }
 
 export async function planShots(
@@ -713,12 +849,14 @@ export async function planShots(
   opts: PlanOptions = {},
 ): Promise<DirectorPlan> {
   const maxShots = opts.maxShots ?? 8;
+  const era = opts.era ?? 'MODERN';
   opts.onProgress?.('Drafting 8-beat script…', 0.14);
 
-  const { beats: rawBeats, source } = await requestServerScript(brief, maxShots, opts.scenarioId);
+  const { beats: rawBeats, source } = await requestServerScript(brief, maxShots, opts.scenarioId, era);
   const validated = validateDirectorBeats(rawBeats, {
     brief,
     scenarioId: opts.scenarioId,
+    era,
     maxShots,
   });
 

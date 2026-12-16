@@ -150,6 +150,66 @@ export function buildNewspaperSpecForScene(
       ? deriveHeadlineFromText(script, base.headline)
       : base.headline;
 
+  const padPools: Record<string, { side: string; left: string; right: string }> = {
+    NEWSPAPER_PEACE: {
+      side:
+        'Delegation aides confirmed round-the-clock hotline verification teams will oversee staged pullback corridors while regional capitals pause emergency readiness drills.',
+      left:
+        'Senior military liaisons signed phased disengagement protocols inside closed chambers after marathon overnight mediation, pulling forward armored formations back from contested firing lines before dawn.',
+      right:
+        'Diplomatic observers cautioned that tactical radars remain on standby while phased troop withdrawals, airspace reopening, and ceasefire monitoring teams deploy over the coming forty-eight hours across sensitive frontier checkpoints.',
+    },
+    NEWSPAPER_CEASEFIRE: {
+      side:
+        'Joint monitoring posts along key mountain passes reported quiet skies as artillery crews stepped down from red-alert launch posture.',
+      left:
+        'Opposing field commanders acknowledged the stand-down order at 06:00 local time, halting counter-battery exchanges that had kept civilian corridors and forward airbases locked down through the night.',
+      right:
+        'Humanitarian relief convoys and power-grid engineers staged near arterial highways while military attaches audited buffer-zone compliance and warned that any border incursion would trigger immediate readiness.',
+    },
+    NEWSPAPER_WAR: {
+      side:
+        'Air-defense batteries elevated live canisters near metropolitan corridors as forward logistics depots shifted onto emergency wartime rail schedules.',
+      left:
+        'Armored columns, mobile howitzer batteries, and air-defense detachments rolled toward contested border sectors overnight after emergency cabinet briefings authorized full theater mobilization across land and sea.',
+      right:
+        'Commercial air corridors emptied along the frontier while maritime task groups steamed under strict radio silence and financial exchanges braced for sovereign risk spikes across energy and defense indices.',
+    },
+    NEWSPAPER_TARIFFS: {
+      side:
+        'Customs portals issued immediate compliance schedules affecting semiconductors, industrial alloys, and strategic maritime freight across major transshipment hubs.',
+      left:
+        'Treasury and trade ministries unveiled sweeping reciprocal duties overnight, rattling global commodity desks as importers scrambled to reroute cargo manifests before the new customs window closed.',
+      right:
+        'Maritime insurers raised war-and-trade risk premiums along key chokepoints while central bank analysts warned of tightening supply chains, currency volatility, and retaliatory measures within days.',
+    },
+    NEWSPAPER_FLASH: {
+      side:
+        'Early-warning telemetry stations tracked rapid vector spikes along the northern ridge while hotlines between rival command bunkers stayed continuously manned.',
+      left:
+        'Perimeter radar arrays registered sudden high-readiness movements before sunrise, prompting interceptor squadrons to scramble on quick-reaction alert while mobile air-defense regiments locked onto contested skies.',
+      right:
+        'Senior defense aides convened emergency strategy briefings inside hardened command rooms as satellite overpasses relayed real-time thermal imagery of armored columns staging along frontier supply roads.',
+    },
+  };
+  const pad = padPools[norm] ?? padPools.NEWSPAPER_FLASH;
+
+  const ensureFullColumn = (lead: string, extraA: string, extraB: string, minWords = 52): string => {
+    const cleanLead = lead.trim();
+    const parts = cleanLead ? [cleanLead] : [];
+    const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+    let combined = parts.join(' ');
+    if (wordCount(combined) < minWords && !combined.includes(extraA.slice(0, 24))) {
+      parts.push(extraA);
+      combined = parts.join(' ');
+    }
+    if (wordCount(combined) < minWords && !combined.includes(extraB.slice(0, 24))) {
+      parts.push(extraB);
+      combined = parts.join(' ');
+    }
+    return combined;
+  };
+
   if (!script) {
     return {
       masthead: base.masthead,
@@ -158,9 +218,9 @@ export function buildNewspaperSpecForScene(
       headline,
       subhead: base.subhead,
       sideHeading: base.sideHeading,
-      sideBody: base.sideBody,
-      bodyLeft: base.bodyLeft,
-      bodyRight: base.bodyRight,
+      sideBody: ensureFullColumn(base.sideBody, pad.side, '', 36),
+      bodyLeft: ensureFullColumn(base.bodyLeft, pad.left, base.sideBody, 54),
+      bodyRight: ensureFullColumn(base.bodyRight, pad.right, pad.side, 54),
       photoCaption: base.photoCaption,
       stamp: base.stamp,
     };
@@ -168,41 +228,39 @@ export function buildNewspaperSpecForScene(
 
   const sentences = splitScriptSentences(script);
   const words = script.split(/\s+/);
-  let bodyLeft = base.bodyLeft;
-  let bodyRight = base.bodyRight;
-  let sideBody = base.sideBody;
   let subhead = base.subhead;
+  let rawSide = base.sideBody;
+  let rawLeft = script;
+  let rawRight = base.bodyRight;
 
   if (sentences.length >= 3) {
     subhead = sentences[0].toUpperCase();
-    sideBody = sentences[1];
+    rawSide = sentences[1];
     const rest = sentences.slice(2).join(' ');
     const mid = Math.ceil(rest.length / 2);
     const splitAt = rest.indexOf(' ', mid);
     if (splitAt > 0) {
-      bodyLeft = rest.slice(0, splitAt).trim();
-      bodyRight = rest.slice(splitAt + 1).trim() || base.bodyRight;
+      rawLeft = rest.slice(0, splitAt).trim();
+      rawRight = rest.slice(splitAt + 1).trim() || base.bodyRight;
     } else {
-      bodyLeft = rest;
-      bodyRight = sentences[0];
+      rawLeft = rest;
+      rawRight = base.bodyRight;
     }
   } else if (sentences.length === 2) {
     subhead = sentences[0].toUpperCase();
-    sideBody = sentences[0];
-    bodyLeft = sentences[1];
-    bodyRight = `${sentences[0]} ${base.sideBody}`;
+    rawSide = sentences[1];
+    rawLeft = script;
+    rawRight = base.bodyRight;
   } else if (words.length > 10) {
-    const chunkA = Math.ceil(words.length * 0.45);
-    const chunkB = Math.ceil(words.length * 0.72);
-    subhead = `${words.slice(0, Math.min(10, words.length)).join(' ').toUpperCase()}`;
-    bodyLeft = words.slice(0, chunkA).join(' ');
-    bodyRight = words.slice(chunkA, chunkB).join(' ') || script;
-    sideBody = words.slice(chunkB).join(' ') || script;
+    subhead = `${words.slice(0, Math.min(11, words.length)).join(' ').toUpperCase()}`;
+    rawSide = base.sideBody;
+    rawLeft = script;
+    rawRight = base.bodyRight;
   } else {
     subhead = script.toUpperCase();
-    sideBody = script;
-    bodyLeft = script;
-    bodyRight = base.bodyRight;
+    rawSide = base.sideBody;
+    rawLeft = script;
+    rawRight = base.bodyRight;
   }
 
   return {
@@ -212,9 +270,9 @@ export function buildNewspaperSpecForScene(
     headline,
     subhead,
     sideHeading: base.sideHeading,
-    sideBody,
-    bodyLeft,
-    bodyRight,
+    sideBody: ensureFullColumn(rawSide, pad.side, base.sideBody, 38),
+    bodyLeft: ensureFullColumn(rawLeft, pad.left, base.bodyLeft, 56),
+    bodyRight: ensureFullColumn(rawRight, pad.right, base.bodyRight, 56),
     photoCaption: base.photoCaption,
     stamp: base.stamp,
   };
@@ -414,7 +472,7 @@ function buildNewspaperOffscreen(spec: NewspaperSpec): HTMLCanvasElement {
   const sideLines = wrapTextLines(dp, sideText, rw).slice(0, 11);
   sideLines.forEach((ln, i) => dp.fillText(ln, rx, hy + 52 + i * 24));
 
-  // Bottom 2-column body
+  // Bottom 2-column body (rich 8-10 lines per column, bounded neatly inside frame)
   const by = hy + hh + 48;
   dp.beginPath();
   dp.moveTo(56, by - 12);
@@ -425,28 +483,31 @@ function buildNewspaperOffscreen(spec: NewspaperSpec): HTMLCanvasElement {
 
   dp.font = '19px Georgia, serif';
   const colW = PW / 2 - 84;
+  const maxLinesPerCol = Math.max(6, Math.floor((PH - 72 - (by + 20)) / 27));
   const leftLines = wrapTextLines(
     dp,
     spec.bodyLeft ?? 'At 05:58 AM, the capital woke to an ordinary morning. Two minutes later, a single tripwire flare 740 kilometers north triggered automated early-warning radars on both sides of the ridge.',
     colW,
-  ).slice(0, 10);
+  ).slice(0, maxLinesPerCol);
   const rightLines = wrapTextLines(
     dp,
     spec.bodyRight ?? 'Underground command bunkers initiated seal checklists while AWACS sweeps painted the basin in crimson lock-on cones. Every second counts before the next escalation.',
     colW,
-  ).slice(0, 10);
+  ).slice(0, maxLinesPerCol);
 
   leftLines.forEach((ln, i) => dp.fillText(ln, 62, by + 18 + i * 27));
   rightLines.forEach((ln, i) => dp.fillText(ln, PW / 2 + 22, by + 18 + i * 27));
 
-  // Clean corner rubber stamp (top-right margin, never overlapping text)
+  // Crisp angled rubber stamp on lower-right corner of the halftone photo (zero masthead overlap)
   dp.save();
-  dp.translate(PW - 155, 86);
-  dp.rotate(-0.18);
-  dp.strokeStyle = 'rgba(185,28,28,0.85)';
-  dp.lineWidth = 3.5;
+  dp.translate(hx + hw - 112, hy + hh - 38);
+  dp.rotate(-0.14);
+  dp.fillStyle = 'rgba(255, 248, 235, 0.88)';
+  dp.fillRect(-98, -24, 196, 48);
+  dp.strokeStyle = 'rgba(185,28,28,0.92)';
+  dp.lineWidth = 3.8;
   dp.strokeRect(-98, -24, 196, 48);
-  dp.fillStyle = 'rgba(185,28,28,0.88)';
+  dp.fillStyle = 'rgba(185,28,28,0.94)';
   dp.font = '900 20px ui-monospace, "Liberation Mono", monospace';
   dp.textAlign = 'center';
   dp.fillText((spec.stamp ?? 'FLASH · URGENT').toUpperCase(), 0, 7);
@@ -504,15 +565,17 @@ export function renderNewspaperBroadsheet(
 
   const sheet = buildNewspaperOffscreen(spec);
 
-  // Smooth roll-in / unfold ease-out (0.0 -> 0.42s)
+  // Smooth roll-in / unfold ease-out (0.0 -> 0.42s), scaled cleanly for both 9:16 and 16:9
+  const isLandscape = w > h;
   const enterP = Math.min(1, Math.max(0, t / 0.42));
   const easeOut = 1 - Math.pow(1 - enterP, 3);
-  const slideY = (1 - easeOut) * 260;
-  const scale = 0.88 + 0.12 * easeOut + Math.sin(t * 0.9) * 0.004;
+  const slideY = (1 - easeOut) * (isLandscape ? 160 : 260);
+  const fitScale = isLandscape ? Math.min((w * 0.56) / sheet.width, (h * 0.8) / sheet.height) : 1.0;
+  const scale = fitScale * (0.88 + 0.12 * easeOut + Math.sin(t * 0.9) * 0.004);
   const rot = -0.03 + (1 - easeOut) * 0.06;
 
   ctx.save();
-  ctx.translate(w * 0.5, h * 0.46 + slideY);
+  ctx.translate(w * 0.5, h * (isLandscape ? 0.545 : 0.46) + slideY);
   ctx.rotate(rot);
   ctx.scale(scale, scale);
 
@@ -524,18 +587,28 @@ export function renderNewspaperBroadsheet(
   ctx.drawImage(sheet, -sheet.width / 2, -sheet.height / 2);
   ctx.restore();
 
-  // RoughJS hand-drawn red marker circle around headline (animates in 0.38s -> 0.95s)
-  if (t > 0.38) {
-    const scribbleP = Math.min(1, (t - 0.38) / 0.55);
+  // RoughJS hand-drawn red marker double-underline beneath the headline (clear of masthead & stamp)
+  if (t > 0.35) {
+    const scribbleP = Math.min(1, (t - 0.35) / 0.5);
+    const hlWords = spec.headline.trim().split(/\s+/).length;
+    const isTwoLineHeadline = spec.headline.trim().length > 22 && hlWords > 3;
+    const underlineY = -sheet.height / 2 + (isTwoLineHeadline ? 295 : 238);
     ctx.save();
     ctx.globalAlpha = scribbleP;
     const rc = rough.canvas(ctx.canvas);
-    rc.ellipse(0, -sheet.height / 2 + 258, 660, 88, {
+    rc.line(-290, underlineY, 290, underlineY - 3, {
       stroke: '#dc2626',
       strokeWidth: 5.5,
-      roughness: 2.2,
-      bowing: 1.8,
+      roughness: 1.9,
+      bowing: 1.4,
       seed: 7,
+    });
+    rc.line(-265, underlineY + 9, 265, underlineY + 6, {
+      stroke: '#dc2626',
+      strokeWidth: 3.4,
+      roughness: 1.7,
+      bowing: 1.2,
+      seed: 11,
     });
     ctx.restore();
   }

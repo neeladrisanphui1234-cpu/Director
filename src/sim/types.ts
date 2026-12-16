@@ -169,6 +169,18 @@ export interface SceneSpec {
   subtitle?: string;
 }
 
+export type HistoricalEra = 'WWI' | 'WWII' | 'MODERN';
+export type AspectRatioMode = '9:16' | '16:9';
+
+export function getCanvasDimensions(aspectRatio: AspectRatioMode = '9:16'): {
+  width: number;
+  height: number;
+} {
+  return aspectRatio === '16:9'
+    ? { width: 1920, height: 1080 }
+    : { width: 1080, height: 1920 };
+}
+
 export type MapUnitKind = 'troop_jet' | 'missile' | 'carrier' | 'radar_sweep';
 
 export interface MapSpec {
@@ -176,6 +188,14 @@ export interface MapSpec {
   to: string;
   unit?: MapUnitKind;
   label?: string;
+  /** Optional intermediate regions or [lon, lat] waypoints for smooth spline camera pans. */
+  waypoints?: Array<string | [number, number]>;
+  /** Draw glowing animated History-Lore flanking pincer arrows along the assault corridor. */
+  pincers?: boolean;
+  /** Draw animated dashed contested frontline arc (or custom [lon, lat] / region polyline). */
+  frontline?: boolean | Array<string | [number, number]>;
+  /** Optional zoom multiplier (0.55 - 1.85) for globe framing. */
+  zoomLevel?: number;
 }
 
 export interface NewspaperSpec {

@@ -450,9 +450,25 @@ function resolveTargetSimTime(sceneId: SceneId, t: number, effectiveDuration: nu
   return Math.max(0, t);
 }
 
+let widescreenStageCanvas: HTMLCanvasElement | null = null;
+let widescreenStageCtx: CanvasRenderingContext2D | null = null;
+
+function getWidescreenStage(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (typeof document === 'undefined') return null;
+  if (!widescreenStageCanvas) {
+    widescreenStageCanvas = document.createElement('canvas');
+    widescreenStageCanvas.width = 1080;
+    widescreenStageCanvas.height = 1920;
+    widescreenStageCtx = widescreenStageCanvas.getContext('2d');
+  }
+  if (!widescreenStageCtx) return null;
+  widescreenStageCtx.clearRect(0, 0, 1080, 1920);
+  return { canvas: widescreenStageCanvas, ctx: widescreenStageCtx };
+}
+
 /**
- * Renders any `SIM_*` or `FORGE:*` scene onto a 1080×1920 context using a cached headless
- * `BattleEngine` + `BattleRenderer` stepped cleanly in `1/60s` increments.
+ * Renders any `SIM_*` or `FORGE:*` scene onto either 1080×1920 or 1920×1080 context
+ * using a cached headless `BattleEngine` + `BattleRenderer` stepped cleanly in `1/60s` increments.
  */
 export function renderLiveSimScene(
   ctx: CanvasRenderingContext2D,
@@ -501,5 +517,47 @@ export function renderLiveSimScene(
     slot.simT = targetSimT;
   }
 
-  slot.renderer.render(ctx, slot.engine);
+  const cw = ctx.canvas.width || 1080;
+  const ch = ctx.canvas.height || 1920;
+  if (cw <= ch) {
+    slot.renderer.render(ctx, slot.engine);
+    return;
+  }
+
+  const stage = getWidescreenStage();
+  if (!stage) {
+    slot.renderer.render(ctx, slot.engine);
+    return;
+  }
+
+  slot.renderer.render(stage.ctx, slot.engine);
+
+  // Focal action band crop (y=250..1470 from 1080x1920) centered cleanly in 1920x1080
+  // with seamless horizontal edge-bleed flanks (no black pillarbars)
+  const sy = 250;
+  const sh = 1220;
+  const scale = ch / sh;
+  const destW = Math.round(1080 * scale);
+  const destX = Math.round((cw - destW) * 0.5);
+  const edgeSlice = 72;
+
+  ctx.save();
+  ctx.clearRect(0, 0, cw, ch);
+  if (destX > 0) {
+    ctx.drawImage(stage.canvas, 0, sy, edgeSlice, sh, 0, 0, destX + 2, ch);
+    ctx.drawImage(stage.canvas, 1080 - edgeSlice, sy, edgeSlice, sh, destX + destW - 2, 0, cw - (destX + destW) + 2, ch);
+    const leftShade = ctx.createLinearGradient(0, 0, destX, 0);
+    leftShade.addColorStop(0, 'rgba(6, 10, 18, 0.48)');
+    leftShade.addColorStop(1, 'rgba(6, 10, 18, 0)');
+    ctx.fillStyle = leftShade;
+    ctx.fillRect(0, 0, destX, ch);
+
+    const rightShade = ctx.createLinearGradient(destX + destW, 0, cw, 0);
+    rightShade.addColorStop(0, 'rgba(6, 10, 18, 0)');
+    rightShade.addColorStop(1, 'rgba(6, 10, 18, 0.48)');
+    ctx.fillStyle = rightShade;
+    ctx.fillRect(destX + destW, 0, cw - (destX + destW), ch);
+  }
+  ctx.drawImage(stage.canvas, 0, sy, 1080, sh, destX, 0, destW, ch);
+  ctx.restore();
 }

@@ -1,22 +1,32 @@
-import type { ChartSpec, NewspaperSpec } from '../sim/types';
+import {
+  getCanvasDimensions,
+  type AspectRatioMode,
+  type BeatGrade,
+  type CameraMode,
+  type ChartSpec,
+  type Faction,
+  type FactionTheme,
+  type HistoricalEra,
+  type MapSpec,
+  type NewspaperSpec,
+  type ScenarioId,
+  type SceneSpec,
+  type StylePreset,
+} from '../sim/types';
 import { buildNewspaperSpecForScene, isNewspaperSceneId, renderNewspaperBroadsheet } from '../sim/newspaperRenderer';
 import { buildChartSpecForScene, isChartSceneId, renderAnimatedChartBeat } from '../sim/chartRenderer';
 import { ArrayBufferTarget as Mp4ArrayBufferTarget, Muxer as Mp4Muxer } from 'mp4-muxer';
 import { SoundEngine, type AudioPresetId } from '../audio/SoundEngine';
-import type {
-  BeatGrade,
-  CameraMode,
-  Faction,
-  FactionTheme,
-  MapSpec,
-  ScenarioId,
-  SceneSpec,
-  StylePreset,
-} from '../sim/types';
 import { drawStaticFlagRect, withAlpha } from '../sim/factionFlags';
 import { getCountryByThemeId, resolveFactionTheme } from '../sim/factionThemes';
 import { SCENE_H, SCENE_W, drawArchetype, type SceneRenderOptions } from '../sim/sceneArchetypes';
-import { SCENE_CATALOG, getSceneById, type SceneId } from '../sim/sceneCatalog';
+import {
+  SCENE_CATALOG,
+  applyEraGuardrails,
+  getSceneById,
+  sanitizeSceneSpecForEra,
+  type SceneId,
+} from '../sim/sceneCatalog';
 import { computeVoxGlobeCamera, renderVoxGlobeMapBeat } from '../sim/worldMapData';
 import { disposeLiveSimCache, isLiveSimScene, renderLiveSimScene } from './LiveSimBridge';
 
@@ -130,13 +140,17 @@ export interface VoxStyleConfig {
   transitionStyle: SceneTransitionStyle;
   stylePreset?: StylePreset;
   theaterLabel?: string;
+  era?: HistoricalEra;
+  aspectRatio?: AspectRatioMode;
 }
 
 export const DEFAULT_VOX_STYLE: VoxStyleConfig = {
   arrowStyle: 'hidden',
   badgeStyle: 'vox_pill',
-  transitionStyle: 'ink_bleed',
+  transitionStyle: 'crossfade',
   stylePreset: 'BORDERLANDS_INK',
+  era: 'MODERN',
+  aspectRatio: '9:16',
 };
 
 export interface ProductionRenderOptions extends SceneRenderOptions {
@@ -152,6 +166,8 @@ export interface ProductionRenderOptions extends SceneRenderOptions {
   cameraMode?: CameraMode | string;
   grade?: BeatGrade;
   stylePreset?: StylePreset;
+  era?: HistoricalEra;
+  aspectRatio?: AspectRatioMode;
   sceneSpec?: SceneSpec;
   mapSpec?: MapSpec;
   newspaperSpec?: NewspaperSpec;
@@ -171,6 +187,8 @@ export interface ShotCue {
   cameraMode?: CameraMode | string;
   /** Optional per-beat color/optics grade. */
   grade?: BeatGrade;
+  /** Optional per-beat historical era override (WWI | WWII | MODERN). */
+  era?: HistoricalEra;
   /** Optional per-beat country/faction override pair (e.g. ["INDIA", "PAKISTAN"]). */
   flags?: string[];
   /** Optional explicit SFX hint from JSON manifest (e.g. "tank_cannon", "jet_flyby", "radar_ping"). */
@@ -230,6 +248,8 @@ export interface Mp4ExportOptions {
   burnInCaptions?: boolean;
   silent?: boolean;
   audioPreset?: AudioPresetId;
+  era?: HistoricalEra;
+  aspectRatio?: AspectRatioMode;
   signal?: AbortSignal;
   onProgress?: (p: Mp4ExportProgress) => void;
 }
@@ -246,63 +266,162 @@ export interface Mp4ExportResult {
 
 export const PRODUCTION_W = SCENE_W;
 export const PRODUCTION_H = SCENE_H;
-const TRANSITION_SEC = 0.42;
+const TRANSITION_SEC = 0.22;
 const MATCH_CUT_SEC = 0.30;
 const INK = '#090d16';
 
 let pooledTransitionCanvas: HTMLCanvasElement | null = null;
 let pooledTransitionCtx: CanvasRenderingContext2D | null = null;
 
-function getPooledCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+function getPooledCanvas(
+  w = PRODUCTION_W,
+  h = PRODUCTION_H,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (typeof document === 'undefined') return null;
   if (!pooledTransitionCanvas) {
     pooledTransitionCanvas = document.createElement('canvas');
-    pooledTransitionCanvas.width = PRODUCTION_W;
-    pooledTransitionCanvas.height = PRODUCTION_H;
+  }
+  if (pooledTransitionCanvas.width !== w || pooledTransitionCanvas.height !== h) {
+    pooledTransitionCanvas.width = w;
+    pooledTransitionCanvas.height = h;
+    pooledTransitionCtx = pooledTransitionCanvas.getContext('2d');
+  }
+  if (!pooledTransitionCtx) {
     pooledTransitionCtx = pooledTransitionCanvas.getContext('2d');
   }
   if (!pooledTransitionCtx) return null;
-  pooledTransitionCtx.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+  pooledTransitionCtx.clearRect(0, 0, w, h);
   return { canvas: pooledTransitionCanvas, ctx: pooledTransitionCtx };
 }
 
 let pooledOutgoingCanvas: HTMLCanvasElement | null = null;
 let pooledOutgoingCtx: CanvasRenderingContext2D | null = null;
 
-function getOutgoingCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+function getOutgoingCanvas(
+  w = PRODUCTION_W,
+  h = PRODUCTION_H,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (typeof document === 'undefined') return null;
   if (!pooledOutgoingCanvas) {
     pooledOutgoingCanvas = document.createElement('canvas');
-    pooledOutgoingCanvas.width = PRODUCTION_W;
-    pooledOutgoingCanvas.height = PRODUCTION_H;
+  }
+  if (pooledOutgoingCanvas.width !== w || pooledOutgoingCanvas.height !== h) {
+    pooledOutgoingCanvas.width = w;
+    pooledOutgoingCanvas.height = h;
+    pooledOutgoingCtx = pooledOutgoingCanvas.getContext('2d');
+  }
+  if (!pooledOutgoingCtx) {
     pooledOutgoingCtx = pooledOutgoingCanvas.getContext('2d');
   }
   if (!pooledOutgoingCtx) return null;
-  pooledOutgoingCtx.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+  pooledOutgoingCtx.clearRect(0, 0, w, h);
   return { canvas: pooledOutgoingCanvas, ctx: pooledOutgoingCtx };
 }
 
 let pooledExportCanvas: HTMLCanvasElement | null = null;
 let pooledExportCtx: CanvasRenderingContext2D | null = null;
 
-function getExportCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+function getExportCanvas(
+  w = PRODUCTION_W,
+  h = PRODUCTION_H,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (typeof document === 'undefined') return null;
   if (!pooledExportCanvas) {
     pooledExportCanvas = document.createElement('canvas');
-    pooledExportCanvas.width = PRODUCTION_W;
-    pooledExportCanvas.height = PRODUCTION_H;
+  }
+  if (pooledExportCanvas.width !== w || pooledExportCanvas.height !== h) {
+    pooledExportCanvas.width = w;
+    pooledExportCanvas.height = h;
+    pooledExportCtx = pooledExportCanvas.getContext('2d');
+  }
+  if (!pooledExportCtx) {
     pooledExportCtx = pooledExportCanvas.getContext('2d');
   }
   if (!pooledExportCtx) return null;
-  pooledExportCtx.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+  pooledExportCtx.clearRect(0, 0, w, h);
   return { canvas: pooledExportCanvas, ctx: pooledExportCtx };
+}
+
+let pooledArchetypeStageCanvas: HTMLCanvasElement | null = null;
+let pooledArchetypeStageCtx: CanvasRenderingContext2D | null = null;
+
+function getArchetypeStageCanvas(): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+} | null {
+  if (typeof document === 'undefined') return null;
+  if (!pooledArchetypeStageCanvas) {
+    pooledArchetypeStageCanvas = document.createElement('canvas');
+    pooledArchetypeStageCanvas.width = SCENE_W;
+    pooledArchetypeStageCanvas.height = SCENE_H;
+    pooledArchetypeStageCtx = pooledArchetypeStageCanvas.getContext('2d');
+  }
+  if (!pooledArchetypeStageCtx) {
+    pooledArchetypeStageCtx = pooledArchetypeStageCanvas.getContext('2d');
+  }
+  if (!pooledArchetypeStageCtx) return null;
+  pooledArchetypeStageCtx.clearRect(0, 0, SCENE_W, SCENE_H);
+  return { canvas: pooledArchetypeStageCanvas, ctx: pooledArchetypeStageCtx };
+}
+
+function compositeArchetypeStageWidescreen(
+  stageCanvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+): void {
+  const sy = 250;
+  const sh = 1220;
+  const scale = h / sh;
+  const destW = Math.round(SCENE_W * scale);
+  const destX = Math.round((w - destW) * 0.5);
+  const edgeSlice = 72;
+
+  ctx.save();
+  ctx.clearRect(0, 0, w, h);
+  if (destX > 0) {
+    ctx.drawImage(stageCanvas, 0, sy, edgeSlice, sh, 0, 0, destX + 2, h);
+    ctx.drawImage(
+      stageCanvas,
+      SCENE_W - edgeSlice,
+      sy,
+      edgeSlice,
+      sh,
+      destX + destW - 2,
+      0,
+      w - (destX + destW) + 2,
+      h,
+    );
+    const leftShade = ctx.createLinearGradient(0, 0, destX, 0);
+    leftShade.addColorStop(0, 'rgba(6, 10, 18, 0.52)');
+    leftShade.addColorStop(1, 'rgba(6, 10, 18, 0)');
+    ctx.fillStyle = leftShade;
+    ctx.fillRect(0, 0, destX, h);
+
+    const rightShade = ctx.createLinearGradient(destX + destW, 0, w, 0);
+    rightShade.addColorStop(0, 'rgba(6, 10, 18, 0)');
+    rightShade.addColorStop(1, 'rgba(6, 10, 18, 0.52)');
+    ctx.fillStyle = rightShade;
+    ctx.fillRect(destX + destW, 0, w - (destX + destW), h);
+  }
+  ctx.drawImage(stageCanvas, 0, sy, SCENE_W, sh, destX, 0, destW, h);
+  ctx.restore();
 }
 
 /** Clears pooled offscreen export/transition surfaces and live sim caches between batch clips so mobile RAM stays lean. */
 export function clearPooledExportCanvases(): void {
-  pooledExportCtx?.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
-  pooledTransitionCtx?.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
-  pooledOutgoingCtx?.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+  if (pooledExportCanvas && pooledExportCtx) {
+    pooledExportCtx.clearRect(0, 0, pooledExportCanvas.width, pooledExportCanvas.height);
+  }
+  if (pooledTransitionCanvas && pooledTransitionCtx) {
+    pooledTransitionCtx.clearRect(0, 0, pooledTransitionCanvas.width, pooledTransitionCanvas.height);
+  }
+  if (pooledOutgoingCanvas && pooledOutgoingCtx) {
+    pooledOutgoingCtx.clearRect(0, 0, pooledOutgoingCanvas.width, pooledOutgoingCanvas.height);
+  }
+  if (pooledArchetypeStageCanvas && pooledArchetypeStageCtx) {
+    pooledArchetypeStageCtx.clearRect(0, 0, SCENE_W, SCENE_H);
+  }
   disposeLiveSimCache();
 }
 
@@ -379,9 +498,12 @@ function drawVoxFactionBadges(
   style: FactionBadgeStyle,
   themes: ProductionThemes,
   theaterLabel?: string,
+  w = PRODUCTION_W,
+  h = PRODUCTION_H,
 ): void {
   if (style === 'off') return;
 
+  const isLandscape = w > h;
   const blueCountry = getCountryByThemeId(themes.blue.id);
   const redCountry = getCountryByThemeId(themes.red.id);
   const blueCode = blueCountry?.iso ?? 'BLU';
@@ -392,18 +514,18 @@ function drawVoxFactionBadges(
   ctx.save();
 
   if (style === 'vox_pill') {
-    const barW = 860;
-    const barH = 74;
-    const x = (PRODUCTION_W - barW) * 0.5;
-    const y = 74;
+    const barW = isLandscape ? 920 : 860;
+    const barH = isLandscape ? 66 : 74;
+    const x = (w - barW) * 0.5;
+    const y = isLandscape ? 32 : 74;
 
     // Editorial shadow + matte dark slate card
     ctx.fillStyle = 'rgba(9, 13, 22, 0.48)';
-    drawRoundedRect(ctx, x + 5, y + 6, barW, barH, 37);
+    drawRoundedRect(ctx, x + 5, y + 6, barW, barH, barH * 0.5);
     ctx.fill();
 
     ctx.fillStyle = 'rgba(13, 18, 29, 0.92)';
-    drawRoundedRect(ctx, x, y, barW, barH, 37);
+    drawRoundedRect(ctx, x, y, barW, barH, barH * 0.5);
     ctx.fill();
     ctx.strokeStyle = 'rgba(248, 250, 252, 0.2)';
     ctx.lineWidth = 2.5;
@@ -411,7 +533,7 @@ function drawVoxFactionBadges(
 
     // Accent split bottom trim (Blue left / Red right)
     ctx.save();
-    drawRoundedRect(ctx, x, y, barW, barH, 37);
+    drawRoundedRect(ctx, x, y, barW, barH, barH * 0.5);
     ctx.clip();
     ctx.fillStyle = themes.blue.primary;
     ctx.fillRect(x, y + barH - 6, barW * 0.5, 6);
@@ -420,7 +542,7 @@ function drawVoxFactionBadges(
     ctx.restore();
 
     // Blue flag + name
-    drawStaticFlagRect(ctx, themes.blue, x + 22, y + 18, 56, 36, 'blue');
+    drawStaticFlagRect(ctx, themes.blue, x + 22, y + (barH - 36) * 0.5, 56, 36, 'blue');
     ctx.font = '800 24px "Space Grotesk", "Oswald", system-ui, sans-serif';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
@@ -428,14 +550,14 @@ function drawVoxFactionBadges(
     ctx.fillText(blueName.slice(0, 15), x + 92, y + barH * 0.5 - 1);
 
     // Center VS crest
-    const cx = PRODUCTION_W * 0.5;
+    const cx = w * 0.5;
     ctx.fillStyle = '#facc15';
     ctx.font = '900 20px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.fillText('VS', cx, y + barH * 0.5 - 1);
 
     // Red flag + name (right aligned)
-    drawStaticFlagRect(ctx, themes.red, x + barW - 78, y + 18, 56, 36, 'red');
+    drawStaticFlagRect(ctx, themes.red, x + barW - 78, y + (barH - 36) * 0.5, 56, 36, 'red');
     ctx.font = '800 24px "Space Grotesk", "Oswald", system-ui, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillStyle = '#f8fafc';
@@ -446,10 +568,10 @@ function drawVoxFactionBadges(
       ctx.font = '700 16px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
-      ctx.fillText(theaterLabel.toUpperCase(), cx, y + barH + 24);
+      ctx.fillText(theaterLabel.toUpperCase(), cx, y + barH + 22);
     }
   } else if (style === 'minimal_flag') {
-    const y = 78;
+    const y = isLandscape ? 36 : 78;
     // Left minimal flag tag
     drawStaticFlagRect(ctx, themes.blue, 54, y, 54, 34, 'blue');
     ctx.font = '800 24px "Oswald", system-ui, sans-serif';
@@ -462,17 +584,17 @@ function drawVoxFactionBadges(
     ctx.fillText(`${blueCode} · ${blueName.slice(0, 13)}`, 120, y + 18);
 
     // Right minimal flag tag
-    drawStaticFlagRect(ctx, themes.red, PRODUCTION_W - 108, y, 54, 34, 'red');
+    drawStaticFlagRect(ctx, themes.red, w - 108, y, 54, 34, 'red');
     ctx.textAlign = 'right';
-    ctx.strokeText(`${redName.slice(0, 13)} · ${redCode}`, PRODUCTION_W - 120, y + 18);
+    ctx.strokeText(`${redName.slice(0, 13)} · ${redCode}`, w - 120, y + 18);
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(`${redName.slice(0, 13)} · ${redCode}`, PRODUCTION_W - 120, y + 18);
+    ctx.fillText(`${redName.slice(0, 13)} · ${redCode}`, w - 120, y + 18);
   } else if (style === 'military_hud') {
-    const y = 70;
-    const boxW = 350;
+    const y = isLandscape ? 30 : 70;
+    const boxW = isLandscape ? 380 : 350;
     const boxH = 68;
     const lx = 46;
-    const rx = PRODUCTION_W - 46 - boxW;
+    const rx = w - 46 - boxW;
 
     const drawHudCard = (bx: number, theme: FactionTheme, code: string, name: string, side: Faction) => {
       ctx.fillStyle = 'rgba(6, 12, 20, 0.82)';
@@ -513,7 +635,7 @@ function drawVoxFactionBadges(
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(250, 204, 21, 0.92)';
-      ctx.fillText(theaterLabel.toUpperCase(), PRODUCTION_W * 0.5, y + boxH + 22);
+      ctx.fillText(theaterLabel.toUpperCase(), w * 0.5, y + boxH + 22);
     }
   }
 
@@ -532,6 +654,8 @@ function compositeSceneTransition(
   themes: ProductionThemes,
   matchCutAnchor?: { x: number; y: number },
   outgoingCanvas?: HTMLCanvasElement,
+  w = PRODUCTION_W,
+  h = PRODUCTION_H,
 ): void {
   const u = clamp01(p);
   const ease = easeOutCubic(u);
@@ -541,8 +665,8 @@ function compositeSceneTransition(
     case 'match_cut_zoom': {
       // 0.30s Ease-in-out match-cut zoom anchored at target map pin -> 2.5D scene settle
       const io = easeInOutCubic(u);
-      const ax = matchCutAnchor?.x ?? PRODUCTION_W * 0.5;
-      const ay = matchCutAnchor?.y ?? PRODUCTION_H * 0.46;
+      const ax = matchCutAnchor?.x ?? w * 0.5;
+      const ay = matchCutAnchor?.y ?? h * 0.46;
 
       if (outgoingCanvas) {
         const outScale = 1 + io * 2.4;
@@ -557,41 +681,29 @@ function compositeSceneTransition(
       const inScale = 0.72 + io * 0.28;
       ctx.save();
       ctx.globalAlpha = Math.min(1, io * 1.25);
-      ctx.translate(PRODUCTION_W * 0.5, PRODUCTION_H * 0.5);
+      ctx.translate(w * 0.5, h * 0.5);
       ctx.scale(inScale, inScale);
-      ctx.drawImage(incomingCanvas, -PRODUCTION_W * 0.5, -PRODUCTION_H * 0.5);
+      ctx.drawImage(incomingCanvas, -w * 0.5, -h * 0.5);
       ctx.restore();
       break;
     }
 
     case 'ink_bleed': {
-      // Multi-lobe organic black ink blotch bleed expanding from center + corners to reveal incoming frame
+      // Smooth multi-lobe reveal without any abrupt dark INK slam over the outgoing beat
       const lobes: Array<[number, number, number]> = [
-        [PRODUCTION_W * 0.5, PRODUCTION_H * 0.48, 1.0],
-        [PRODUCTION_W * 0.18, PRODUCTION_H * 0.22, 0.82],
-        [PRODUCTION_W * 0.84, PRODUCTION_H * 0.28, 0.78],
-        [PRODUCTION_W * 0.24, PRODUCTION_H * 0.78, 0.85],
-        [PRODUCTION_W * 0.78, PRODUCTION_H * 0.76, 0.88],
+        [w * 0.5, h * 0.48, 1.0],
+        [w * 0.18, h * 0.22, 0.85],
+        [w * 0.84, h * 0.28, 0.82],
+        [w * 0.24, h * 0.78, 0.86],
+        [w * 0.78, h * 0.76, 0.88],
       ];
-      const maxR = Math.hypot(PRODUCTION_W, PRODUCTION_H) * 0.68;
+      const maxR = Math.hypot(w, h) * 0.68;
 
-      // Dark Borderlands ink rim slightly ahead of the reveal mask
       ctx.save();
+      ctx.globalAlpha = 0.25 + 0.75 * ease;
       ctx.beginPath();
       for (const [lx, ly, mult] of lobes) {
-        const r = Math.max(0, (ease * 1.14 - (1 - mult) * 0.22) * maxR);
-        ctx.moveTo(lx + r, ly);
-        ctx.arc(lx, ly, r, 0, Math.PI * 2);
-      }
-      ctx.fillStyle = INK;
-      ctx.fill();
-      ctx.restore();
-
-      // Clipped incoming scene inside the expanding organic ink lobes
-      ctx.save();
-      ctx.beginPath();
-      for (const [lx, ly, mult] of lobes) {
-        const r = Math.max(0, (ease * 1.08 - 0.045 - (1 - mult) * 0.22) * maxR);
+        const r = Math.max(0, (ease * 1.12 - (1 - mult) * 0.18) * maxR);
         ctx.moveTo(lx + r, ly);
         ctx.arc(lx, ly, r, 0, Math.PI * 2);
       }
@@ -602,79 +714,65 @@ function compositeSceneTransition(
     }
 
     case 'diagonal_wipe': {
-      const slant = 380;
-      const edgeX = -slant + ease * (PRODUCTION_W + slant * 2);
+      const slant = 340;
+      const edgeX = -slant + ease * (w + slant * 2);
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(edgeX, 0);
-      ctx.lineTo(edgeX - slant, PRODUCTION_H);
-      ctx.lineTo(0, PRODUCTION_H);
+      ctx.lineTo(edgeX - slant, h);
+      ctx.lineTo(0, h);
       ctx.closePath();
       ctx.clip();
       ctx.drawImage(incomingCanvas, 0, 0);
       ctx.restore();
 
-      // Crisp Vox editorial diagonal slash accent line
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 28;
+      ctx.strokeStyle = withAlpha(themes.blue.highlight, 0.7);
+      ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.moveTo(edgeX, -20);
-      ctx.lineTo(edgeX - slant, PRODUCTION_H + 20);
-      ctx.stroke();
-
-      ctx.strokeStyle = themes.blue.highlight;
-      ctx.lineWidth = 9;
-      ctx.beginPath();
-      ctx.moveTo(edgeX, -20);
-      ctx.lineTo(edgeX - slant, PRODUCTION_H + 20);
+      ctx.lineTo(edgeX - slant, h + 20);
       ctx.stroke();
       break;
     }
 
     case 'zoom_punch': {
-      const scale = 1.18 - ease * 0.18;
+      // Gentle smooth crossfade with subtle 1.04 -> 1.0 settle (no abrupt slam)
+      const scale = 1.04 - ease * 0.04;
       ctx.globalAlpha = ease;
-      ctx.translate(PRODUCTION_W * 0.5, PRODUCTION_H * 0.5);
+      ctx.translate(w * 0.5, h * 0.5);
       ctx.scale(scale, scale);
-      ctx.drawImage(incomingCanvas, -PRODUCTION_W * 0.5, -PRODUCTION_H * 0.5);
+      ctx.drawImage(incomingCanvas, -w * 0.5, -h * 0.5);
       break;
     }
 
     case 'glitch_cut': {
-      const bands = 14;
-      const bh = PRODUCTION_H / bands;
-      const jitterStrength = Math.sin(u * Math.PI) * 78;
+      // Soft clean strip dissolve without harsh flash bars
+      const bands = 12;
+      const bh = h / bands;
       for (let i = 0; i < bands; i++) {
         const thresh = ((i * 37) % 100) / 100;
-        const showIncoming = u >= thresh * 0.65;
-        if (!showIncoming) continue;
-        const shift = ((i % 2 === 0 ? 1 : -1) * jitterStrength * ((i % 3) + 1)) / 2;
+        const bandAlpha = clamp01((u - thresh * 0.5) / 0.45);
+        if (bandAlpha <= 0) continue;
+        ctx.globalAlpha = bandAlpha;
         ctx.drawImage(
           incomingCanvas,
           0,
           i * bh,
-          PRODUCTION_W,
+          w,
           bh + 1,
-          shift,
+          0,
           i * bh,
-          PRODUCTION_W,
+          w,
           bh + 1,
         );
-      }
-      // Brief chromatic scan accent bars at peak tear
-      if (u > 0.12 && u < 0.88) {
-        ctx.fillStyle = withAlpha(themes.blue.highlight, 0.22 * Math.sin(u * Math.PI));
-        ctx.fillRect(0, PRODUCTION_H * (0.2 + u * 0.5), PRODUCTION_W, 18);
-        ctx.fillStyle = withAlpha(themes.red.highlight, 0.22 * Math.sin(u * Math.PI));
-        ctx.fillRect(0, PRODUCTION_H * (0.75 - u * 0.45), PRODUCTION_W, 12);
       }
       break;
     }
 
     case 'crossfade':
     default: {
-      ctx.globalAlpha = u;
+      ctx.globalAlpha = easeInOutCubic(u);
       ctx.drawImage(incomingCanvas, 0, 0);
       break;
     }
@@ -700,22 +798,25 @@ function drawShortsVoCaption(
   title: string,
   subtitle: string,
   themes: ProductionThemes,
+  w = PRODUCTION_W,
+  h = PRODUCTION_H,
 ): void {
   const cleanTitle = title.trim();
   const cleanSub = subtitle.trim();
   if (!cleanTitle && !cleanSub) return;
 
-  const x = 64;
-  const w = 856;
-  const h = cleanSub ? 140 : 104;
-  const y = cleanSub ? 1280 : 1300;
+  const isLandscape = w > h;
+  const boxW = isLandscape ? Math.min(1180, w - 180) : 856;
+  const x = isLandscape ? (w - boxW) * 0.5 : 64;
+  const boxH = isLandscape ? (cleanSub ? 124 : 92) : cleanSub ? 140 : 104;
+  const y = isLandscape ? h - boxH - 42 : cleanSub ? 1280 : 1300;
   ctx.save();
   ctx.fillStyle = 'rgba(5, 8, 14, 0.66)';
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 10);
+  ctx.roundRect(x, y, boxW, boxH, 10);
   ctx.fill();
 
-  const bw = w / 2;
+  const bw = boxW / 2;
   ctx.fillStyle = themes.blue.primary;
   ctx.fillRect(x, y, bw, 6);
   ctx.fillStyle = themes.red.primary;
@@ -726,22 +827,24 @@ function drawShortsVoCaption(
   ctx.lineJoin = 'round';
 
   if (cleanTitle) {
-    ctx.font = '800 66px "Barlow Condensed", sans-serif';
+    ctx.font = isLandscape
+      ? '800 56px "Barlow Condensed", sans-serif'
+      : '800 66px "Barlow Condensed", sans-serif';
     ctx.lineWidth = 8;
     ctx.strokeStyle = INK;
-    const ty = cleanSub ? y + 68 : y + 74;
-    ctx.strokeText(cleanTitle, x + 24, ty, w - 48);
+    const ty = cleanSub ? y + (isLandscape ? 60 : 68) : y + (isLandscape ? 66 : 74);
+    ctx.strokeText(cleanTitle, x + 24, ty, boxW - 48);
     ctx.fillStyle = '#f5c542';
-    ctx.fillText(cleanTitle, x + 24, ty, w - 48);
+    ctx.fillText(cleanTitle, x + 24, ty, boxW - 48);
   }
 
   if (cleanSub) {
     ctx.font = '700 28px "JetBrains Mono", monospace';
     ctx.lineWidth = 5;
     ctx.strokeStyle = INK;
-    ctx.strokeText(cleanSub, x + 24, y + 116, w - 48);
+    ctx.strokeText(cleanSub, x + 24, y + boxH - 22, boxW - 48);
     ctx.fillStyle = '#f1f5f9';
-    ctx.fillText(cleanSub, x + 24, y + 116, w - 48);
+    ctx.fillText(cleanSub, x + 24, y + boxH - 22, boxW - 48);
   }
   ctx.restore();
 }
@@ -770,6 +873,8 @@ function applyArchetypeCameraTransform(
   cameraMode: string | undefined,
   animT: number,
   animDur: number,
+  w = PRODUCTION_W,
+  h = PRODUCTION_H,
 ): void {
   const mode = resolveCameraMode(cameraMode);
   const u = clamp01(animT / Math.max(0.5, animDur));
@@ -777,8 +882,8 @@ function applyArchetypeCameraTransform(
   const handheldX = Math.sin(animT * 1.45) * 4.2 + Math.cos(animT * 2.75 + 0.6) * 1.8;
   const handheldY = Math.cos(animT * 1.15) * 3.4 + Math.sin(animT * 2.35) * 1.5;
   const handheldRoll = Math.sin(animT * 0.95 + 0.4) * 0.0042;
-  const cx = PRODUCTION_W * 0.5;
-  const cy = PRODUCTION_H * 0.45;
+  const cx = w * 0.5;
+  const cy = h * 0.45;
 
   if (!mode || mode === 'LOCKED_WIDE' || mode === 'TACTICAL_MAP') {
     if (mode !== 'TACTICAL_MAP') {
@@ -833,6 +938,8 @@ function applyBeatGradePostPass(
   grade: BeatGrade | undefined,
   t: number,
   alreadyAppliedBySim: boolean,
+  w = PRODUCTION_W,
+  h = PRODUCTION_H,
 ): void {
   if (!grade || grade === 'STANDARD') return;
 
@@ -840,86 +947,86 @@ function applyBeatGradePostPass(
   if (grade === 'NVG_GREEN' && !alreadyAppliedBySim) {
     ctx.globalCompositeOperation = 'saturation';
     ctx.fillStyle = '#808080';
-    ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+    ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = '#071a0c';
-    ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+    ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = '#39ff14';
-    ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+    ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = 'rgba(4, 14, 6, 0.22)';
     const offset = Math.floor((t * 40) % 6);
-    for (let sy = offset; sy < PRODUCTION_H; sy += 6) {
-      ctx.fillRect(0, sy, PRODUCTION_W, 2);
+    for (let sy = offset; sy < h; sy += 6) {
+      ctx.fillRect(0, sy, w, 2);
     }
 
     const vig = ctx.createRadialGradient(
-      PRODUCTION_W * 0.5,
-      PRODUCTION_H * 0.46,
-      360,
-      PRODUCTION_W * 0.5,
-      PRODUCTION_H * 0.46,
-      820,
+      w * 0.5,
+      h * 0.46,
+      Math.min(w, h) * 0.32,
+      w * 0.5,
+      h * 0.46,
+      Math.max(w, h) * 0.6,
     );
     vig.addColorStop(0, 'rgba(7, 26, 12, 0)');
     vig.addColorStop(0.75, 'rgba(5, 16, 8, 0.44)');
     vig.addColorStop(1, 'rgba(2, 6, 4, 0.92)');
     ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+    ctx.fillRect(0, 0, w, h);
   } else if (grade === 'FLIR_WHOT' && !alreadyAppliedBySim) {
     ctx.globalCompositeOperation = 'saturation';
     ctx.fillStyle = '#808080';
-    ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+    ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = '#2d3b4e';
-    ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+    ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = 'screen';
     ctx.fillStyle = 'rgba(215, 228, 244, 0.14)';
-    ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+    ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = 'rgba(10, 14, 20, 0.24)';
-    for (let sy = 0; sy < PRODUCTION_H; sy += 8) {
-      ctx.fillRect(0, sy, PRODUCTION_W, 1.5);
+    for (let sy = 0; sy < h; sy += 8) {
+      ctx.fillRect(0, sy, w, 1.5);
     }
   } else if (grade === 'NOIR_BORDER') {
     ctx.globalCompositeOperation = 'saturation';
     ctx.fillStyle = '#808080';
-    ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+    ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = '#9aa6b8';
-    ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+    ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = 'source-over';
     const vig = ctx.createRadialGradient(
-      PRODUCTION_W * 0.5,
-      PRODUCTION_H * 0.5,
-      340,
-      PRODUCTION_W * 0.5,
-      PRODUCTION_H * 0.5,
-      960,
+      w * 0.5,
+      h * 0.5,
+      Math.min(w, h) * 0.3,
+      w * 0.5,
+      h * 0.5,
+      Math.max(w, h) * 0.65,
     );
     vig.addColorStop(0, 'rgba(5, 8, 14, 0)');
     vig.addColorStop(1, 'rgba(5, 8, 14, 0.58)');
     ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+    ctx.fillRect(0, 0, w, h);
 
     // Crisp cinematic Noir frame border & corner brackets
     ctx.fillStyle = INK;
-    ctx.fillRect(0, 0, PRODUCTION_W, 24);
-    ctx.fillRect(0, PRODUCTION_H - 24, PRODUCTION_W, 24);
-    ctx.fillRect(0, 0, 18, PRODUCTION_H);
-    ctx.fillRect(PRODUCTION_W - 18, 0, 18, PRODUCTION_H);
+    ctx.fillRect(0, 0, w, 24);
+    ctx.fillRect(0, h - 24, w, 24);
+    ctx.fillRect(0, 0, 18, h);
+    ctx.fillRect(w - 18, 0, 18, h);
     ctx.strokeStyle = 'rgba(248, 250, 252, 0.32)';
     ctx.lineWidth = 2;
-    ctx.strokeRect(20, 26, PRODUCTION_W - 40, PRODUCTION_H - 52);
+    ctx.strokeRect(20, 26, w - 40, h - 52);
   }
   ctx.restore();
 }
@@ -927,6 +1034,8 @@ function applyBeatGradePostPass(
 function applyStylePresetArchetypePostPass(
   ctx: CanvasRenderingContext2D,
   stylePreset: StylePreset | undefined,
+  w = PRODUCTION_W,
+  h = PRODUCTION_H,
 ): void {
   if (stylePreset !== 'WAR_DOC_MUTED') return;
   // Subtle tungsten warmth kiss on top of native WAR_DOC_MUTED slate/ash archetype rendering
@@ -934,7 +1043,7 @@ function applyStylePresetArchetypePostPass(
   ctx.globalCompositeOperation = 'screen';
   ctx.globalAlpha = 0.08;
   ctx.fillStyle = '#f59e0b';
-  ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+  ctx.fillRect(0, 0, w, h);
   ctx.restore();
 }
 
@@ -945,7 +1054,19 @@ function drawBaseSceneWithOverlays(
   themes: ProductionThemes,
   opts: ProductionRenderOptions,
 ): void {
-  const def = getSceneById(sceneId, opts.sceneSpec);
+  const vox = opts.voxStyle ?? DEFAULT_VOX_STYLE;
+  const activeStyle = opts.stylePreset ?? vox.stylePreset ?? 'BORDERLANDS_INK';
+  const activeEra = opts.era ?? vox.era ?? 'MODERN';
+  const guarded =
+    !opts.mapSpec && activeEra !== 'MODERN'
+      ? applyEraGuardrails(sceneId, activeEra, opts.narration ?? opts.titleOverride ?? '')
+      : { sceneId };
+  const effectiveSceneId = guarded.sceneId;
+  const effectiveSpec =
+    opts.sceneSpec && activeEra !== 'MODERN'
+      ? sanitizeSceneSpecForEra(opts.sceneSpec, activeEra)
+      : opts.sceneSpec;
+  const def = getSceneById(effectiveSceneId, effectiveSpec);
   const pacing = opts.pacing ?? 'standard';
   const preset = PACING_PRESETS[pacing] ?? PACING_PRESETS.standard;
   const effectiveDuration = Math.max(
@@ -955,65 +1076,66 @@ function drawBaseSceneWithOverlays(
   // Scale internal animation timeline cleanly with pacing without changing shot duration or caption sync
   const animT = Math.max(0, t) * preset.motionScale;
   const animDur = effectiveDuration * preset.motionScale;
-  const vox = opts.voxStyle ?? DEFAULT_VOX_STYLE;
-  const activeStyle = opts.stylePreset ?? vox.stylePreset ?? 'BORDERLANDS_INK';
+  const fallbackDims = getCanvasDimensions(opts.aspectRatio ?? vox.aspectRatio);
+  const w = ctx.canvas.width || fallbackDims.width;
+  const h = ctx.canvas.height || fallbackDims.height;
   const title = opts.titleOverride ?? def.label.toUpperCase();
   const subtitle = opts.subtitleOverride ?? def.subtitle;
   const activeNewspaperSpec =
     opts.newspaperSpec ??
-    (isNewspaperSceneId(sceneId)
-      ? buildNewspaperSpecForScene(sceneId, opts.titleOverride || undefined)
+    (isNewspaperSceneId(effectiveSceneId)
+      ? buildNewspaperSpecForScene(effectiveSceneId, opts.titleOverride || undefined)
       : undefined);
   const activeChartSpec =
     opts.chartSpec ??
-    (isChartSceneId(sceneId)
-      ? buildChartSpecForScene(sceneId, opts.titleOverride || undefined, undefined, themes)
+    (isChartSceneId(effectiveSceneId)
+      ? buildChartSpecForScene(effectiveSceneId, opts.titleOverride || undefined, undefined, themes)
       : undefined);
-  const isSim = !activeNewspaperSpec && !activeChartSpec && !opts.mapSpec && isLiveSimScene(sceneId);
+  const isSim = !activeNewspaperSpec && !activeChartSpec && !opts.mapSpec && isLiveSimScene(effectiveSceneId);
   const resolvedCam = resolveCameraMode(opts.cameraMode);
 
   ctx.save();
-  ctx.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
+  ctx.clearRect(0, 0, w, h);
   const burnInCaptions = opts.burnInCaptions ?? false;
   if (activeNewspaperSpec) {
-    renderNewspaperBroadsheet(ctx, PRODUCTION_W, PRODUCTION_H, activeNewspaperSpec, animT);
-    applyBeatGradePostPass(ctx, opts.grade, animT, false);
+    renderNewspaperBroadsheet(ctx, w, h, activeNewspaperSpec, animT);
+    applyBeatGradePostPass(ctx, opts.grade, animT, false, w, h);
     if (burnInCaptions && (title || subtitle)) {
-      drawShortsVoCaption(ctx, title, subtitle, themes);
+      drawShortsVoCaption(ctx, title, subtitle, themes, w, h);
     }
   } else if (activeChartSpec) {
     renderAnimatedChartBeat(
       ctx,
-      PRODUCTION_W,
-      PRODUCTION_H,
+      w,
+      h,
       activeChartSpec,
       animT,
       animDur,
       themes,
       activeStyle,
     );
-    applyBeatGradePostPass(ctx, opts.grade, animT, false);
+    applyBeatGradePostPass(ctx, opts.grade, animT, false, w, h);
     if (burnInCaptions && (title || subtitle)) {
-      drawShortsVoCaption(ctx, title, subtitle, themes);
+      drawShortsVoCaption(ctx, title, subtitle, themes, w, h);
     }
   } else if (opts.mapSpec) {
     renderVoxGlobeMapBeat(
       ctx,
-      PRODUCTION_W,
-      PRODUCTION_H,
+      w,
+      h,
       opts.mapSpec,
       animT,
       animDur,
       themes,
       activeStyle,
     );
-    applyStylePresetArchetypePostPass(ctx, activeStyle);
-    applyBeatGradePostPass(ctx, opts.grade, animT, false);
+    applyStylePresetArchetypePostPass(ctx, activeStyle, w, h);
+    applyBeatGradePostPass(ctx, opts.grade, animT, false, w, h);
     if (burnInCaptions && (title || subtitle)) {
-      drawShortsVoCaption(ctx, title, subtitle, themes);
+      drawShortsVoCaption(ctx, title, subtitle, themes, w, h);
     }
   } else if (isSim) {
-    renderLiveSimScene(ctx, sceneId, animT, animDur, themes, {
+    renderLiveSimScene(ctx, effectiveSceneId, animT, animDur, themes, {
       scenarioId: opts.scenarioId,
       theaterLabel: vox.theaterLabel,
       cacheTag: opts.titleOverride !== undefined ? 'seq' : 'preview',
@@ -1021,42 +1143,72 @@ function drawBaseSceneWithOverlays(
       grade: opts.grade,
       stylePreset: activeStyle,
     });
-    applyBeatGradePostPass(ctx, opts.grade, animT, true);
+    applyBeatGradePostPass(ctx, opts.grade, animT, true, w, h);
     if (burnInCaptions) {
-      drawShortsVoCaption(ctx, title, subtitle, themes);
+      drawShortsVoCaption(ctx, title, subtitle, themes, w, h);
     }
   } else {
-    ctx.save();
-    applyArchetypeCameraTransform(ctx, opts.cameraMode, animT, animDur);
-    drawArchetype(
-      def.archetype,
-      ctx,
-      animT,
-      animDur,
-      themes,
-      {
-        variant: def.id,
-        light: def.light,
-        title,
-        subtitle,
-      },
-      {
-        ...opts,
-        stylePreset: activeStyle,
-        sceneSpec: opts.sceneSpec ?? def.sceneSpec,
-        narration: opts.narration,
-        cameraMode: opts.cameraMode,
-      },
-    );
-    ctx.restore();
-    applyStylePresetArchetypePostPass(ctx, activeStyle);
-    applyBeatGradePostPass(ctx, opts.grade, animT, false);
+    const archetypeOpts: SceneRenderOptions = {
+      ...opts,
+      stylePreset: activeStyle,
+      era: activeEra,
+      sceneSpec: effectiveSpec ?? def.sceneSpec,
+      narration: opts.narration,
+      cameraMode: opts.cameraMode,
+    };
+
+    if (w > h) {
+      const stage = getArchetypeStageCanvas();
+      if (stage) {
+        stage.ctx.save();
+        applyArchetypeCameraTransform(stage.ctx, opts.cameraMode, animT, animDur, SCENE_W, SCENE_H);
+        drawArchetype(
+          def.archetype,
+          stage.ctx,
+          animT,
+          animDur,
+          themes,
+          {
+            variant: def.id,
+            light: def.light,
+            title: burnInCaptions ? title : '',
+            subtitle: burnInCaptions ? subtitle : '',
+          },
+          { ...archetypeOpts, burnInCaptions: false },
+        );
+        stage.ctx.restore();
+        compositeArchetypeStageWidescreen(stage.canvas, ctx, w, h);
+        if (burnInCaptions && (title || subtitle)) {
+          drawShortsVoCaption(ctx, title, subtitle, themes, w, h);
+        }
+      }
+    } else {
+      ctx.save();
+      applyArchetypeCameraTransform(ctx, opts.cameraMode, animT, animDur, w, h);
+      drawArchetype(
+        def.archetype,
+        ctx,
+        animT,
+        animDur,
+        themes,
+        {
+          variant: def.id,
+          light: def.light,
+          title,
+          subtitle,
+        },
+        archetypeOpts,
+      );
+      ctx.restore();
+    }
+    applyStylePresetArchetypePostPass(ctx, activeStyle, w, h);
+    applyBeatGradePostPass(ctx, opts.grade, animT, false, w, h);
   }
-  drawVoxFactionBadges(ctx, vox.badgeStyle, themes, vox.theaterLabel);
+  drawVoxFactionBadges(ctx, vox.badgeStyle, themes, vox.theaterLabel, w, h);
   ctx.restore();
 }
 
-/** Render one scene at local time `t` (seconds) onto a 1080×1920 context. */
+/** Render one scene at local time `t` (seconds) onto the target canvas (`1080×1920` or `1920×1080`). */
 export function renderProductionScene(
   ctx: CanvasRenderingContext2D,
   sceneId: SceneId,
@@ -1064,19 +1216,6 @@ export function renderProductionScene(
   themes: ProductionThemes,
   opts: ProductionRenderOptions = {},
 ): void {
-  const vox = opts.voxStyle ?? DEFAULT_VOX_STYLE;
-  if (opts.showEntryTransition && t >= 0 && t < TRANSITION_SEC) {
-    const pooled = getPooledCanvas();
-    if (pooled) {
-      drawBaseSceneWithOverlays(pooled.ctx, sceneId, t, themes, opts);
-      ctx.save();
-      ctx.fillStyle = INK;
-      ctx.fillRect(0, 0, PRODUCTION_W, PRODUCTION_H);
-      compositeSceneTransition(ctx, pooled.canvas, t / TRANSITION_SEC, vox.transitionStyle, themes);
-      ctx.restore();
-      return;
-    }
-  }
   drawBaseSceneWithOverlays(ctx, sceneId, t, themes, opts);
 }
 
@@ -1098,6 +1237,8 @@ function buildShotRenderOpts(
   themes: ProductionThemes,
   scenarioId?: ScenarioId,
   burnInCaptions?: boolean,
+  era?: HistoricalEra,
+  aspectRatio?: AspectRatioMode,
 ): ProductionRenderOptions {
   const newspaperSpec =
     shot.newspaperSpec ??
@@ -1116,6 +1257,8 @@ function buildShotRenderOpts(
     voxStyle,
     scenarioId,
     burnInCaptions,
+    era: shot.era ?? era ?? voxStyle.era ?? 'MODERN',
+    aspectRatio: aspectRatio ?? voxStyle.aspectRatio ?? '9:16',
     cameraMode: shot.cameraMode,
     grade: shot.grade,
     sceneSpec: shot.sceneSpec,
@@ -1144,7 +1287,14 @@ export function renderShotList(
   voxStyle: VoxStyleConfig = DEFAULT_VOX_STYLE,
   scenarioId?: ScenarioId,
   burnInCaptions?: boolean,
+  era?: HistoricalEra,
+  aspectRatio?: AspectRatioMode,
 ): number {
+  const activeAspect = aspectRatio ?? voxStyle.aspectRatio ?? (ctx.canvas.width > ctx.canvas.height ? '16:9' : '9:16');
+  const dims = getCanvasDimensions(activeAspect);
+  const w = ctx.canvas.width || dims.width;
+  const h = ctx.canvas.height || dims.height;
+
   let start = 0;
   for (let i = 0; i < shots.length; i++) {
     const dur =
@@ -1164,12 +1314,13 @@ export function renderShotList(
         shotThemes,
         scenarioId,
         burnInCaptions,
+        era,
+        activeAspect,
       );
 
-      // Opening entry bleed-in on Beat 1
       renderProductionScene(ctx, shots[i].sceneId, local, shotThemes, {
         ...baseOpts,
-        showEntryTransition: isBeatOne,
+        showEntryTransition: false,
       });
 
       const useMatchCut =
@@ -1177,7 +1328,7 @@ export function renderShotList(
       const transSec = useMatchCut ? MATCH_CUT_SEC : TRANSITION_SEC;
       const remain = dur - local;
       if (remain < transSec && i + 1 < shots.length) {
-        const pooled = getPooledCanvas();
+        const pooled = getPooledCanvas(w, h);
         if (pooled) {
           const nextShot = shots[i + 1];
           const nextThemes = resolveShotThemes(nextShot, themes);
@@ -1204,27 +1355,29 @@ export function renderShotList(
               nextThemes,
               scenarioId,
               burnInCaptions,
+              era,
+              activeAspect,
             ),
           );
 
           let matchCutAnchor: { x: number; y: number } | undefined;
           let outgoingCanvas: HTMLCanvasElement | undefined;
           if (useMatchCut) {
-            const outPool = getOutgoingCanvas();
+            const outPool = getOutgoingCanvas(w, h);
             if (outPool) {
               drawBaseSceneWithOverlays(outPool.ctx, shots[i].sceneId, local, shotThemes, baseOpts);
               outgoingCanvas = outPool.canvas;
             }
             if (shots[i].mapSpec) {
               const cam = computeVoxGlobeCamera(
-                PRODUCTION_W,
-                PRODUCTION_H,
+                w,
+                h,
                 shots[i].mapSpec!,
                 clamp01(local / Math.max(0.5, dur)),
               );
               matchCutAnchor = { x: cam.toScreen.x, y: cam.toScreen.y };
             } else {
-              matchCutAnchor = { x: PRODUCTION_W * 0.5, y: PRODUCTION_H * 0.46 };
+              matchCutAnchor = { x: w * 0.5, y: h * 0.46 };
             }
           }
 
@@ -1236,6 +1389,8 @@ export function renderShotList(
             nextThemes,
             matchCutAnchor,
             outgoingCanvas,
+            w,
+            h,
           );
         }
       }
@@ -1254,11 +1409,19 @@ export function renderSceneThumbnail(
   h = 192,
   opts?: ProductionRenderOptions,
 ): string {
-  const full = getPooledCanvas();
+  const aspect = opts?.aspectRatio ?? opts?.voxStyle?.aspectRatio ?? (w > h ? '16:9' : '9:16');
+  const fullDims = getCanvasDimensions(aspect);
+  const full = getPooledCanvas(fullDims.width, fullDims.height);
   const thumb = getThumbCanvas(w, h);
   if (!full || !thumb) return '';
   const def = getSceneById(sceneId);
-  renderProductionScene(full.ctx, sceneId, (opts?.durationOverride ?? def.durationSec) * 0.55, themes, opts);
+  renderProductionScene(
+    full.ctx,
+    sceneId,
+    (opts?.durationOverride ?? def.durationSec) * 0.55,
+    themes,
+    { ...opts, aspectRatio: aspect },
+  );
   thumb.ctx.drawImage(full.canvas, 0, 0, w, h);
   return thumb.canvas.toDataURL('image/jpeg', 0.82);
 }
@@ -1312,6 +1475,7 @@ async function selectMp4VideoConfig(
   width: number,
   height: number,
   fps: number,
+  targetDurationSec = 55,
 ): Promise<SupportedVideoCfg> {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
     throw new Error('WebCodecs VideoEncoder is not supported in this browser.');
@@ -1325,7 +1489,9 @@ async function selectMp4VideoConfig(
     'avc1.42E01F',
   ];
   const hwModes: HardwareAcceleration[] = ['prefer-hardware', 'no-preference', 'prefer-software'];
-  const bitrate = 12_000_000;
+  // Cap around 5.5–5.75 Mbps so 55s 1080x1920@60fps stays crisp (~38–42 MB) and safely under 45 MB
+  const durationCap = Math.floor((41_500_000 * 8) / Math.max(1, targetDurationSec) - 192_000);
+  const bitrate = Math.max(4_400_000, Math.min(5_750_000, durationCap));
 
   for (const codec of codecs) {
     for (const hardwareAcceleration of hwModes) {
@@ -1347,7 +1513,7 @@ async function selectMp4VideoConfig(
       }
     }
   }
-  throw new Error('No H.264 (AVC) VideoEncoder profile supported at 1080x1920@60fps.');
+  throw new Error(`No H.264 (AVC) VideoEncoder profile supported at ${width}x${height}@${fps}fps.`);
 }
 
 interface SupportedAudioCfg {
@@ -1409,6 +1575,8 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     burnInCaptions = false,
     silent = false,
     audioPreset,
+    era,
+    aspectRatio,
     signal,
     onProgress,
   } = opts;
@@ -1420,7 +1588,11 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     throw new Error('Export cancelled.');
   }
 
-  const exportCanvas = getExportCanvas();
+  const activeEra = era ?? voxStyle.era ?? 'MODERN';
+  const activeAspect = aspectRatio ?? voxStyle.aspectRatio ?? '9:16';
+  const dims = getCanvasDimensions(activeAspect);
+
+  const exportCanvas = getExportCanvas(dims.width, dims.height);
   if (!exportCanvas) {
     throw new Error('2D export canvas is unavailable.');
   }
@@ -1430,21 +1602,23 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
   const exactDurationSec = totalFrames / fps;
   const totalAudioSamples = Math.ceil(exactDurationSec * sampleRate);
 
+  const isSilentExport = Boolean(silent);
+
   onProgress?.({
     phase: 'audio',
     progress: 0.02,
     frame: 0,
     totalFrames,
-    message: silent ? 'Probing H.264 encoder (video-only silent mode)…' : 'Probing H.264 + AAC WebCodecs encoders…',
+    message: isSilentExport ? 'Probing H.264 encoder (video-only silent mode)…' : 'Probing H.264 + AAC WebCodecs encoders…',
   });
 
-  const videoCfg = await selectMp4VideoConfig(PRODUCTION_W, PRODUCTION_H, fps);
-  const audioCfg = silent ? null : await selectMp4AudioConfig(sampleRate, 2);
+  const videoCfg = await selectMp4VideoConfig(dims.width, dims.height, fps, exactDurationSec);
+  const audioCfg = isSilentExport ? null : await selectMp4AudioConfig(sampleRate, 2);
 
   if (signal?.aborted) throw new Error('Export cancelled.');
 
   let renderedAudio: AudioBuffer | null = null;
-  if (!silent) {
+  if (!isSilentExport) {
     onProgress?.({
       phase: 'audio',
       progress: 0.06,
@@ -1534,8 +1708,8 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     target,
     video: {
       codec: 'avc',
-      width: PRODUCTION_W,
-      height: PRODUCTION_H,
+      width: dims.width,
+      height: dims.height,
       frameRate: fps,
     },
     audio:
@@ -1565,8 +1739,8 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
   try {
     videoEncoder.configure({
       codec: videoCfg.codec,
-      width: PRODUCTION_W,
-      height: PRODUCTION_H,
+      width: dims.width,
+      height: dims.height,
       bitrate: videoCfg.bitrate,
       framerate: fps,
       hardwareAcceleration: videoCfg.hardwareAcceleration,
@@ -1640,7 +1814,18 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
       if (encoderError) throw encoderError;
 
       const t = frameIdx / fps;
-      renderShotList(exportCanvas.ctx, shots, t, themes, pacing, voxStyle, scenarioId, burnInCaptions);
+      renderShotList(
+        exportCanvas.ctx,
+        shots,
+        t,
+        themes,
+        pacing,
+        voxStyle,
+        scenarioId,
+        burnInCaptions,
+        activeEra,
+        activeAspect,
+      );
 
       while (videoEncoder.encodeQueueSize >= 4 && !signal?.aborted && !encoderError) {
         await yielder.yieldNow();

@@ -3,6 +3,8 @@ import {
   FORGE_MAPS,
   FORGE_UNITS,
   STYLE_PRESETS,
+  getCanvasDimensions,
+  type AspectRatioMode,
   type BeatGrade,
   type CameraMode,
   type CapturedClip,
@@ -12,6 +14,7 @@ import {
   type ForgeMapId,
   type ForgeUnitPreset,
   type HardwareLoadoutOverride,
+  type HistoricalEra,
   type MapSpec,
   NewspaperSpec,
   type OpticsMode,
@@ -24,6 +27,7 @@ import {
   HARDWARE_LOADOUT_OPTIONS,
   TACTICAL_LOADOUT_DOCTRINES,
   countCustomHardwareOverrides,
+  normalizeHistoricalEra,
   resolveCountryHardware,
   resolveCountryHardwareKey,
   type HardwareSlotKey,
@@ -50,12 +54,15 @@ import {
   SCENE_CATALOG,
   SCENE_GROUP_LABELS,
   SCENE_GROUP_ORDER,
+  applyEraGuardrails,
   formatForgeSceneId,
   getAllCatalogScenes,
   getSceneById,
   isForgeSceneId,
+  isSceneAllowedInEra,
   isSceneId,
   resolveOrComposeBeatScene,
+  sanitizeSceneSpecForEra,
   scenesInGroup,
   type SceneGroup,
   type SceneId,
@@ -64,8 +71,6 @@ import {
   DEFAULT_VOX_STYLE,
   PACING_ORDER,
   PACING_PRESETS,
-  PRODUCTION_H,
-  PRODUCTION_W,
   activeVoCaptionChunk,
   applyPacingToShots,
   clearPooledExportCanvases,
@@ -101,7 +106,7 @@ interface ProductionTabProps {
   scenarioId?: ScenarioId;
 }
 
-type StudioTabId = 'build' | 'preview' | 'export';
+type StudioTabId = 'build' | 'export';
 type SceneFilterGroup = 'ALL' | SceneGroup;
 
 const GROUP_SHORT_LABELS: Record<SceneGroup, string> = {
@@ -143,12 +148,12 @@ const BADGE_OPTIONS: Array<{ id: FactionBadgeStyle; label: string }> = [
 ];
 
 const TRANSITION_OPTIONS: Array<{ id: SceneTransitionStyle; label: string }> = [
+  { id: 'crossfade', label: 'Clean Crossfade' },
   { id: 'match_cut_zoom', label: 'Match-Cut Zoom (0.3s)' },
   { id: 'ink_bleed', label: 'Ink Bleed' },
   { id: 'diagonal_wipe', label: 'Diagonal Wipe' },
   { id: 'zoom_punch', label: 'Zoom Punch' },
   { id: 'glitch_cut', label: 'Glitch Cut' },
-  { id: 'crossfade', label: 'Crossfade' },
 ];
 
 function scenarioToTheater(scenarioId?: ScenarioId): ProductionTheaterId {
@@ -215,6 +220,18 @@ function normalizeCameraMode(raw?: string): CameraMode | undefined {
   return VALID_CAMERA_MODE_SET.has(upper) ? (upper as CameraMode) : undefined;
 }
 
+function normalizeAspectRatio(raw?: string): AspectRatioMode | undefined {
+  if (!raw) return undefined;
+  const clean = raw.trim().toLowerCase().replace(/\s+/g, '');
+  if (clean === '16:9' || clean === '16/9' || clean === '16x9' || clean === '1920x1080' || clean === 'landscape' || clean === 'widescreen') {
+    return '16:9';
+  }
+  if (clean === '9:16' || clean === '9/16' || clean === '9x16' || clean === '1080x1920' || clean === 'portrait' || clean === 'vertical' || clean === 'shorts') {
+    return '9:16';
+  }
+  return undefined;
+}
+
 function clampBeatDuration(val: number): number {
   return Number(Math.max(1.2, Math.min(6.0, val)).toFixed(2));
 }
@@ -266,10 +283,20 @@ export function ProductionTab({
   const [countryRegion, setCountryRegion] = useState<CountryRegion | 'All' | 'Tactical'>('All');
 
   const [pacing, setPacing] = useState<PacingPresetId>('standard');
+  const [era, setEra] = useState<HistoricalEra>('MODERN');
+  const eraRef = useRef<HistoricalEra>(era);
+  eraRef.current = era;
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('9:16');
+  const aspectRatioRef = useRef<AspectRatioMode>(aspectRatio);
+  aspectRatioRef.current = aspectRatio;
+  const canvasDims = useMemo(() => getCanvasDimensions(aspectRatio), [aspectRatio]);
+
   const [voxStyle, setVoxStyle] = useState<VoxStyleConfig>(() => ({
     ...DEFAULT_VOX_STYLE,
     stylePreset: stylePreset ?? DEFAULT_VOX_STYLE.stylePreset,
     theaterLabel: getProductionTheater(scenarioToTheater(scenarioId)).mapHeader,
+    era: 'MODERN',
+    aspectRatio: '9:16',
   }));
 
   const [shots, setShots] = useState<ShotCue[]>([]);
@@ -289,6 +316,8 @@ export function ProductionTab({
   const [exportProgress, setExportProgress] = useState(0);
   const [burnInCaptions, setBurnInCaptions] = useState(false);
   const [silentExport, setSilentExport] = useState(false);
+  const silentExportRef = useRef(silentExport);
+  silentExportRef.current = silentExport;
   const [audioPreset, setAudioPreset] = useState<AudioPresetId>('cinematic');
   const [voVolume, setVoVolume] = useState(1.0);
   const [sfxVolume, setSfxVolume] = useState(1.0);
@@ -681,6 +710,8 @@ export function ProductionTab({
         voxStyleRef.current,
         activeScenarioRef.current,
         burnInCaptions,
+        eraRef.current,
+        aspectRatioRef.current,
       );
       syncPreviewVo(t);
     } else {
@@ -691,7 +722,9 @@ export function ProductionTab({
         voxStyle: voxStyleRef.current,
         scenarioId: activeScenarioRef.current,
         burnInCaptions,
-        showEntryTransition: true,
+        era: eraRef.current,
+        aspectRatio: aspectRatioRef.current,
+        showEntryTransition: false,
       });
       syncSingleSceneSfx(t);
     }
@@ -845,6 +878,7 @@ export function ProductionTab({
     try {
       const plan = await generateScriptAndVoiceover(briefText, {
         scenarioId: activeTheater.scenarioId,
+        era: eraRef.current,
         maxShots: 8,
         onProgress: (msg, prog) => {
           setExportProgress(prog);
@@ -886,12 +920,14 @@ export function ProductionTab({
       setValidationNotes([]);
 
       const missingSet = new Set<string>();
+      const guardrailNotes: string[] = [];
       const newShots: ShotCue[] = [];
       let nextSilent = silentExport;
       let nextThemes = themesRef.current;
       let themesChanged = false;
       let composedCount = 0;
       let sourceLabel = 'Direct Screenplay Paste';
+      let activeManifestEra: HistoricalEra = eraRef.current;
 
       if (trimmed.startsWith('{')) {
         try {
@@ -903,6 +939,8 @@ export function ProductionTab({
             flags?: string[];
             theater?: string;
             stylePreset?: string;
+            era?: string;
+            aspectRatio?: string;
             silent?: boolean;
             hardwareA?: HardwareLoadoutOverride;
             hardwareB?: HardwareLoadoutOverride;
@@ -912,6 +950,7 @@ export function ProductionTab({
               durationSec?: number;
               cameraMode?: string;
               grade?: string;
+              era?: string;
               voText?: string;
               narration?: string;
               flags?: string[];
@@ -927,6 +966,25 @@ export function ProductionTab({
           if (manifestStyle) {
             setVoxStyle((prev) => ({ ...prev, stylePreset: manifestStyle }));
             onStylePresetChange?.(manifestStyle);
+          }
+
+          if (manifest.era) {
+            const manifestEra = normalizeHistoricalEra(manifest.era);
+            if (manifestEra) {
+              activeManifestEra = manifestEra;
+              eraRef.current = manifestEra;
+              setEra(manifestEra);
+              voxStyleRef.current = { ...voxStyleRef.current, era: manifestEra };
+              setVoxStyle((prev) => ({ ...prev, era: manifestEra }));
+            }
+          }
+
+          const manifestAspect = normalizeAspectRatio(manifest.aspectRatio);
+          if (manifestAspect) {
+            aspectRatioRef.current = manifestAspect;
+            setAspectRatio(manifestAspect);
+            voxStyleRef.current = { ...voxStyleRef.current, aspectRatio: manifestAspect };
+            setVoxStyle((prev) => ({ ...prev, aspectRatio: manifestAspect }));
           }
 
           const beats = Array.isArray(manifest.beats) ? manifest.beats : [];
@@ -1061,7 +1119,14 @@ export function ProductionTab({
 
           if (typeof manifest.silent === 'boolean') {
             nextSilent = manifest.silent;
+            silentExportRef.current = manifest.silent;
             setSilentExport(manifest.silent);
+            previewMutedRef.current = manifest.silent;
+            setPreviewMuted(manifest.silent);
+            if (manifest.silent) {
+              previewSoundRef.current?.stopAllSfx();
+              previewSoundRef.current?.setMuted(true);
+            }
           }
 
           const rootFlagPair = [rootFlagA, rootFlagB].filter((x): x is string => Boolean(x));
@@ -1072,16 +1137,25 @@ export function ProductionTab({
               Array.isArray(beat.flags) && beat.flags.length
                 ? beat.flags.map((f) => String(f).trim()).filter(Boolean)
                 : undefined;
+            const beatEra = (beat.era ? normalizeHistoricalEra(beat.era) : undefined) ?? activeManifestEra;
+            const guardedBeatSpec =
+              beat.sceneSpec && beatEra !== 'MODERN'
+                ? sanitizeSceneSpecForEra(beat.sceneSpec, beatEra)
+                : beat.sceneSpec;
 
             const resolved = resolveOrComposeBeatScene({
               sceneId: beat.sceneId,
               narration: narrationText,
-              sceneSpec: beat.sceneSpec,
+              sceneSpec: guardedBeatSpec,
               mapSpec: beat.mapSpec,
               flags: beatFlags ?? rootFlagPair,
               cameraMode: beat.cameraMode,
               beatIndex: i,
+              era: beatEra,
             });
+            if (resolved.guardrailNote) {
+              guardrailNotes.push(resolved.guardrailNote);
+            }
             if (resolved.composedNew) {
               composedCount += 1;
             }
@@ -1103,9 +1177,10 @@ export function ProductionTab({
               explicitDuration: hasDur,
               cameraMode: normalizeCameraMode(beat.cameraMode) ?? beat.cameraMode,
               grade: normalizeGrade(beat.grade),
+              era: beat.era ? normalizeHistoricalEra(beat.era) : undefined,
               flags: beatFlags,
               sfx: beat.sfx?.trim() || undefined,
-              sceneSpec: beat.sceneSpec ?? resolved.def.sceneSpec,
+              sceneSpec: guardedBeatSpec ?? resolved.def.sceneSpec,
               mapSpec: beat.mapSpec,
               newspaperSpec: autoNewspaperSpec,
               chartSpec: autoChartSpec,
@@ -1175,7 +1250,7 @@ export function ProductionTab({
             .replace(/\[[^\]]*\]\s*:?\s*/i, '')
             .trim();
 
-          let matchedSceneId: SceneId = 'AWACS_SWEEP';
+          let matchedSceneId: SceneId = eraRef.current === 'WWI' ? 'DOGFIGHT_FLARES' : eraRef.current === 'WWII' ? 'FIGHTER_WING_FLYPAST' : 'AWACS_SWEEP';
           let composedSceneSpec: SceneSpec | undefined;
           if (rawTagSceneId) {
             const resolved = resolveOrComposeBeatScene({
@@ -1183,20 +1258,28 @@ export function ProductionTab({
               narration: cleanedVo || undefined,
               cameraMode,
               beatIndex: i,
+              era: eraRef.current,
             });
+            if (resolved.guardrailNote) guardrailNotes.push(resolved.guardrailNote);
             if (resolved.composedNew) composedCount += 1;
             matchedSceneId = resolved.def.id;
             composedSceneSpec = resolved.def.sceneSpec;
           } else {
             const found = allSceneIds.find((id) => upper.includes(id));
             if (found) {
-              matchedSceneId = found;
+              const guardedFound = applyEraGuardrails(found, eraRef.current, cleanedVo);
+              matchedSceneId = guardedFound.sceneId;
+              if (guardedFound.remappedFrom && guardedFound.reason) {
+                guardrailNotes.push(`Beat ${i + 1}: ${guardedFound.reason} (${guardedFound.remappedFrom} -> ${guardedFound.sceneId})`);
+              }
             } else {
               const resolved = resolveOrComposeBeatScene({
                 narration: cleanedVo || line,
                 cameraMode,
                 beatIndex: i,
+                era: eraRef.current,
               });
+              if (resolved.guardrailNote) guardrailNotes.push(resolved.guardrailNote);
               if (resolved.composedNew) composedCount += 1;
               matchedSceneId = resolved.def.id;
               composedSceneSpec = resolved.def.sceneSpec;
@@ -1223,7 +1306,13 @@ export function ProductionTab({
       }
 
       if (newShots.length === 0) {
-        newShots.push({ sceneId: 'AWACS_SWEEP', beatNumber: 1, voText: trimmed });
+        const fallbackId: SceneId =
+          eraRef.current === 'WWI'
+            ? 'HOWITZER_FIRING_BATTERY'
+            : eraRef.current === 'WWII'
+              ? 'ARMORED_COLUMN_ADVANCE'
+              : 'AWACS_SWEEP';
+        newShots.push({ sceneId: fallbackId, beatNumber: 1, voText: trimmed });
       }
       if (composedCount > 0) {
         setCatalogVersion((v) => v + 1);
@@ -1231,37 +1320,57 @@ export function ProductionTab({
 
       const missingList = Array.from(missingSet);
       setMissingSceneIds(missingList);
+      setValidationNotes(guardrailNotes);
       setShots(newShots);
       setMode('sequence');
-      unlockPreviewSound();
+      unlockPreviewSound(nextSilent);
       setPlaying(true);
       timeRef.current = 0;
       setPlanSource(sourceLabel);
-      setActiveTab('preview');
       const pacedPreview = applyPacingToShots(newShots, pacing);
       const scaledTotal = shotListDuration(pacedPreview, pacing);
       setStatus(
         `Loaded ${newShots.length} beats (${scaledTotal.toFixed(1)}s${
           nextSilent ? ' · Silent' : ''
         })${composedCount > 0 ? ` · +${composedCount} custom 2.5D saved` : ''}${
-          missingList.length ? ` · ${missingList.length} fallback` : ''
-        }.`,
+          guardrailNotes.length ? ` · ${guardrailNotes.length} era-guarded` : ''
+        }${missingList.length ? ` · ${missingList.length} fallback` : ''}.`,
       );
     },
     [applyThemesUpdate, onStylePresetChange, pacing, showToast, silentExport, stopPreviewVo, unlockPreviewSound],
   );
 
+  const lastAutoJsonRef = useRef<string>('');
   const handleLoadPastedScript = () => {
+    lastAutoJsonRef.current = pastedScript.trim();
     loadTimelineFromText(pastedScript);
   };
+
+  // Live-update persistent preview when valid JSON manifest is edited/pasted (silent while mid-typing)
+  useEffect(() => {
+    const trimmed = pastedScript.trim();
+    if (!trimmed.startsWith('{') || trimmed === lastAutoJsonRef.current || exportingRef.current) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const parsed = JSON.parse(trimmed) as { beats?: unknown };
+        if (parsed && Array.isArray(parsed.beats) && parsed.beats.length > 0) {
+          lastAutoJsonRef.current = trimmed;
+          loadTimelineFromText(trimmed);
+        }
+      } catch {
+        // Incomplete JSON while user is still typing; explicit Load button reports errors
+      }
+    }, 380);
+    return () => window.clearTimeout(timer);
+  }, [pastedScript, loadTimelineFromText]);
 
   // Auto-load ?manifest=... passed via URL bridge
   const appliedInitialManifestRef = useRef<string | null>(null);
   useEffect(() => {
     if (!initialManifestText || appliedInitialManifestRef.current === initialManifestText) return;
     appliedInitialManifestRef.current = initialManifestText;
+    lastAutoJsonRef.current = initialManifestText.trim();
     setPastedScript(initialManifestText);
-    setActiveTab('preview');
     loadTimelineFromText(initialManifestText);
   }, [initialManifestText, loadTimelineFromText]);
 
@@ -1323,7 +1432,8 @@ export function ProductionTab({
     exportAbortRef.current = ctrl;
     setExporting(true);
     setExportProgress(0.01);
-    setStatus(silentExport ? 'Starting 60fps Silent Video-Only MP4 export…' : 'Starting 60fps MP4+AAC export…');
+    const exportSilent = silentExportRef.current;
+    setStatus(exportSilent ? 'Starting 60fps Silent Video-Only MP4 export…' : 'Starting 60fps MP4+AAC export…');
 
     try {
       const res = await exportProductionMp4({
@@ -1334,8 +1444,10 @@ export function ProductionTab({
         voxStyle: voxStyleRef.current,
         scenarioId: activeScenarioRef.current,
         burnInCaptions,
-        silent: silentExport,
+        silent: exportSilent,
         audioPreset,
+        era: eraRef.current,
+        aspectRatio: aspectRatioRef.current,
         signal: ctrl.signal,
         onProgress: (p) => {
           setExportProgress(p.progress);
@@ -1346,10 +1458,11 @@ export function ProductionTab({
       if (lastMp4UrlRef.current) {
         URL.revokeObjectURL(lastMp4UrlRef.current);
       }
+      const ratioTag = aspectRatioRef.current === '16:9' ? '_16x9' : '';
       const filename =
         mode === 'sequence' && pacedShots.length
-          ? `${theaterId}_${pacing}_${pacedShots.length}beats_60fps.mp4`
-          : `${String(def.index).padStart(2, '0')}_${sceneId}.mp4`;
+          ? `${theaterId}_${pacing}_${pacedShots.length}beats_60fps${ratioTag}.mp4`
+          : `${String(def.index).padStart(2, '0')}_${sceneId}${ratioTag}.mp4`;
       const url = triggerBrowserDownload(res.blob, filename);
       lastMp4UrlRef.current = url;
       setLastDownload({ url, filename });
@@ -1439,8 +1552,10 @@ export function ProductionTab({
           voxStyle: voxStyleRef.current,
           scenarioId: activeScenarioRef.current,
           burnInCaptions,
-          silent: silentExport,
+          silent: silentExportRef.current,
           audioPreset,
+          era: eraRef.current,
+          aspectRatio: aspectRatioRef.current,
           signal: ctrl.signal,
           onProgress: (p) => {
             setBatch((prev) => ({
@@ -1451,12 +1566,16 @@ export function ProductionTab({
           },
         });
 
-        const thumbnailUrl = renderSceneThumbnail(beat.sceneId, beatThemes, 270, 480, {
+        const thumbW = aspectRatioRef.current === '16:9' ? 480 : 270;
+        const thumbH = aspectRatioRef.current === '16:9' ? 270 : 480;
+        const thumbnailUrl = renderSceneThumbnail(beat.sceneId, beatThemes, thumbW, thumbH, {
           durationOverride: beatDur,
           pacing: pacingRef.current,
           voxStyle: voxStyleRef.current,
           scenarioId: activeScenarioRef.current,
           burnInCaptions,
+          era: beat.era ?? eraRef.current,
+          aspectRatio: aspectRatioRef.current,
           cameraMode: beat.cameraMode,
           grade: beat.grade,
           sceneSpec: beat.sceneSpec,
@@ -1607,8 +1726,10 @@ export function ProductionTab({
           voxStyle: voxStyleRef.current,
           scenarioId: activeScenarioRef.current,
           burnInCaptions,
-          silent: silentExport,
+          silent: silentExportRef.current,
           audioPreset,
+          era: eraRef.current,
+          aspectRatio: aspectRatioRef.current,
           signal: ctrl.signal,
           onProgress: (p) => {
             setBatch((prev) => ({
@@ -1619,7 +1740,8 @@ export function ProductionTab({
           },
         });
 
-        const filename = `${String(item.index).padStart(2, '0')}_${item.id}.mp4`;
+        const ratioTag = aspectRatioRef.current === '16:9' ? '_16x9' : '';
+        const filename = `${String(item.index).padStart(2, '0')}_${item.id}${ratioTag}.mp4`;
         const url = triggerBrowserDownload(res.blob, filename);
         completed += 1;
 
@@ -1716,62 +1838,67 @@ export function ProductionTab({
         </div>
       )}
 
-      {/* 3-Step Mobile-First Navigation Bar */}
+      {/* Compact Workspace View Switcher (Live Preview stays pinned at all times) */}
       <nav
-        aria-label="Production Studio Steps"
-        className="grid shrink-0 grid-cols-3 gap-1.5 border-b border-white/10 bg-[#070b14] p-2 sm:px-4"
+        aria-label="Production Studio Panels"
+        className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#070b14] px-3 py-2 sm:px-4"
       >
-        {(
-          [
-            { id: 'build', label: '1. Paste / Scenes' },
-            { id: 'preview', label: '2. Live Preview' },
-            { id: 'export', label: '3. Render & Export' },
-          ] as Array<{ id: StudioTabId; label: string }>
-        ).map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[42px] truncate rounded-lg px-2 text-xs font-semibold transition ${
-                active
-                  ? 'bg-sky-600 text-white shadow-sm'
-                  : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+        <div className="grid flex-1 grid-cols-2 gap-1.5 sm:max-w-md">
+          {(
+            [
+              { id: 'build', label: 'Build & Storyboard' },
+              { id: 'export', label: 'Render & Export' },
+            ] as Array<{ id: StudioTabId; label: string }>
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[38px] whitespace-nowrap shrink-0 rounded-lg px-3 text-xs font-semibold transition ${
+                  active
+                    ? 'bg-sky-600 text-white shadow-sm'
+                    : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="hidden items-center gap-2 font-mono text-[11px] text-slate-400 sm:flex">
+          <span>{era}</span>
+          <span>·</span>
+          <span>{aspectRatio}</span>
+          <span>·</span>
+          <span className="text-slate-200">{total.toFixed(1)}s</span>
+        </div>
       </nav>
 
-      {/* Main Responsive Workspace: Desktop 2-column (stage always accessible), Mobile focused per-step */}
+      {/* Main Responsive Workspace: Persistent Large Live Preview (Sticky on Mobile, 460-480px Column on Desktop) */}
       <div className="min-h-0 flex-1 overflow-y-auto lg:flex lg:overflow-hidden">
-        {/* Live Preview Stage (Focused in Step 2 on Mobile, Always visible Left Column on Desktop; kept mounted so drawFrame never drops) */}
-        <aside
-          className={
-            activeTab === 'preview'
-              ? 'shrink-0 border-b border-white/10 bg-[#080d18] px-3 py-2.5 lg:flex lg:w-[356px] lg:flex-col lg:items-center lg:gap-3 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:bg-[#070b14] lg:p-4'
-              : 'hidden lg:flex lg:w-[356px] lg:shrink-0 lg:flex-col lg:items-center lg:gap-3 lg:overflow-y-auto lg:border-r lg:border-white/10 lg:bg-[#070b14] lg:p-4'
-          }
-        >
-          <div className="flex w-full flex-col items-center gap-2.5">
+        <aside className="sticky top-0 z-20 shrink-0 border-b border-white/10 bg-[#080d18]/95 px-3 py-2 backdrop-blur-md lg:static lg:flex lg:w-[456px] xl:w-[480px] lg:flex-col lg:items-center lg:gap-3 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:bg-[#070b14] lg:p-4">
+          <div className={`flex w-full items-center gap-3 lg:flex-col lg:gap-2.5 ${aspectRatio === '16:9' ? 'flex-col' : 'flex-row'}`}>
             <canvas
               ref={canvasRef}
-              width={PRODUCTION_W}
-              height={PRODUCTION_H}
-              className="aspect-[9/16] h-[36vh] min-h-[200px] max-h-[340px] w-auto shrink-0 rounded-xl border border-white/15 bg-black shadow-2xl lg:h-auto lg:max-h-[470px] lg:w-full lg:max-w-[264px]"
+              width={canvasDims.width}
+              height={canvasDims.height}
+              className={
+                aspectRatio === '16:9'
+                  ? 'aspect-video w-full max-w-[310px] shrink-0 rounded-xl border border-white/15 bg-black shadow-2xl lg:max-w-[448px]'
+                  : 'aspect-[9/16] h-[22vh] min-h-[144px] max-h-[192px] w-auto shrink-0 rounded-xl border border-white/15 bg-black shadow-2xl lg:h-auto lg:max-h-[min(590px,calc(100vh-250px))] lg:w-auto lg:max-w-full'
+              }
             />
 
-            {/* Single Transport Bar with ONE Audio Mute/Unmute toggle */}
-            <div className="flex w-full min-w-0 flex-col gap-2">
+            {/* Single Transport Bar with Audio Toggle & Quick Export Access */}
+            <div className="flex min-w-0 flex-1 flex-col gap-2 lg:w-full lg:flex-none">
               <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
                   disabled={exporting}
                   onClick={togglePlayPreview}
-                  className="min-h-[40px] min-w-0 truncate rounded-lg bg-white/10 px-2 text-xs font-medium text-white transition hover:bg-white/20 disabled:opacity-40"
+                  className="min-h-[38px] min-w-0 whitespace-nowrap rounded-lg bg-white/10 px-2 text-xs font-medium text-white transition hover:bg-white/20 disabled:opacity-40"
                 >
                   {playing ? 'Pause' : 'Play'}
                 </button>
@@ -1779,7 +1906,7 @@ export function ProductionTab({
                   type="button"
                   disabled={exporting}
                   onClick={togglePreviewMute}
-                  className={`min-h-[40px] min-w-0 truncate rounded-lg px-2 text-xs font-medium transition disabled:opacity-40 ${
+                  className={`min-h-[38px] min-w-0 whitespace-nowrap rounded-lg px-2 text-xs font-medium transition disabled:opacity-40 ${
                     previewMuted
                       ? 'bg-white/5 text-slate-400 hover:bg-white/15'
                       : 'bg-sky-500/25 text-sky-200 hover:bg-sky-500/35'
@@ -1791,7 +1918,7 @@ export function ProductionTab({
                   type="button"
                   disabled={exporting}
                   onClick={exportPng}
-                  className="min-h-[40px] min-w-0 truncate rounded-lg bg-white/10 px-2 text-xs font-medium text-white transition hover:bg-white/20 disabled:opacity-40"
+                  className="min-h-[38px] min-w-0 whitespace-nowrap rounded-lg bg-white/10 px-2 text-xs font-medium text-white transition hover:bg-white/20 disabled:opacity-40"
                 >
                   PNG
                 </button>
@@ -1819,6 +1946,20 @@ export function ProductionTab({
                   <span className="truncate">{stageTitle}</span>
                   <span className="shrink-0">{total.toFixed(1)}s</span>
                 </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab((prev) => (prev === 'export' ? 'build' : 'export'))}
+                  className={`min-h-[34px] flex-1 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-semibold transition ${
+                    activeTab === 'export'
+                      ? 'border-sky-400/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                      : 'border-emerald-500/45 bg-emerald-600/20 text-emerald-100 hover:bg-emerald-600/35'
+                  }`}
+                >
+                  {activeTab === 'export' ? '← Back to Scenes & Beats' : 'Render & Export MP4 →'}
+                </button>
               </div>
 
               {(exporting || planning) && exportProgress > 0 && (
@@ -1853,7 +1994,7 @@ export function ProductionTab({
                         Paste JSON Manifest or Script
                       </h3>
                       <p className="text-[11px] text-slate-400">
-                        Supports root/beat flags, Vox mapSpec globe beats, self-built sceneSpec, sfx &amp; cameraMode
+                        Supports root/beat flags, era (WWI/WWII/MODERN), aspectRatio (9:16/16:9), Vox mapSpec &amp; sceneSpec
                       </p>
                     </div>
                     <button
@@ -2065,6 +2206,98 @@ export function ProductionTab({
                         </div>
                       </div>
                     ))}
+                  </div>
+
+                  {/* Historical Era & Aspect Ratio Quick Switchers */}
+                  <div className="grid grid-cols-1 gap-2 border-t border-white/10 pt-2.5 sm:grid-cols-2">
+                    <div>
+                      <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                        Historical Era (Silhouettes)
+                      </div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(
+                          [
+                            { id: 'MODERN', label: 'Modern' },
+                            { id: 'WWII', label: 'WWII' },
+                            { id: 'WWI', label: 'WWI' },
+                          ] as Array<{ id: HistoricalEra; label: string }>
+                        ).map((opt) => {
+                          const active = era === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={exporting}
+                              onClick={() => {
+                                eraRef.current = opt.id;
+                                setEra(opt.id);
+                                voxStyleRef.current = { ...voxStyleRef.current, era: opt.id };
+                                setVoxStyle((prev) => ({ ...prev, era: opt.id }));
+                                if (opt.id !== 'MODERN') {
+                                  const guarded = applyEraGuardrails(sceneId, opt.id);
+                                  if (guarded.remappedFrom && guarded.sceneId !== sceneId) {
+                                    setSceneId(guarded.sceneId);
+                                    if (guarded.reason) {
+                                      setStatus(`${opt.id} Guardrail: ${guarded.reason}`);
+                                    }
+                                  }
+                                }
+                              }}
+                              className={`min-h-[36px] rounded-lg border px-2 text-xs font-semibold transition ${
+                                active
+                                  ? 'border-amber-400 bg-amber-500/20 text-amber-100'
+                                  : 'border-white/10 bg-black/35 text-slate-300 hover:bg-white/10'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {era !== 'MODERN' && (
+                        <div className="mt-1 rounded-md border border-amber-400/25 bg-amber-950/30 px-2 py-1 text-[10px] leading-snug text-amber-200/90">
+                          {era === 'WWI'
+                            ? 'WWI Guardrails (1914–1918): blocks missiles, SAMs, radar, jets, drones & cyber — auto-remaps to trench artillery, biplanes & field telegraph.'
+                            : 'WWII Guardrails (1939–1945): blocks modern SAMs, FPV drones, stealth jets, ICBMs & cyber — auto-remaps to Flak 88, V-2/bombers & Enigma war room.'}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                        Canvas &amp; MP4 Aspect Ratio
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(
+                          [
+                            { id: '9:16', label: '9:16 Shorts (1080×1920)' },
+                            { id: '16:9', label: '16:9 Wide (1920×1080)' },
+                          ] as Array<{ id: AspectRatioMode; label: string }>
+                        ).map((opt) => {
+                          const active = aspectRatio === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={exporting}
+                              onClick={() => {
+                                aspectRatioRef.current = opt.id;
+                                setAspectRatio(opt.id);
+                                voxStyleRef.current = { ...voxStyleRef.current, aspectRatio: opt.id };
+                                setVoxStyle((prev) => ({ ...prev, aspectRatio: opt.id }));
+                              }}
+                              className={`min-h-[36px] truncate rounded-lg border px-2 text-[11px] font-semibold transition ${
+                                active
+                                  ? 'border-sky-400 bg-sky-500/20 text-white'
+                                  : 'border-white/10 bg-black/35 text-slate-300 hover:bg-white/10'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
 
                   {showAdvancedBuild && (
@@ -2369,15 +2602,19 @@ export function ProductionTab({
                         disabled={exporting}
                         onClick={() => {
                           const forgedId = formatForgeSceneId(forgeMapId, forgeUnitA, forgeUnitB);
-                          const fDef = getSceneById(forgedId);
+                          const guarded = applyEraGuardrails(forgedId, eraRef.current);
+                          const targetId = guarded.sceneId;
+                          const fDef = getSceneById(targetId);
                           stopPreviewVo(true);
                           unlockPreviewSound();
-                          setSceneId(forgedId);
+                          setSceneId(targetId);
                           setMode('scene');
                           setPlaying(true);
                           timeRef.current = 0;
                           triggerSustainSceneAudition(fDef);
-                          setActiveTab('preview');
+                          if (guarded.remappedFrom && guarded.reason) {
+                            setStatus(`${eraRef.current} Guardrail: ${guarded.reason}`);
+                          }
                         }}
                         className="min-h-[34px] rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30 disabled:opacity-45"
                       >
@@ -2512,6 +2749,7 @@ export function ProductionTab({
                       className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                     >
                       {filteredScenes.map((d) => {
+                        const eraBlocked = era !== 'MODERN' && !isSceneAllowedInEra(d.id, era);
                         const active = d.id === sceneId && mode === 'scene';
                         return (
                           <button
@@ -2520,19 +2758,26 @@ export function ProductionTab({
                             type="button"
                             disabled={exporting}
                             onClick={() => {
-                              lastCarouselSfxIdRef.current = d.id;
+                              const guarded = applyEraGuardrails(d.id, eraRef.current);
+                              const targetDef = getSceneById(guarded.sceneId);
+                              lastCarouselSfxIdRef.current = targetDef.id;
                               stopPreviewVo(false);
                               unlockPreviewSound();
-                              setSceneId(d.id);
+                              setSceneId(targetDef.id);
                               setMode('scene');
                               setPlaying(true);
                               timeRef.current = 0;
-                              triggerSustainSceneAudition(d);
+                              triggerSustainSceneAudition(targetDef);
+                              if (guarded.remappedFrom && guarded.reason) {
+                                setStatus(`${eraRef.current} Guardrail: ${guarded.reason} (${d.id} → ${targetDef.id})`);
+                              }
                             }}
                             className={`flex min-w-[168px] snap-center flex-col justify-between gap-1 rounded-xl border p-2.5 text-left transition ${
                               active
                                 ? 'border-sky-400 bg-sky-500/20 text-white'
-                                : 'border-white/10 bg-black/40 text-slate-200 hover:bg-white/10'
+                                : eraBlocked
+                                  ? 'border-amber-500/30 bg-black/30 text-slate-400 hover:bg-white/10'
+                                  : 'border-white/10 bg-black/40 text-slate-200 hover:bg-white/10'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1.5">
@@ -2540,7 +2785,7 @@ export function ProductionTab({
                                 #{String(d.index).padStart(2, '0')}
                               </span>
                               <span className="font-mono text-[10px] text-slate-400">
-                                {d.durationSec}s
+                                {eraBlocked ? `${era}→` : `${d.durationSec}s`}
                               </span>
                             </div>
                             <div className="truncate text-xs font-semibold">{d.label}</div>
@@ -2609,6 +2854,7 @@ export function ProductionTab({
                   ) : (
                     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-4">
                       {filteredScenes.map((d) => {
+                        const eraBlocked = era !== 'MODERN' && !isSceneAllowedInEra(d.id, era);
                         const active = d.id === sceneId && mode === 'scene';
                         return (
                           <button
@@ -2616,19 +2862,26 @@ export function ProductionTab({
                             type="button"
                             disabled={exporting}
                             onClick={() => {
-                              lastCarouselSfxIdRef.current = d.id;
+                              const guarded = applyEraGuardrails(d.id, eraRef.current);
+                              const targetDef = getSceneById(guarded.sceneId);
+                              lastCarouselSfxIdRef.current = targetDef.id;
                               stopPreviewVo(false);
                               unlockPreviewSound();
-                              setSceneId(d.id);
+                              setSceneId(targetDef.id);
                               setMode('scene');
                               setPlaying(true);
                               timeRef.current = 0;
-                              triggerSustainSceneAudition(d);
+                              triggerSustainSceneAudition(targetDef);
+                              if (guarded.remappedFrom && guarded.reason) {
+                                setStatus(`${eraRef.current} Guardrail: ${guarded.reason} (${d.id} → ${targetDef.id})`);
+                              }
                             }}
                             className={`flex min-h-[42px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
                               active
                                 ? 'border-sky-400 bg-sky-500/20 text-white'
-                                : 'border-white/10 bg-black/30 text-slate-200 hover:bg-white/10'
+                                : eraBlocked
+                                  ? 'border-amber-500/25 bg-black/25 text-slate-400 hover:bg-white/10'
+                                  : 'border-white/10 bg-black/30 text-slate-200 hover:bg-white/10'
                             }`}
                           >
                             <span className="shrink-0 font-mono text-[10px] text-slate-400 tabular-nums">
@@ -2641,12 +2894,7 @@ export function ProductionTab({
                     </div>
                   )}
                 </section>
-              </div>
-            )}
-
-            {/* STEP 2: LIVE PREVIEW & BEAT STORYBOARD */}
-            {activeTab === 'preview' && (
-              <div className="space-y-4">
+                {/* Timeline Storyboard (Always clickable inline — updates persistent Live Preview immediately) */}
                 <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/55 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -2669,7 +2917,7 @@ export function ProductionTab({
                             setMode(mode === 'sequence' ? 'scene' : 'sequence');
                             timeRef.current = 0;
                           }}
-                          className="min-h-[38px] rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-medium text-white hover:bg-white/15"
+                          className="min-h-[36px] rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-medium text-white hover:bg-white/15"
                         >
                           {mode === 'sequence' ? 'Switch to Single Scene' : `Play Sequence (${pacedShots.length})`}
                         </button>
@@ -2677,16 +2925,16 @@ export function ProductionTab({
                       <button
                         type="button"
                         onClick={() => setActiveTab('export')}
-                        className="min-h-[38px] rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-500"
+                        className="min-h-[36px] rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-500"
                       >
-                        Go to Export →
+                        Render &amp; Export →
                       </button>
                     </div>
                   </div>
 
                   {pacedShots.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-white/15 bg-black/30 p-4 text-center text-xs text-slate-400">
-                      Previewing single scene <span className="font-semibold text-slate-200">{def.label}</span>. Paste a JSON manifest in Step 1 or generate an AI script in Step 3 to preview a multi-beat sequence.
+                    <div className="rounded-xl border border-dashed border-white/15 bg-black/30 p-3.5 text-center text-xs text-slate-400">
+                      Previewing single scene <span className="font-semibold text-slate-200">{def.label}</span>. Paste a JSON manifest above or generate an AI script in Render &amp; Export to preview a multi-beat sequence.
                     </div>
                   ) : (
                     <div className="grid gap-1.5 sm:grid-cols-2">
@@ -2755,7 +3003,7 @@ export function ProductionTab({
               </div>
             )}
 
-            {/* STEP 3: RENDER & EXPORT */}
+            {/* RENDER & EXPORT VIEW */}
             {activeTab === 'export' && (
               <div className="space-y-4">
                 {/* Render Controls & Key Toggles */}
@@ -2763,10 +3011,10 @@ export function ProductionTab({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-xs font-semibold text-emerald-200">
-                        Render &amp; Export (1080×1920 @ 60fps MP4)
+                        Render &amp; Export ({canvasDims.width}×{canvasDims.height} @ 60fps MP4)
                       </h3>
                       <p className="text-[11px] text-slate-400">
-                        {stageTitle} · {total.toFixed(1)}s · {silentExport ? 'Video-Only / Silent' : 'AAC Stereo Audio'}
+                        {stageTitle} · {total.toFixed(1)}s · {era} · {aspectRatio} · {silentExport ? 'Video-Only / Silent' : 'AAC Stereo Audio'}
                       </p>
                     </div>
                     {lastDownload && !exporting && (
@@ -2786,7 +3034,16 @@ export function ProductionTab({
                         type="checkbox"
                         checked={silentExport}
                         disabled={exporting}
-                        onChange={(e) => setSilentExport(e.target.checked)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          silentExportRef.current = checked;
+                          setSilentExport(checked);
+                          if (checked) {
+                            previewMutedRef.current = true;
+                            setPreviewMuted(true);
+                            stopPreviewVo(true);
+                          }
+                        }}
                         className="h-4 w-4 rounded border-white/25 bg-black/50 text-sky-500 accent-sky-500"
                       />
                       <div>

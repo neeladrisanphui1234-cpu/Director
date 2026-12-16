@@ -1,4 +1,4 @@
-import type { Faction, FactionTheme, SceneSpec, StylePreset } from './types';
+import type { Faction, FactionTheme, HistoricalEra, SceneSpec, StylePreset } from './types';
 import {
   drawCountryRoundel,
   resolveCountryHardware,
@@ -67,6 +67,8 @@ export interface SceneRenderOptions {
   narration?: string;
   /** Optional active camera mode hint. */
   cameraMode?: string;
+  /** Historical era for hardware & equipment rendering (default 'MODERN'). */
+  era?: HistoricalEra;
 }
 
 type C = CanvasRenderingContext2D;
@@ -80,6 +82,7 @@ interface S {
   stylePreset: StylePreset;
   narration?: string;
   cameraMode?: string;
+  era: HistoricalEra;
 }
 
 function sideOf(s: S, th: FactionTheme): Faction {
@@ -331,6 +334,42 @@ function backdrop(s: S, horizon = 0.62) {
     c.beginPath();
     c.arc(px, py, 1.5 + (i % 3) * 0.8, 0, Math.PI * 2);
     c.fill();
+  }
+
+  // Era sky ambiance: WWI sepia trench-smoke mist or WWII sweeping AA searchlight cones + distant flak
+  if (s.era === 'WWI') {
+    const mist = c.createLinearGradient(0, hy - 140, 0, hy + 180);
+    mist.addColorStop(0, 'rgba(138, 108, 74, 0)');
+    mist.addColorStop(0.55, 'rgba(138, 108, 74, 0.24)');
+    mist.addColorStop(1, 'rgba(72, 56, 40, 0.14)');
+    c.fillStyle = mist;
+    c.fillRect(0, hy - 140, SCENE_W, 320);
+  } else if (s.era === 'WWII') {
+    for (let i = 0; i < 4; i++) {
+      const originX = 140 + i * 265;
+      const sweep = Math.sin(t * (0.55 + i * 0.12) + i * 1.7) * 0.32;
+      const beamTopX = originX + Math.sin(sweep) * (hy + 120);
+      const bg = c.createLinearGradient(originX, hy + 20, beamTopX, 60);
+      bg.addColorStop(0, 'rgba(226, 232, 240, 0.14)');
+      bg.addColorStop(1, 'rgba(226, 232, 240, 0)');
+      c.fillStyle = bg;
+      c.beginPath();
+      c.moveTo(originX - 10, hy + 20);
+      c.lineTo(originX + 10, hy + 20);
+      c.lineTo(beamTopX + 95, 40);
+      c.lineTo(beamTopX - 95, 40);
+      c.closePath();
+      c.fill();
+    }
+    for (let f = 0; f < 5; f++) {
+      const fp = (t * 0.45 + f * 0.21) % 1;
+      const fx = 160 + ((f * 227) % 760);
+      const fy = 260 + ((f * 139) % (hy - 320));
+      c.fillStyle = `rgba(24, 24, 27, ${0.38 * (1 - fp)})`;
+      c.beginPath();
+      c.arc(fx, fy, 12 + fp * 22, 0, Math.PI * 2);
+      c.fill();
+    }
   }
 }
 
@@ -1041,7 +1080,7 @@ function isQuietOrInteriorVariant(variant: string): boolean {
 
 /** Country-accurate 2.5D fighter silhouette: Tejas/Rafale delta-canard, J-20 canard-stealth, F-35/F-22 stealth-chine, Su-35/Su-30MKI twin-flanker, or JF-17/F-16 multirole. */
 function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false, burn = 1) {
-  const { c, t, stylePreset } = s;
+  const { c, t, stylePreset, era } = s;
   const side = sideOf(s, rawTh);
   const th = styleTheme(s, rawTh);
   const hw = resolveCountryHardware(rawTh);
@@ -1049,6 +1088,186 @@ function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = 
   const isFlir = stylePreset === 'FLIR_RECON';
   const flicker = 0.85 + 0.25 * Math.sin(t * 28);
   const tremor = Math.sin(t * 52 + x * 0.05) * 0.7;
+
+  // Historical Era: WWI Biplane or WWII Prop Fighter (spinning propeller blur, zero jet afterburners)
+  if (era === 'WWI') {
+    c.save();
+    c.translate(x, y + tremor * 1.4);
+    c.scale(flip ? -k : k, k);
+    const wingCol = isFlir ? '#fbbf24' : shadeHex(th.armorHighlight, 0.06);
+    const fuseCol = isFlir ? '#f59e0b' : th.armor;
+    const strutCol = '#47301d';
+
+    // Tail skid + wire bracing
+    c.strokeStyle = styleInk();
+    c.lineWidth = 2.4;
+    c.beginPath();
+    c.moveTo(-48, 8);
+    c.lineTo(-56, 17);
+    c.stroke();
+
+    // Far upper wingtip extension + vertical tailfin with flag livery
+    poly(c, [[-12, -24], [30, -24], [24, -36], [-18, -36]], th.armorShadow, 2.2);
+    const wwiFin = new Path2D();
+    wwiFin.moveTo(-42, -5);
+    wwiFin.lineTo(-58, -28);
+    wwiFin.lineTo(-66, -24);
+    wwiFin.lineTo(-60, 4);
+    wwiFin.closePath();
+    fillPathWithFlag(c, rawTh, wwiFin, -66, -28, 24, 32, side);
+    c.strokeStyle = styleInk();
+    c.lineWidth = 2.2 * styleLwScale();
+    c.stroke(wwiFin);
+
+    // Tapered fabric-and-wood fuselage
+    poly(
+      c,
+      [[42, -10], [48, -2], [46, 9], [16, 11], [-58, 4], [-58, -5], [14, -10]],
+      fuseCol,
+      3 * styleLwScale(),
+    );
+    // Open cockpit + goggled pilot head
+    c.fillStyle = '#0f172a';
+    c.beginPath();
+    c.ellipse(0, -10, 9, 4.5, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#92400e';
+    c.beginPath();
+    c.arc(-1, -14, 5.5, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = styleInk();
+    c.lineWidth = 2;
+    c.stroke();
+
+    // Upper & lower biplane wings + wooden interplane struts & rigging X-wires
+    rrect(c, -22, -28, 60, 10, 4, wingCol, 2.6);
+    rrect(c, -18, 6, 52, 9, 4, th.armorHighlight, 2.5);
+    c.strokeStyle = strutCol;
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(-10, -18);
+    c.lineTo(-8, 6);
+    c.moveTo(22, -18);
+    c.lineTo(20, 6);
+    c.stroke();
+    c.strokeStyle = 'rgba(226,232,240,0.45)';
+    c.lineWidth = 1.1;
+    c.beginPath();
+    c.moveTo(-10, -18);
+    c.lineTo(20, 6);
+    c.moveTo(22, -18);
+    c.lineTo(-8, 6);
+    c.stroke();
+
+    // Blunt rotary cowling + spinning wooden propeller disc
+    rrect(c, 40, -11, 12, 21, 5, '#64748b', 2.4);
+    const propAng = t * 44;
+    c.fillStyle = 'rgba(226, 232, 240, 0.34)';
+    c.beginPath();
+    c.ellipse(54, -1, 4.5, 30, 0, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#78350f';
+    c.lineWidth = 3.2;
+    c.beginPath();
+    c.moveTo(54, -Math.sin(propAng) * 28);
+    c.lineTo(54, Math.sin(propAng) * 28);
+    c.stroke();
+    if (!isFlir) drawCountryRoundel(c, hw, -22, 0, 4.6);
+
+    c.restore();
+    return;
+  }
+
+  if (era === 'WWII') {
+    c.save();
+    c.translate(x, y + tremor);
+    c.scale(flip ? -k : k, k);
+    const wingShade = th.armorShadow;
+    const bodyCol = isNeon ? th.armor : th.armor;
+
+    // Wingtip vapor whispers (prop wash)
+    for (const tipY of [-26, 26]) {
+      const trailLen = 62 + Math.sin(t * 16 + tipY) * 12;
+      const vGrad = c.createLinearGradient(-22, tipY, -22 - trailLen, tipY);
+      vGrad.addColorStop(0, 'rgba(235, 245, 255, 0.45)');
+      vGrad.addColorStop(1, 'rgba(226, 232, 240, 0)');
+      c.strokeStyle = vGrad;
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(-18, tipY);
+      c.lineTo(-18 - trailLen, tipY + Math.cos(t * 9) * 2.5);
+      c.stroke();
+    }
+
+    // Far tapered wing
+    poly(c, [[-10, -5], [-16, -28], [6, -26], [24, -6]], wingShade, 2.3);
+
+    // Classic rounded WWII vertical tailfin with flag livery
+    const ww2Fin = new Path2D();
+    ww2Fin.moveTo(-30, -6);
+    ww2Fin.quadraticCurveTo(-48, -38, -62, -32);
+    ww2Fin.lineTo(-56, -4);
+    ww2Fin.closePath();
+    fillPathWithFlag(c, rawTh, ww2Fin, -62, -36, 32, 32, side);
+    c.strokeStyle = isNeon ? th.primary : styleInk();
+    c.lineWidth = 2.3 * styleLwScale();
+    c.stroke(ww2Fin);
+
+    // Sleek inline-nose fuselage (P-51 Mustang / Spitfire / Bf-109 silhouette)
+    poly(
+      c,
+      [[58, -4], [64, 2], [54, 9], [16, 11], [-58, 6], [-58, -5], [14, -10], [42, -9]],
+      bodyCol,
+      2.9 * styleLwScale(),
+    );
+    // Exhaust manifold stubs along nose
+    c.fillStyle = '#334155';
+    for (let ex = 24; ex <= 46; ex += 7) {
+      c.fillRect(ex, -2, 4, 3);
+    }
+
+    // Near tapered elliptical/trapezoidal wing + gun fairings + invasion stripe
+    poly(c, [[-12, 4], [-18, 28], [6, 28], [26, 6]], th.armorHighlight, 2.6);
+    c.fillStyle = '#f8fafc';
+    c.fillRect(-4, 14, 14, 3.5);
+    c.fillStyle = '#090d16';
+    c.fillRect(0, 14, 3, 3.5);
+    c.fillRect(6, 14, 3, 3.5);
+
+    // Bubble / greenhouse framed cockpit canopy
+    c.beginPath();
+    c.moveTo(-8, -8);
+    c.quadraticCurveTo(8, -22, 26, -7.5);
+    c.closePath();
+    fs(c, isNeon ? th.visor : '#bae6fd', 2.1);
+    c.strokeStyle = styleInk();
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(4, -15);
+    c.lineTo(4, -8);
+    c.moveTo(15, -14);
+    c.lineTo(14, -7.5);
+    c.stroke();
+
+    // Spinner cone + high-RPM spinning propeller blur disc
+    poly(c, [[58, -5], [71, 1], [58, 7]], th.primary, 2.2);
+    const propSpin = t * 58;
+    c.fillStyle = 'rgba(226, 232, 240, 0.36)';
+    c.beginPath();
+    c.ellipse(66, 1, 5.5, 34, 0, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = 'rgba(15, 23, 42, 0.65)';
+    c.lineWidth = 2.8;
+    c.beginPath();
+    c.moveTo(66, -Math.abs(Math.sin(propSpin)) * 32 - 4);
+    c.lineTo(66, Math.abs(Math.sin(propSpin)) * 32 + 4);
+    c.stroke();
+    if (!isNeon && !isFlir) drawCountryRoundel(c, hw, -28, 1, 4.8);
+
+    c.restore();
+    return;
+  }
+
   const isDeltaCanard = hw.fighter === 'delta_canard' || hw.fighter === 'canard_stealth';
   const isStealthChine = hw.fighter === 'stealth_chine' || hw.fighter === 'canard_stealth';
   const isTwinFlanker = hw.fighter === 'twin_flanker';
@@ -1281,13 +1500,147 @@ function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = 
 }
 
 function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false, gun = 0, flag = true) {
-  const { c, t, stylePreset } = s;
+  const { c, t, stylePreset, era } = s;
   const th = styleTheme(s, rawTh);
   const hw = resolveCountryHardware(rawTh);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
   const vibe = isNeon ? Math.sin(t * 5.2 + x * 0.05) * 2.4 : Math.sin(t * 28 + x * 0.1) * 0.9;
   const wheelAng = t * 8.5;
+
+  // Historical Era: WWI Mark V Rhomboid Tank (heavy rocking mud crawl + slower cleats + sponson fire)
+  if (era === 'WWI') {
+    const rockPitch = Math.sin(t * 2.4 + x * 0.018) * 0.042;
+    const sponsonCyc = (t * 0.44 + Math.abs(x) * 0.002) % 1;
+    const sponsonRec = sponsonCyc < 0.18 ? -6 * (1 - sponsonCyc / 0.18) : 0;
+    c.save();
+    c.translate(x, y);
+    c.scale(flip ? -k : k, k);
+    contactShadow(c, 0, 40, 102, 13, 0.48);
+    c.translate(0, vibe + Math.abs(rockPitch) * 24);
+    c.rotate(rockPitch);
+
+    // Full wrap-around Mark V rhomboid track loop frame
+    const treadPts: Array<[number, number]> = [
+      [-86, 12],
+      [-74, -22],
+      [-34, -44],
+      [42, -44],
+      [88, -16],
+      [78, 30],
+      [-68, 36],
+    ];
+    poly(c, treadPts, '#1e242c', 4 * styleLwScale());
+    // Slower heavy track cleats rolling around perimeter
+    const cleOff = (t * 16) % 18;
+    c.strokeStyle = '#64748b';
+    c.lineWidth = 2.4;
+    for (let tx = -56 + cleOff; tx <= 66; tx += 18) {
+      c.beginPath();
+      c.moveTo(tx, -44);
+      c.lineTo(tx, -38);
+      c.moveTo(tx - 6, 30);
+      c.lineTo(tx - 6, 36);
+      c.stroke();
+    }
+    // Inner riveted rhomboid hull plates
+    poly(
+      c,
+      [[-70, 8], [-58, -16], [-28, -32], [36, -32], [72, -12], [62, 20], [-56, 22]],
+      th.armor,
+      3.4 * styleLwScale(),
+    );
+    // Unditching beam / exhaust pipe on top deck
+    rrect(c, -24, -48, 56, 7, 2, '#5c4632', 2.4);
+
+    // Side gun sponson + short protruding 6-pounder cannon with recoil & flash
+    c.save();
+    c.translate(18 + sponsonRec, -12);
+    c.rotate(gun * 0.7);
+    rrect(c, 8, -5, 42, 9, 2, '#334155', 2.4);
+    if (sponsonCyc < 0.11) {
+      muzzleFlash(c, 52, 0, 0, 0.56, t + x, '#ffad42');
+    }
+    c.restore();
+    poly(c, [[-12, -24], [24, -24], [30, -4], [24, 12], [-12, 12]], th.armorHighlight, 3);
+    c.fillStyle = th.primary;
+    c.fillRect(-52, -10, 32, 14);
+    if (!isFlir) drawCountryRoundel(c, hw, -36, -3, 4.4);
+    c.restore();
+    if (flag) {
+      const dir = flip ? -1 : 1;
+      drawTurretFlag(c, rawTh, x - dir * 18 * k, y - 48 * k + vibe * k, k, t, flip, sideOf(s, rawTh));
+    }
+    return;
+  }
+
+  // Historical Era: WWII Tank (Sherman/T-34 rounded cast turret or Tiger boxy mantlet + muzzle-brake recoil fire)
+  if (era === 'WWII') {
+    const isHeavyBoxy = hw.key === 'RUSSIA' || hw.key === 'CHINA';
+    const ww2WheelAng = t * 5.8;
+    const shotCyc = (t * 0.56 + Math.abs(x) * 0.0027) % 1;
+    const gunRecoil = shotCyc < 0.22 ? -13 * (1 - shotCyc / 0.22) : 0;
+    const hullPitch = shotCyc < 0.22 ? -0.024 * (1 - shotCyc / 0.22) : 0;
+    c.save();
+    c.translate(x, y);
+    c.scale(flip ? -k : k, k);
+    contactShadow(c, 0, 39, 96, 12, 0.46);
+    c.translate(0, vibe);
+    c.rotate(hullPitch);
+
+    // WWII exposed track frame & larger spoked roadwheels
+    rrect(c, -84, 5, 168, 35, 16, '#1b2028', 3.4);
+    for (let i = -64; i <= 64; i += 25) {
+      c.beginPath();
+      c.arc(i, 23, 12, 0, Math.PI * 2);
+      fs(c, '#374151', 2.2);
+      c.strokeStyle = '#6b7280';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.moveTo(i + Math.cos(ww2WheelAng) * 8, 23 + Math.sin(ww2WheelAng) * 8);
+      c.lineTo(i - Math.cos(ww2WheelAng) * 8, 23 - Math.sin(ww2WheelAng) * 8);
+      c.stroke();
+    }
+    // Tall welded WWII hull + sloped glacis + spare track stowage
+    poly(c, [[-82, 6], [-72, -21], [54, -21], [86, 2], [78, 12], [-78, 12]], th.armor, 3.4);
+    c.fillStyle = th.primary;
+    c.fillRect(-66, -15, 36, 7);
+
+    // Gun barrel with prominent WWII slotted muzzle brake & recoil kick
+    c.save();
+    c.translate(10 + gunRecoil, -34);
+    c.rotate(gun);
+    rrect(c, 20, -4.5, 96, 8, 2, shadeHex(th.armor, -0.35), 2.6);
+    rrect(c, 112, -8, 18, 15, 3, '#111827', 2.5);
+    c.fillStyle = '#030712';
+    c.fillRect(117, -6, 4, 11);
+    c.fillRect(123, -6, 4, 11);
+    if (shotCyc < 0.11) {
+      muzzleFlash(c, 131, -0.5, 0, 0.85, t + x, '#ffba52');
+    }
+    c.restore();
+
+    // Cast rounded Sherman/T-34 turret or boxy heavy turret + commander cupola
+    if (isHeavyBoxy) {
+      poly(c, [[-48, -21], [-42, -52], [32, -52], [44, -21]], th.armorHighlight, 3.4);
+    } else {
+      c.beginPath();
+      c.moveTo(-48, -21);
+      c.quadraticCurveTo(-46, -54, 4, -54);
+      c.quadraticCurveTo(44, -52, 46, -21);
+      c.closePath();
+      fs(c, th.armorHighlight, 3.4);
+    }
+    rrect(c, -18, -62, 24, 10, 3, shadeHex(th.armor, -0.18), 2.4);
+    if (!isFlir) drawCountryRoundel(c, hw, -14, -36, 5);
+    c.restore();
+    if (flag) {
+      const dir = flip ? -1 : 1;
+      drawTurretFlag(c, rawTh, x - dir * 24 * k, y - 54 * k + vibe * k, k, t, flip, sideOf(s, rawTh));
+    }
+    return;
+  }
+
   const isAbrams = hw.tank === 'abrams_angular';
   const isArmata = hw.tank === 't14_armata';
   const isWedge = hw.tank === 'ztz_wedge' || hw.tank === 'alkhalid_wedge';
@@ -1479,16 +1832,16 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
 }
 
 function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false) {
-  const { c, t, stylePreset } = s;
+  const { c, t, stylePreset, era } = s;
   const th = styleTheme(s, rawTh);
   const hw = resolveCountryHardware(rawTh);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
   const bob = Math.sin(t * 2.4 + x * 0.01) * 3;
   const pitch = Math.cos(t * 2.1 + x * 0.01) * 0.012;
-  const isCarrier = hw.ship === 'vikrant_ski_carrier' || hw.ship === 'ford_flat_carrier';
+  const isCarrier = era === 'MODERN' && (hw.ship === 'vikrant_ski_carrier' || hw.ship === 'ford_flat_carrier');
   const isSkiCarrier = hw.ship === 'vikrant_ski_carrier';
-  const isStealthDDG = hw.ship === 'type055_stealth_ddg';
+  const isStealthDDG = era === 'MODERN' && hw.ship === 'type055_stealth_ddg';
 
   c.save();
   c.translate(x, y + bob);
@@ -1511,6 +1864,85 @@ function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
   c.beginPath();
   c.ellipse(174, 14, 22 + Math.sin(t * 9) * 4, 7, -0.25, 0, Math.PI * 2);
   c.fill();
+
+  if (era === 'WWI') {
+    // WWI Dreadnought Battleship: plumb/ram bow, twin lattice cage masts, tall coal funnels with smoke, twin gun turrets
+    poly(c, [[-178, -20], [164, -20], [186, -34], [176, 8], [140, 22], [-156, 22]], th.armor, 3.8);
+    poly(c, [[-162, 12], [150, 12], [140, 22], [-156, 22]], isFlir ? '#1e293b' : '#4b1f24', 2.4);
+    // Fore & aft twin main battery turrets
+    for (const [tx, dir] of [[86, 1], [-108, -1]] as const) {
+      rrect(c, tx - 22, -36, 44, 16, 5, th.armorHighlight, 2.8);
+      c.strokeStyle = styleInk();
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(tx + dir * 22, -31);
+      c.lineTo(tx + dir * 68, -36);
+      c.moveTo(tx + dir * 22, -25);
+      c.lineTo(tx + dir * 64, -30);
+      c.stroke();
+    }
+    // Tall coal smokestacks billowing dark soot
+    for (const fx of [-22, 18]) {
+      rrect(c, fx - 12, -96, 24, 76, 3, '#334155', 2.8);
+      c.fillStyle = '#090d16';
+      c.fillRect(fx - 13, -96, 26, 12);
+      for (let sm = 0; sm < 4; sm++) {
+        const sf = ((t * 0.6 + sm * 0.25) % 1);
+        c.fillStyle = `rgba(30, 35, 42, ${0.58 * (1 - sf)})`;
+        c.beginPath();
+        c.arc(fx - 18 - sf * 95, -104 - sf * 38, 12 + sf * 22, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    // Iconic Dreadnought tripod / lattice cage masts
+    for (const mx of [-52, 50]) {
+      c.strokeStyle = styleInk();
+      c.lineWidth = 3.2;
+      c.beginPath();
+      c.moveTo(mx - 12, -20);
+      c.lineTo(mx, -124);
+      c.lineTo(mx + 12, -20);
+      c.moveTo(mx - 16, -98);
+      c.lineTo(mx + 16, -98);
+      c.stroke();
+    }
+    rrect(c, 32, -68, 34, 48, 3, th.armorHighlight, 3);
+    c.restore();
+    drawMastFlag(c, rawTh, x + (flip ? -1 : 1) * 50 * k, y + bob - 118 * k, k, t, flip, sideOf(s, rawTh));
+    return;
+  }
+
+  if (era === 'WWII') {
+    // WWII Battleship: long raked bow, heavy triple main turrets fore & aft, tiered conning tower, twin funnels
+    poly(c, [[-182, -22], [156, -22], [208, -48], [186, -4], [140, 22], [-162, 22]], th.armor, 3.8);
+    poly(c, [[-166, 12], [154, 12], [140, 22], [-162, 22]], isFlir ? '#1e293b' : '#4b1f24', 2.4);
+    // Superfiring A & B bow turrets + X stern turret
+    for (const [tx, ty, dir] of [[104, -22, 1], [64, -36, 1], [-116, -22, -1]] as const) {
+      rrect(c, tx - 20, ty - 15, 40, 15, 4, th.armorHighlight, 2.6);
+      c.strokeStyle = styleInk();
+      c.lineWidth = 3.6;
+      c.beginPath();
+      c.moveTo(tx + dir * 18, ty - 10);
+      c.lineTo(tx + dir * 68, ty - 16);
+      c.moveTo(tx + dir * 18, ty - 5);
+      c.lineTo(tx + dir * 64, ty - 11);
+      c.stroke();
+    }
+    // Tiered armored pagoda/bridge superstructure + twin raked funnels
+    poly(c, [[-68, -22], [-50, -84], [38, -84], [54, -22]], th.armorHighlight, 3.2);
+    rrect(c, -4, -112, 34, 28, 3, th.armor, 2.8);
+    rrect(c, -46, -98, 20, 44, 3, '#334155', 2.6);
+    if (!isFlir) drawCountryRoundel(c, hw, -115, -6, 5.5);
+    c.strokeStyle = styleInk();
+    c.lineWidth = 3.4;
+    c.beginPath();
+    c.moveTo(14, -112);
+    c.lineTo(14, -138);
+    c.stroke();
+    c.restore();
+    drawMastFlag(c, rawTh, x + (flip ? -1 : 1) * 14 * k, y + bob - 116 * k, k, t, flip, sideOf(s, rawTh));
+    return;
+  }
 
   if (isCarrier) {
     // INS Vikrant (STOBAR ski-jump ramp) OR USS Ford (flush EMALS deck)
@@ -1754,19 +2186,30 @@ function articulatedPerson25D(s: S, opts: ArticulatedPersonOpts) {
 }
 
 function soldier(s: S, rawTh: FactionTheme, x: number, y: number, k: number, ph: number, carry: 'rifle' | 'flag' | 'none' = 'rifle', flip = false) {
-  const { c, t, stylePreset } = s;
+  const { c, t, stylePreset, era } = s;
   const side = sideOf(s, rawTh);
   const th = styleTheme(s, rawTh);
+  const hw = resolveCountryHardware(rawTh);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
-  const bodyCol = isFlir ? '#e2e8f0' : th.armor;
+  const isWWI = era === 'WWI';
+  const isWWII = era === 'WWII';
+
+  const bodyCol = isFlir
+    ? '#e2e8f0'
+    : isWWI
+      ? shadeHex(th.armor, -0.1)
+      : th.armor;
   const headCol = isFlir ? '#fef08a' : th.armorHighlight;
-  const stride = springWave(t * 7.2 + ph);
-  const sw = stride * 13;
-  const bounce = Math.abs(stride) * 3.5;
+
+  // Era march cadence & weight: heavy boot stomp in WWI -> brisk column in WWII -> agile sprint in Modern
+  const cadence = isWWI ? 4.4 : isWWII ? 6.0 : 7.2;
+  const stride = springWave(t * cadence + ph);
+  const sw = stride * (isWWI ? 11.5 : 13);
+  const bounce = Math.abs(stride) * (isWWI ? 4.6 : 3.5);
   const breath = Math.sin(t * 3.2 + ph) * 1.4;
-  const torsoTilt = (carry === 'rifle' ? 0.08 : 0.04) + Math.sin(t * 7.2 * 2 + ph) * 0.025 + breath * 0.012;
-  const headBob = Math.sin(t * 14.4 + ph + 0.5) * 1.3;
+  const torsoTilt = (carry === 'rifle' ? 0.08 : 0.04) + Math.sin(t * cadence * 2 + ph) * 0.025 + breath * 0.012;
+  const headBob = Math.sin(t * cadence * 2 + ph + 0.5) * 1.3;
   const ink = isNeon ? th.primary : styleInk();
 
   c.save();
@@ -1779,7 +2222,7 @@ function soldier(s: S, rawTh: FactionTheme, x: number, y: number, k: number, ph:
   c.lineCap = 'round';
   c.lineJoin = 'round';
 
-  // Articulated two-segment legs (hip -> knee -> ankle + combat boot)
+  // Articulated two-segment legs (hip -> knee -> ankle + combat boot / WWI puttees)
   for (const d of [-1, 1]) {
     const lx = d * sw;
     const kneeX = lx * 0.55 + (d > 0 ? 4 : -2);
@@ -1804,62 +2247,151 @@ function soldier(s: S, rawTh: FactionTheme, x: number, y: number, k: number, ph:
   const bHandY = carry === 'rifle' ? -58 : -38;
   drawArticulatedLimb25D(c, -2, -68, bElbowX, bElbowY, bHandX, bHandY, 5.5, shadeHex(bodyCol, -0.25), ink);
 
-  // Tactical backpack behind torso
-  rrect(c, -21, -74, 12, 34, 4, isFlir ? '#94a3b8' : shadeHex(bodyCol, -0.35), 2.5);
+  if (isWWI) {
+    // WWI Canvas bedroll & boxy knapsack + long wool greatcoat skirt
+    rrect(c, -22, -76, 13, 30, 3, '#6e5c45', 2.4);
+    poly(c, [[-17, -42], [17, -42], [20, -15], [-20, -15]], shadeHex(bodyCol, -0.14), 2.4);
+    rrect(c, -15, -78, 30, 48, 8, bodyCol, 3);
+    // Leather web belt & cross-straps + brass buckle
+    c.strokeStyle = '#4a3520';
+    c.lineWidth = 3.2;
+    c.beginPath();
+    c.moveTo(-12, -74);
+    c.lineTo(10, -40);
+    c.stroke();
+    c.fillStyle = '#3b2816';
+    c.fillRect(-16, -42, 32, 6);
+    c.fillStyle = '#d4af37';
+    c.fillRect(-3, -42, 6, 6);
+  } else if (isWWII) {
+    // WWII canvas haversack, rolled poncho & field tunic
+    rrect(c, -21, -74, 12, 32, 4, '#5c5342', 2.4);
+    rrect(c, -15, -78, 30, 50, 9, bodyCol, 3.1);
+    rrect(c, -11, -72, 22, 18, 3, shadeHex(bodyCol, 0.1), 1.8);
+    c.fillStyle = '#5c4d38';
+    c.fillRect(-15, -40, 30, 6);
+    c.fillStyle = isFlir ? '#ffb020' : th.primary;
+    c.fillRect(-13, -64, 9, 5);
+  } else {
+    // MODERN Tactical backpack behind torso + plate carrier + ammo pouches
+    rrect(c, -21, -74, 12, 34, 4, isFlir ? '#94a3b8' : shadeHex(bodyCol, -0.35), 2.5);
+    rrect(c, -15, -78, 30, 50, 9, bodyCol, 3.2);
+    rrect(c, -11, -72, 22, 26, 4, isFlir ? '#fde68a' : shadeHex(bodyCol, -0.16), 2);
+    c.fillStyle = isNeon ? th.primary : isFlir ? '#ffb020' : th.primary;
+    c.fillRect(-14, -56, 28, 6);
+    c.fillStyle = '#181e28';
+    c.fillRect(-15, -38, 30, 6);
+  }
 
-  // Plate carrier torso + faction shoulder stripe & ammo pouches
-  rrect(c, -15, -78, 30, 50, 9, bodyCol, 3.2);
-  rrect(c, -11, -72, 22, 26, 4, isFlir ? '#fde68a' : shadeHex(bodyCol, -0.16), 2);
-  c.fillStyle = isNeon ? th.primary : isFlir ? '#ffb020' : th.primary;
-  c.fillRect(-14, -56, 28, 6);
-  c.fillStyle = '#181e28';
-  c.fillRect(-15, -38, 30, 6);
-
-  // Combat helmet with head bob & tactical visor
+  // Era-accurate Helmet with head bob
   const hy = -90 + headBob;
-  c.beginPath();
-  c.arc(1, hy, 13.5, 0, Math.PI * 2);
-  fs(c, headCol, 3);
-  c.fillStyle = th.visor;
-  c.fillRect(1, hy - 4, 13, 5.5);
-  c.strokeStyle = isNeon ? th.primary : styleInk();
-  c.lineWidth = 1.6;
-  c.strokeRect(1, hy - 4, 13, 5.5);
-  c.strokeStyle = 'rgba(255,255,255,0.68)';
-  c.lineWidth = 1.8;
-  c.beginPath();
-  c.arc(1, hy, 11.5, Math.PI * 1.15, Math.PI * 1.85);
-  c.stroke();
+  if (isWWI) {
+    c.beginPath();
+    c.arc(1, hy, 12.5, 0, Math.PI * 2);
+    fs(c, headCol, 2.8);
+    if (hw.key === 'RUSSIA' || hw.key === 'CHINA') {
+      // Adrian-crest or tall domed field helmet
+      poly(c, [[-15, hy - 2], [-10, hy - 15], [11, hy - 15], [16, hy - 2]], headCol, 2.6);
+      rrect(c, -5, hy - 18, 10, 4, 2, shadeHex(headCol, 0.18), 1.8);
+    } else {
+      // Wide-brimmed Brodie / doughboy saucer helmet
+      poly(c, [[-19, hy - 2], [-12, hy - 14], [12, hy - 14], [19, hy - 2]], headCol, 2.8);
+      c.strokeStyle = ink;
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(-21, hy - 2);
+      c.lineTo(21, hy - 2);
+      c.stroke();
+    }
+  } else if (isWWII) {
+    // WWII M1 / SSh-40 deep-skirt steel helmet (no modern visor)
+    c.beginPath();
+    c.arc(1, hy, 13, 0, Math.PI * 2);
+    fs(c, headCol, 2.8);
+    c.beginPath();
+    c.moveTo(-16, hy + 2);
+    c.quadraticCurveTo(-15, hy - 17, 1, hy - 17);
+    c.quadraticCurveTo(17, hy - 17, 16, hy + 1);
+    c.lineTo(-16, hy + 2);
+    c.closePath();
+    fs(c, shadeHex(headCol, 0.08), 2.8);
+    c.strokeStyle = 'rgba(255,255,255,0.5)';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.arc(1, hy - 2, 11, Math.PI * 1.15, Math.PI * 1.85);
+    c.stroke();
+  } else {
+    // MODERN combat helmet with NVG shroud & glowing tactical visor
+    c.beginPath();
+    c.arc(1, hy, 13.5, 0, Math.PI * 2);
+    fs(c, headCol, 3);
+    c.fillStyle = th.visor;
+    c.fillRect(1, hy - 4, 13, 5.5);
+    c.strokeStyle = isNeon ? th.primary : styleInk();
+    c.lineWidth = 1.6;
+    c.strokeRect(1, hy - 4, 13, 5.5);
+    c.strokeStyle = 'rgba(255,255,255,0.68)';
+    c.lineWidth = 1.8;
+    c.beginPath();
+    c.arc(1, hy, 11.5, Math.PI * 1.15, Math.PI * 1.85);
+    c.stroke();
+  }
 
-  // Articulated 2-segment front arm & modern tactical carbine (or neon plasma rifle)
+  // Articulated 2-segment front arm & era-accurate firearm + firing cadence
   if (carry === 'rifle') {
-    const aimBob = Math.sin(t * 4.5 + ph) * 0.04;
+    const shotCycle = isWWI
+      ? (t * 0.52 + ph * 0.23) % 1
+      : isWWII
+        ? (t * 0.86 + ph * 0.31) % 1
+        : (t * 1.35 + ph * 0.19) % 1;
+    const isFiring = isWWI
+      ? shotCycle < 0.14
+      : isWWII
+        ? (shotCycle < 0.09 || (shotCycle > 0.16 && shotCycle < 0.24))
+        : (shotCycle < 0.07 || (shotCycle > 0.11 && shotCycle < 0.17) || (shotCycle > 0.21 && shotCycle < 0.27));
+    const recoilRot = isFiring ? (isWWI ? -0.14 : -0.07) : 0;
+    const aimBob = Math.sin(t * (isWWI ? 2.8 : 4.5) + ph) * 0.035 + recoilRot;
+
     c.save();
     c.translate(4, -64);
     c.rotate(aimBob);
     drawArticulatedLimb25D(c, -6, -4, 14, 5, 26, -1, 5.5, isFlir ? '#f1f5f9' : shadeHex(bodyCol, 0.05), ink);
-    // Adjustable polymer stock
-    poly(c, [[-22, -4], [-8, -5], [-8, 3], [-21, 6]], '#1a202a', 2);
-    // Upper/lower receiver
-    rrect(c, -8, -5.5, 25, 8.5, 2, '#222936', 2.1);
-    // Pistol grip
-    poly(c, [[-4, 3], [2, 3], [-1, 13], [-7, 12]], '#161b24', 1.8);
-    // Slotted M-LOK handguard rail
-    rrect(c, 17, -5, 19, 7, 1.8, '#28303e', 2);
-    // Free-float barrel + 3-prong flash hider
-    rrect(c, 36, -3.2, 16, 3.6, 1.2, isNeon ? th.primary : '#11161d', 1.6);
-    rrect(c, 51, -4, 5, 5.2, 1, isNeon ? th.primary : '#0d1117', 1.4);
-    if (isNeon) {
-      c.fillStyle = th.primary;
-      c.fillRect(10, -2.5, 24, 3);
+
+    if (isWWI) {
+      // Long wooden Lee-Enfield / Mauser bolt-action rifle + steel bayonet
+      poly(c, [[-23, -3], [-6, -5], [40, -4.5], [40, 2], [-22, 6]], '#6b4226', 2);
+      rrect(c, 36, -3.6, 20, 3.2, 1, '#1e293b', 1.5);
+      // Fixed steel bayonet blade
+      poly(c, [[52, 0.5], [70, 0.5], [72, 2.5], [52, 3]], '#cbd5e1', 1.3);
+      if (isFiring) {
+        muzzleFlash(c, 58, -2, 0, 0.42, t + ph, '#ffcf66');
+      }
+    } else if (isWWII) {
+      // WWII M1 Garand / Kar98k wooden stock rifle or MP40/PPSh barrel
+      poly(c, [[-22, -3.5], [-6, -5], [32, -4], [32, 2], [-21, 5.5]], '#7c4d2b', 2);
+      rrect(c, 30, -3.5, 19, 3.4, 1, '#1f2937', 1.6);
+      rrect(c, 8, -7, 8, 3, 1, '#334155', 1.4);
+      if (isFiring) {
+        muzzleFlash(c, 50, -2, 0, 0.36, t + ph, '#ffbe55');
+      }
     } else {
-      // Curved 30-round polymer magazine
-      poly(c, [[6, 3], [13, 3], [16, 13], [14, 19], [7, 18], [8, 12]], '#2c3442', 1.8);
+      // MODERN tactical M-LOK carbine (or neon plasma rifle)
+      poly(c, [[-22, -4], [-8, -5], [-8, 3], [-21, 6]], '#1a202a', 2);
+      rrect(c, -8, -5.5, 25, 8.5, 2, '#222936', 2.1);
+      poly(c, [[-4, 3], [2, 3], [-1, 13], [-7, 12]], '#161b24', 1.8);
+      rrect(c, 17, -5, 19, 7, 1.8, '#28303e', 2);
+      rrect(c, 36, -3.2, 16, 3.6, 1.2, isNeon ? th.primary : '#11161d', 1.6);
+      rrect(c, 51, -4, 5, 5.2, 1, isNeon ? th.primary : '#0d1117', 1.4);
+      if (isNeon) {
+        c.fillStyle = th.primary;
+        c.fillRect(10, -2.5, 24, 3);
+      } else {
+        poly(c, [[6, 3], [13, 3], [16, 13], [14, 19], [7, 18], [8, 12]], '#2c3442', 1.8);
+      }
+      rrect(c, 2, -11.5, 12, 6, 1.5, '#1e293b', 1.6);
+      c.fillStyle = isNeon ? th.primary : '#38bdf8';
+      c.fillRect(10, -10, 2.5, 3);
     }
-    // Holographic optic / red-dot sight on top rail
-    rrect(c, 2, -11.5, 12, 6, 1.5, '#1e293b', 1.6);
-    c.fillStyle = isNeon ? th.primary : '#38bdf8';
-    c.fillRect(10, -10, 2.5, 3);
     c.restore();
   } else {
     const fHandX = carry === 'flag' ? 19 : sw * 0.72;
@@ -2528,58 +3060,97 @@ function airOrbital(s: S) {
     case 'DOGFIGHT_FLARES': {
       clouds(s, 420, 4, 0.16);
       clouds(s, 1080, 5, 0.2);
-      const ax = 365 + Math.sin(t * 1.1) * 42;
-      const ay = 985 + Math.cos(t * 1.4) * 26;
-      const bx = 720 - Math.sin(t * 1.1) * 42;
-      const by = 665 + Math.sin(t * 1.5) * 24;
-      const flybyShake = Math.sin(t * 48) * 2.2;
+      const isHistAir = s.era === 'WWI' || s.era === 'WWII';
+      const bankSpeed = s.era === 'WWI' ? 0.55 : s.era === 'WWII' ? 0.78 : 1.0;
+      const ax = 365 + Math.sin(t * 1.1 * bankSpeed) * (s.era === 'WWI' ? 28 : 42);
+      const ay = 985 + Math.cos(t * 1.4 * bankSpeed) * 26;
+      const bx = 720 - Math.sin(t * 1.1 * bankSpeed) * (s.era === 'WWI' ? 28 : 42);
+      const by = 665 + Math.sin(t * 1.5 * bankSpeed) * 24;
+      const flybyShake = Math.sin(t * (isHistAir ? 26 : 48)) * (isHistAir ? 1.4 : 2.2);
 
       c.save();
       c.translate(flybyShake, -flybyShake * 0.6);
 
-      // Chasing missile smoke ribbon
-      const mk = clamp01(u * 1.35);
-      const mx = 445 + mk * 245;
-      const my = 945 - mk * 205;
-      c.strokeStyle = 'rgba(235,242,250,0.45)';
-      c.lineWidth = 8;
-      c.beginPath();
-      c.moveTo(435, 955);
-      c.quadraticCurveTo(510, 885, mx, my);
-      c.stroke();
-
-      // Banking rival jets
-      c.save();
-      c.translate(bx, by);
-      c.rotate(-0.14 + Math.sin(t * 1.3) * 0.06);
-      jet(s, r, 0, 0, 1.4, true, 1.25);
-      c.restore();
-
-      c.save();
-      c.translate(ax, ay);
-      c.rotate(-0.22 + Math.cos(t * 1.2) * 0.05);
-      jet(s, b, 0, 0, 1.4, false, 1.3);
-      c.restore();
-
-      // Blazing magnesium countermeasure flare cascade with spiraling smoke tails & sparks
-      for (let i = 0; i < 11; i++) {
-        const k = (t * 0.95 + i * 0.09) % 1;
-        const fx = bx + 42 + k * 145 + Math.sin(i * 2.1) * 28;
-        const fy = by + 26 + k * 360 + Math.cos(i) * 18;
-        c.strokeStyle = `rgba(245,240,230,${0.45 * (1 - k)})`;
-        c.lineWidth = 5 * (1 - k * 0.4);
+      if (isHistAir) {
+        // Era Air Combat: Biplanes (WWI) or Prop Fighters (WWII) with nose/wing MG tracer bursts & smoke ribbon (NO IR flares)
+        const ang = Math.atan2(by - ay, bx - ax);
+        c.strokeStyle = 'rgba(226, 232, 240, 0.36)';
+        c.lineWidth = s.era === 'WWI' ? 6 : 8;
         c.beginPath();
-        c.moveTo(fx, fy);
-        c.quadraticCurveTo(fx - 34 * k, fy - 48 * k, fx - 82 * k, fy - 102 * k);
+        c.moveTo(bx + 30, by + 18);
+        c.quadraticCurveTo(bx + 150, by - 25, bx + 280, by - 55);
         c.stroke();
-        glowAt(c, fx, fy, 46 * (1 - k) + 10, '#ffb838', 0.92 * (1 - k));
-        c.fillStyle = '#fffce0';
-        c.beginPath();
-        c.arc(fx, fy, 5 * (1 - k) + 2, 0, Math.PI * 2);
-        c.fill();
-      }
 
-      missile(c, mx, my, -0.66, 0.96, '#e8edf5', t, true, b);
+        // Dotted MG tracer streams from pursuer's nose/wings toward lead aircraft
+        const tracerSpeed = s.era === 'WWI' ? 42 : 68;
+        for (let tr = 0; tr < 9; tr++) {
+          const tf = ((t * (s.era === 'WWI' ? 1.4 : 2.1) + tr * 0.11) % 1);
+          const dist = tf * Math.hypot(bx - ax, by - ay);
+          const tx = ax + 72 + Math.cos(ang) * dist;
+          const ty = ay - 14 + Math.sin(ang) * dist + Math.sin(tr * 1.9 + t * tracerSpeed * 0.1) * 5;
+          c.strokeStyle = s.era === 'WWI' ? '#fde047' : '#fb923c';
+          c.lineWidth = s.era === 'WWI' ? 3 : 4;
+          c.beginPath();
+          c.moveTo(tx - Math.cos(ang) * 20, ty - Math.sin(ang) * 20);
+          c.lineTo(tx, ty);
+          c.stroke();
+        }
+        muzzleFlash(c, ax + 68, ay - 16, ang, s.era === 'WWI' ? 0.36 : 0.48, t, '#ffce54');
+
+        c.save();
+        c.translate(bx, by);
+        c.rotate((s.era === 'WWI' ? -0.1 : -0.18) + Math.sin(t * 1.3 * bankSpeed) * 0.06);
+        jet(s, r, 0, 0, 1.35, true, 0.9);
+        c.restore();
+
+        c.save();
+        c.translate(ax, ay);
+        c.rotate((s.era === 'WWI' ? -0.18 : -0.26) + Math.cos(t * 1.2 * bankSpeed) * 0.05);
+        jet(s, b, 0, 0, 1.35, false, 1.0);
+        c.restore();
+      } else {
+        // MODERN: Chasing IR missile + supersonic jets + blazing magnesium flare cascade
+        const mk = clamp01(u * 1.35);
+        const mx = 445 + mk * 245;
+        const my = 945 - mk * 205;
+        c.strokeStyle = 'rgba(235,242,250,0.45)';
+        c.lineWidth = 8;
+        c.beginPath();
+        c.moveTo(435, 955);
+        c.quadraticCurveTo(510, 885, mx, my);
+        c.stroke();
+
+        c.save();
+        c.translate(bx, by);
+        c.rotate(-0.14 + Math.sin(t * 1.3) * 0.06);
+        jet(s, r, 0, 0, 1.4, true, 1.25);
+        c.restore();
+
+        c.save();
+        c.translate(ax, ay);
+        c.rotate(-0.22 + Math.cos(t * 1.2) * 0.05);
+        jet(s, b, 0, 0, 1.4, false, 1.3);
+        c.restore();
+
+        for (let i = 0; i < 11; i++) {
+          const k = (t * 0.95 + i * 0.09) % 1;
+          const fx = bx + 42 + k * 145 + Math.sin(i * 2.1) * 28;
+          const fy = by + 26 + k * 360 + Math.cos(i) * 18;
+          c.strokeStyle = `rgba(245,240,230,${0.45 * (1 - k)})`;
+          c.lineWidth = 5 * (1 - k * 0.4);
+          c.beginPath();
+          c.moveTo(fx, fy);
+          c.quadraticCurveTo(fx - 34 * k, fy - 48 * k, fx - 82 * k, fy - 102 * k);
+          c.stroke();
+          glowAt(c, fx, fy, 46 * (1 - k) + 10, '#ffb838', 0.92 * (1 - k));
+          c.fillStyle = '#fffce0';
+          c.beginPath();
+          c.arc(fx, fy, 5 * (1 - k) + 2, 0, Math.PI * 2);
+          c.fill();
+        }
+
+        missile(c, mx, my, -0.66, 0.96, '#e8edf5', t, true, b);
+      }
       c.restore();
       break;
     }
@@ -3886,6 +4457,120 @@ function armor(s: S) {
       break;
     }
     case 'SAM_DISH_LOCK': {
+      if (s.era === 'WWII' || s.era === 'WWI') {
+        const isWwi = s.era === 'WWI';
+        const elev = ease(clamp01(u * 2.5));
+        const jx = 765 - u * 96;
+        const jy = 535 + Math.sin(t * 2.2) * 14;
+        const recKick = Math.max(0, Math.sin(t * 18)) * 7;
+
+        c.save();
+        backdrop(s, 0.58);
+        clouds(s, 360, 4, 0.16);
+        mountains(s, 1215, isWwi ? '#3f382f' : '#35404d', 340, 2.7, true);
+        ground(s, 1205, -0.05);
+
+        const gx = CX + 28;
+        const gy = 1192;
+        const barrelAng = -0.58 - elev * 0.42;
+
+        // Trench sandbags or Flak AA cruciform carriage
+        if (isWwi) {
+          for (let sb = 0; sb < 5; sb++) {
+            rrect(c, gx - 190 + sb * 52, gy + 12, 56, 26, 10, '#8f7d60', 3);
+          }
+          // Heavy spoked carriage wheels & trail spade
+          poly(c, [[gx - 150, gy + 28], [gx - 16, gy - 6], [gx + 10, gy + 12]], '#3e4234', 3.4);
+          c.save();
+          c.translate(gx - 8, gy - 26);
+          c.rotate(barrelAng);
+          const bxRec = -recKick * 2.2;
+          rrect(c, -26 + bxRec, -11, 210, 20, 4, '#2f3530', 3.2);
+          rrect(c, -40 + bxRec, -14, 34, 26, 4, '#92400e', 2.8);
+          c.restore();
+          c.beginPath();
+          c.arc(gx - 8, gy + 6, 46, 0, Math.PI * 2);
+          fs(c, '#57422d', 4.5);
+          c.strokeStyle = '#92704a';
+          c.lineWidth = 3;
+          for (let sp = 0; sp < 8; sp++) {
+            const a = (sp * Math.PI) / 4;
+            c.beginPath();
+            c.moveTo(gx - 8, gy + 6);
+            c.lineTo(gx - 8 + Math.cos(a) * 42, gy + 6 + Math.sin(a) * 42);
+            c.stroke();
+          }
+          // Curved riveted gun shield
+          poly(c, [[gx + 16, gy - 84], [gx + 34, gy - 80], [gx + 22, gy + 16], [gx - 4, gy + 16]], r.armorHighlight, 3.4);
+        } else {
+          // WWII Twin-Barrel Flak AA Gun on cruciform outriggers + optical stereo rangefinder
+          poly(c, [[gx - 175, gy + 26], [gx + 175, gy + 26], [gx + 130, gy - 4], [gx - 130, gy - 4]], '#272e3a', 3.4);
+          rrect(c, gx - 56, gy - 36, 112, 36, 6, r.armor, 3.2);
+          c.save();
+          c.translate(gx, gy - 48);
+          c.rotate(barrelAng);
+          for (const dy of [-11, 11]) {
+            const bxRec = dy < 0 ? -recKick * 2.1 : -Math.max(0, -Math.sin(t * 18)) * 12;
+            rrect(c, -24 + bxRec, dy - 6, 224, 12, 3, '#1f2937', 3);
+            rrect(c, 186 + bxRec, dy - 7, 16, 14, 2, '#0f172a', 2.5);
+          }
+          poly(c, [[-34, -44], [30, -34], [24, 24], [-38, 24]], r.armorHighlight, 3.4);
+          c.restore();
+        }
+
+        // Optical Rangefinder tripod instead of radar dish
+        const rx = 230;
+        const ry = 1140;
+        c.strokeStyle = styleInk();
+        c.lineWidth = 5;
+        c.beginPath();
+        c.moveTo(rx - 26, ry + 80);
+        c.lineTo(rx, ry);
+        c.lineTo(rx + 26, ry + 80);
+        c.stroke();
+        rrect(c, rx - 62, ry - 18, 124, 20, 5, r.armorHighlight, 3);
+
+        // Rapid flak/artillery tracer streams + dark charcoal flak airburst puffs around target aircraft
+        const muzX = gx + Math.cos(barrelAng) * 185;
+        const muzY = (isWwi ? gy - 26 : gy - 48) + Math.sin(barrelAng) * 185;
+        if (recKick > 2) {
+          muzzleFlash(c, muzX, muzY, barrelAng, 0.95, t, '#fb923c');
+        }
+        const bursts = isWwi ? 3 : 5;
+        for (let bIdx = 0; bIdx < bursts; bIdx++) {
+          const cycle = (u * 1.65 + bIdx / bursts) % 1;
+          const tx = jx + (bIdx - 2) * 64 + Math.sin(bIdx * 3.1) * 32;
+          const ty = jy + ((bIdx % 3) - 1) * 48;
+          if (cycle < 0.55) {
+            const pT = cycle / 0.55;
+            const px = lerp(muzX, tx, pT);
+            const py = lerp(muzY, ty, pT) - Math.sin(pT * Math.PI) * (isWwi ? 85 : 22);
+            c.strokeStyle = '#fde047';
+            c.lineWidth = isWwi ? 5 : 4;
+            c.beginPath();
+            c.moveTo(lerp(muzX, px, 0.8), lerp(muzY, py, 0.8));
+            c.lineTo(px, py);
+            c.stroke();
+            glowAt(c, px, py, 20, '#fb923c', 0.85);
+          } else {
+            const puffP = (cycle - 0.55) / 0.45;
+            const puffR = 24 + puffP * (isWwi ? 62 : 52);
+            c.fillStyle = `rgba(30, 34, 42, ${0.84 * (1 - puffP * 0.7)})`;
+            c.beginPath();
+            c.arc(tx, ty, puffR, 0, Math.PI * 2);
+            c.fill();
+            if (puffP < 0.35) {
+              glowAt(c, tx, ty, puffR * 0.95, '#ff7b24', 0.85 * (1 - puffP / 0.35));
+            }
+          }
+        }
+
+        drawMountedFlag(c, r, 865, 1180, 46, t, { mount: 'pole', staffHeight: 175, flip: true, side: 'red' });
+        jet(s, b, jx, jy, 0.84, true, 0.9);
+        brackets(c, jx, jy, 95, '#ff4545', 4.2);
+        c.restore();
+        break;
+      }
       const samHw = resolveCountryHardware(r);
       const elev = ease(clamp01(u * 3.1));
 
@@ -5564,13 +6249,14 @@ function marching(s: S) {
       }
     });
   } else {
+    const eraSpeed = s.era === 'WWI' ? 0.44 : s.era === 'WWII' ? 0.74 : 1.0;
     roadBand(s, 1090, 210);
     for (let i = 0; i < 3; i++) {
       tank(s, r, 890 - i * 128, 1022, 0.34, true, 0, i === 0);
     }
     for (let i = 0; i < 4; i++) {
       const k = 0.54 + i * 0.19;
-      const x = ((u * 520 + 90 + i * 240) % 1340) - 120;
+      const x = ((u * 520 * eraSpeed + 90 + i * 240) % 1340) - 120;
       const y = 1095 + i * 58;
       dust(c, x - 145 * k, y + 16 * k, k * 1.1, 6);
       tank(s, b, x, y, k * 1.22, false, Math.sin(t * 1.4 + i) * 0.05, true);
@@ -5612,6 +6298,75 @@ function borderFlag(s: S) {
     c.setLineDash([]);
     drawMountedFlag(c, b, 245, 1240, 90, t, { mount: 'pole', staffHeight: 360 });
     drawMountedFlag(c, r, 835, 1240, 90, t, { mount: 'pole', staffHeight: 360, flip: true });
+  } else if (s.era === 'WWII' || s.era === 'WWI') {
+    const isWwi = s.era === 'WWI';
+    const fireP = clamp01(u * 1.4);
+    // WWII: V-2 (A4) Ballistic Rocket Launch Pad | WWI: Reinforced Heavy Siege Howitzer Emplacement
+    poly(c, [[210, 1190], [870, 1190], [960, 1345], [120, 1345]], '#4a5058', 4.5);
+    if (isWwi) {
+      // Sandbagged siege howitzer pit & massive elevated Paris-Gun / Big Bertha barrel
+      for (let sb = 0; sb < 10; sb++) {
+        rrect(c, 190 + sb * 70, 1270, 74, 34, 12, '#8b7a5e', 3.4);
+      }
+      rrect(c, CX - 135, 1185, 270, 86, 8, '#334155', 4);
+      c.save();
+      c.translate(CX - 36, 1165);
+      c.rotate(-0.76 - fireP * 0.14);
+      const rec = fireP > 0.55 && fireP < 0.72 ? -18 : 0;
+      rrect(c, -45 + rec, -26, 420, 52, 10, '#2c323b', 4.5);
+      rrect(c, -70 + rec, -32, 95, 64, 8, shadeHex(b.armor, -0.2), 4);
+      if (fireP > 0.55 && fireP < 0.85) {
+        muzzleFlash(c, 375 + rec, 0, 0, 1.85, t, '#ff9f43');
+      }
+      c.restore();
+      c.beginPath();
+      c.arc(CX - 30, 1210, 62, 0, Math.PI * 2);
+      fs(c, '#57412b', 5);
+    } else {
+      // Concrete V-2 blast deflector table & retracted Meillerwagen steel erector arm
+      poly(c, [[CX - 140, 1228], [CX + 140, 1228], [CX + 185, 1310], [CX - 185, 1310]], '#334155', 4);
+      c.save();
+      c.translate(CX - 115, 1236);
+      c.rotate(-0.42 * ease(clamp01(u * 2.2)));
+      rrect(c, -18, -420, 28, 420, 4, '#475569', 3.8);
+      c.restore();
+
+      const liftY = 1222 - Math.pow(clamp01((u - 0.32) / 0.68), 1.65) * 560;
+      if (u > 0.22) {
+        glowAt(c, CX, liftY + 26, 175, '#ff8c24', 0.85);
+      }
+      c.save();
+      c.translate(CX, liftY);
+      // Iconic WWII V-2 swept cruciform tail fins + tapering black-and-white checkered body
+      poly(c, [[-64, 0], [-32, -110], [32, -110], [64, 0]], '#1f2937', 3.5);
+      c.beginPath();
+      c.moveTo(-30, -32);
+      c.quadraticCurveTo(-42, -240, 0, -455);
+      c.quadraticCurveTo(42, -240, 30, -32);
+      c.closePath();
+      fs(c, '#e2e8f0', 4.5);
+      // Checkered black A4 roll-pattern quadrants
+      c.save();
+      c.clip();
+      c.fillStyle = '#0f172a';
+      c.fillRect(-45, -180, 45, 155);
+      c.fillRect(0, -330, 45, 150);
+      c.fillRect(-45, -455, 45, 125);
+      c.restore();
+      c.restore();
+
+      // Thick V-2 alcohol-LOX exhaust smoke rolling off blast apron
+      for (let i = 0; i < 12; i++) {
+        const k = (t * 0.72 + i / 12) % 1;
+        const side = (i % 2 === 0 ? -1 : 1) * (42 + k * 175);
+        c.fillStyle = `rgba(232,238,245,${0.55 * (1 - k)})`;
+        c.beginPath();
+        c.arc(CX + side, 1265 - k * 140, 32 + k * 58, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    drawMountedFlag(c, b, 150, 1255, 76, t, { mount: 'pole', staffHeight: 300, side: 'blue' });
+    drawMountedFlag(c, b, 930, 1255, 76, t, { mount: 'pole', staffHeight: 300, flip: true, side: 'blue' });
   } else {
     // Reinforced concrete missile silo apron with hazard stripes
     poly(c, [[230, 1190], [850, 1190], [950, 1340], [130, 1340]], '#49515e', 4.5);
@@ -6269,7 +7024,7 @@ function easeOutBack(v: number): number {
 }
 
 function samLauncher25D(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false) {
-  const { c, t, u } = s;
+  const { c, t, u, era } = s;
   const th = styleTheme(s, rawTh);
   const hw = resolveCountryHardware(rawTh);
   const elev = ease(clamp01(u * 1.4));
@@ -6277,6 +7032,51 @@ function samLauncher25D(s: S, rawTh: FactionTheme, x: number, y: number, k: numb
   c.translate(x, y);
   c.scale(flip ? -k : k, k);
   angledShadow25D(c, 0, 34, 120, 11, 20, 0.48);
+
+  if (era === 'WWI') {
+    // WWI Spoked-wheel trench field gun
+    poly(c, [[-115, 22], [18, 0], [32, 12], [-108, 28]], '#3e4234', 3);
+    c.save();
+    c.translate(-8, -14);
+    c.rotate(-0.42 - elev * 0.28);
+    rrect(c, -22, -7, 138, 13, 3, '#2f3530', 2.8);
+    c.restore();
+    c.beginPath();
+    c.arc(-8, 6, 30, 0, Math.PI * 2);
+    fs(c, '#57422d', 3.4);
+    poly(c, [[10, -48], [24, -44], [14, 14], [-4, 14]], th.armorHighlight, 2.8);
+    c.restore();
+    drawMountedFlag(c, rawTh, x - (flip ? -1 : 1) * 70 * k, y, 36 * k, t, {
+      mount: 'pole',
+      staffHeight: 120 * k,
+      flip,
+      side: sideOf(s, rawTh),
+    });
+    return;
+  }
+
+  if (era === 'WWII') {
+    // WWII Twin-barrel Flak AA Gun on cruciform base
+    poly(c, [[-112, 22], [112, 22], [82, 0], [-82, 0]], '#272e3a', 3);
+    rrect(c, -40, -24, 80, 24, 5, th.armor, 2.8);
+    c.save();
+    c.translate(0, -30);
+    c.rotate(-0.55 - elev * 0.35);
+    for (const dy of [-7, 7]) {
+      rrect(c, -16, dy - 4, 142, 8, 2, '#1f2937', 2.4);
+    }
+    poly(c, [[-24, -30], [20, -24], [16, 16], [-26, 16]], th.armorHighlight, 2.8);
+    c.restore();
+    c.restore();
+    drawMountedFlag(c, rawTh, x - (flip ? -1 : 1) * 70 * k, y, 36 * k, t, {
+      mount: 'pole',
+      staffHeight: 120 * k,
+      flip,
+      side: sideOf(s, rawTh),
+    });
+    return;
+  }
+
   rrect(c, -110, 0, 220, 24, 10, '#1e232c', 3);
   rrect(c, -96, -26, 192, 28, 7, th.armor, 3);
   c.save();
@@ -6708,17 +7508,7 @@ function computeKineticCameraMotion(
       streakBoost = Math.max(streakBoost, Math.exp(-dtSec * 5.2));
       impactOriginY = trig.originY;
     }
-    // 2–3 frame anime impact flash (~45ms @ 60fps)
-    if (trig.flash && dtSec >= 0 && dtSec < 0.05) {
-      impactOriginY = trig.originY;
-      if (dtSec < 0.02) {
-        flashAlpha = Math.max(flashAlpha, 0.3);
-      } else if (dtSec < 0.036) {
-        inkInvertAlpha = Math.max(inkInvertAlpha, 0.36);
-      } else {
-        flashAlpha = Math.max(flashAlpha, 0.16);
-      }
-    }
+    // Smooth recoil & kinetic motion only (zero harsh contrast-flash strobes)
   }
 
   const flashColor =
@@ -6803,45 +7593,8 @@ function drawCinematicSpeedLines(
  * Brief 2–3 frame graphic-novel / anime impact-frame contrast flash on hits and artillery fire.
  * Draws crisp radiating ink wedges centered away from y=0.15 & y=0.67 caption bands.
  */
-function drawImpactFrameFlash(c: C, kinetic: KineticCameraState): void {
-  if (kinetic.flashAlpha <= 0.01 && kinetic.inkInvertAlpha <= 0.01) return;
-  c.save();
-
-  if (kinetic.flashAlpha > 0.01) {
-    c.globalCompositeOperation = 'screen';
-    c.fillStyle = withAlpha(kinetic.flashColor, kinetic.flashAlpha);
-    c.fillRect(0, 365, SCENE_W, 855);
-  }
-
-  if (kinetic.inkInvertAlpha > 0.01) {
-    c.fillStyle = withAlpha('#050811', kinetic.inkInvertAlpha * 0.52);
-    c.fillRect(0, 365, SCENE_W, 855);
-  }
-
-  // Radiating graphic-novel impact needles bounded inside middle theatrical band (y = 385..1205)
-  const oy = Math.max(460, Math.min(1120, kinetic.impactOriginY));
-  const rayStrength = Math.max(kinetic.flashAlpha, kinetic.inkInvertAlpha);
-  c.beginPath();
-  c.rect(0, 375, SCENE_W, 835);
-  c.clip();
-
-  for (let i = 0; i < 18; i++) {
-    const ang = (i / 18) * Math.PI * 2 + 0.14;
-    const rIn = 155 + (i % 3) * 38;
-    const rOut = 640 + (i % 4) * 110;
-    const spread = 0.022 + (i % 2) * 0.014;
-    c.fillStyle =
-      i % 2 === 0
-        ? withAlpha('#ffffff', Math.min(0.75, rayStrength * 1.9))
-        : withAlpha(INK, Math.min(0.78, rayStrength * 2.0));
-    c.beginPath();
-    c.moveTo(CX + Math.cos(ang) * rIn, oy + Math.sin(ang) * rIn);
-    c.lineTo(CX + Math.cos(ang - spread) * rOut, oy + Math.sin(ang - spread) * rOut);
-    c.lineTo(CX + Math.cos(ang + spread) * rOut, oy + Math.sin(ang + spread) * rOut);
-    c.closePath();
-    c.fill();
-  }
-  c.restore();
+function drawImpactFrameFlash(_c: C, _kinetic: KineticCameraState): void {
+  // Intentionally disabled so scene cuts and impacts stay clean without abrupt contrast flashes.
 }
 
 /**
@@ -7066,6 +7819,7 @@ export function drawArchetype(
       stylePreset: activeStyle,
       narration: opts.narration,
       cameraMode: opts.cameraMode,
+      era: opts.era ?? 'MODERN',
     };
 
     const cinemaProfile = resolveCinemaProfile(s, kind, opts.sceneSpec);
@@ -7232,7 +7986,11 @@ function ground(s: S, y: number, k = 0) {
       ? shadeHex('#3a4046', k * 0.5)
       : stylePreset === 'FLIR_RECON'
         ? shadeHex('#0d141e', k * 0.5)
-        : shadeHex(LIGHTS[p.light].ground, k);
+        : s.era === 'WWI'
+          ? shadeHex('#4a3a2b', k * 0.4)
+          : s.era === 'WWII'
+            ? shadeHex('#343d2c', k * 0.4)
+            : shadeHex(LIGHTS[p.light].ground, k);
   const g = c.createLinearGradient(0, y, 0, SCENE_H);
   g.addColorStop(0, shadeHex(base, 0.14));
   g.addColorStop(0.28, base);
@@ -7248,34 +8006,119 @@ function ground(s: S, y: number, k = 0) {
   for (let i = 0; i < 6; i++) {
     c.fillRect(0, y + 48 + i * 78, SCENE_W, 14 + i * 3);
   }
+
+  // Era ground ambiance: WWI craters, barbed wire, sandbag trench & swaying poppies; WWII bocage hedgerows & ruins
+  if (s.era === 'WWI') {
+    const tNow = s.t;
+    // Muddy waterlogged shell craters
+    for (let cr = 0; cr < 5; cr++) {
+      const cx0 = 120 + cr * 220;
+      const cy0 = y + 58 + (cr % 2) * 105;
+      c.fillStyle = '#2b2017';
+      c.beginPath();
+      c.ellipse(cx0, cy0, 48 + (cr % 3) * 14, 15, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = 'rgba(56, 74, 88, 0.55)';
+      c.beginPath();
+      c.ellipse(cx0 + 2, cy0 + 2, 30 + (cr % 2) * 8, 8, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+    // Coiled barbed wire along trench parapet
+    c.strokeStyle = 'rgba(30, 36, 42, 0.78)';
+    c.lineWidth = 2.4;
+    for (let wx = 40; wx < SCENE_W - 40; wx += 36) {
+      c.beginPath();
+      c.arc(wx, y + 32, 16, 0, Math.PI * 2);
+      c.stroke();
+    }
+    // Swaying red poppy / tulip blossoms in the mud fringe
+    for (let pp = 0; pp < 16; pp++) {
+      const px = 48 + pp * 68;
+      const py = y + 42 + ((pp * 53) % 90);
+      const sway = Math.sin(tNow * 2.3 + pp * 0.7) * 5;
+      c.strokeStyle = '#365314';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(px, py + 12);
+      c.quadraticCurveTo(px + sway * 0.5, py + 4, px + sway, py - 4);
+      c.stroke();
+      c.fillStyle = '#dc2626';
+      c.beginPath();
+      c.arc(px + sway, py - 6, 4.5, 0, Math.PI * 2);
+      c.fill();
+    }
+  } else if (s.era === 'WWII') {
+    // Dark green Normandy bocage hedgerows & shattered brick ruin silhouettes along horizon
+    for (let hx = 30; hx < SCENE_W; hx += 120) {
+      c.fillStyle = '#1e2c1a';
+      c.beginPath();
+      c.arc(hx, y + 6, 36 + (hx % 18), Math.PI, Math.PI * 2);
+      c.arc(hx + 45, y + 6, 28, Math.PI, Math.PI * 2);
+      c.fill();
+    }
+    poly(c, [[40, y + 18], [40, y - 38], [68, y - 22], [95, y - 48], [116, y + 18]], '#262320', 2);
+    poly(c, [[945, y + 18], [958, y - 44], [990, y - 28], [1022, y - 54], [1044, y + 18]], '#262320', 2);
+  }
 }
 
 function roadBand(s: S, y: number, h: number) {
-  const { c, t, stylePreset } = s;
+  const { c, t, stylePreset, era } = s;
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const eraSpeed = era === 'WWI' ? 68 : era === 'WWII' ? 105 : 145;
   c.fillStyle = 'rgba(20,18,16,0.38)';
   c.fillRect(0, y - 10, SCENE_W, h + 20);
   const rg = c.createLinearGradient(0, y, 0, y + h);
-  rg.addColorStop(0, isNeon ? '#1a0b3a' : '#444a56');
-  rg.addColorStop(0.5, isNeon ? '#0f0526' : '#313640');
-  rg.addColorStop(1, isNeon ? '#080217' : '#232730');
+  if (era === 'WWI' && !isNeon) {
+    rg.addColorStop(0, '#4e3c2a');
+    rg.addColorStop(0.5, '#3b2d1f');
+    rg.addColorStop(1, '#261d14');
+  } else if (era === 'WWII' && !isNeon) {
+    rg.addColorStop(0, '#4f4e48');
+    rg.addColorStop(0.5, '#393834');
+    rg.addColorStop(1, '#262623');
+  } else {
+    rg.addColorStop(0, isNeon ? '#1a0b3a' : '#444a56');
+    rg.addColorStop(0.5, isNeon ? '#0f0526' : '#313640');
+    rg.addColorStop(1, isNeon ? '#080217' : '#232730');
+  }
   c.fillStyle = rg;
   c.fillRect(0, y, SCENE_W, h);
   c.fillStyle = 'rgba(0,0,0,0.16)';
   c.fillRect(0, y + h * 0.22, SCENE_W, h * 0.16);
   c.fillRect(0, y + h * 0.62, SCENE_W, h * 0.16);
-  c.fillStyle = isNeon ? '#00f5ff' : 'rgba(235,240,248,0.34)';
-  c.fillRect(0, y + 6, SCENE_W, 3);
-  c.fillRect(0, y + h - 9, SCENE_W, 3);
-  c.strokeStyle = isNeon ? '#ff2a85' : stylePreset === 'FLIR_RECON' ? 'rgba(255,176,32,0.55)' : 'rgba(255,214,102,0.65)';
-  c.lineWidth = 4.5;
-  c.setLineDash([42, 30]);
-  c.lineDashOffset = t * 145;
-  c.beginPath();
-  c.moveTo(0, y + h / 2);
-  c.lineTo(SCENE_W, y + h / 2);
-  c.stroke();
-  c.setLineDash([]);
+
+  if (era === 'WWI' && !isNeon) {
+    // Weathered timber corduroy planks & muddy ruts scrolling backward
+    const off = (t * eraSpeed) % 72;
+    c.fillStyle = 'rgba(92, 68, 42, 0.55)';
+    for (let px = -72 - off; px < SCENE_W + 72; px += 72) {
+      c.fillRect(px, y + 22, 26, h - 44);
+    }
+  } else if (era === 'WWII' && !isNeon) {
+    // Worn cobblestone/stone slab military road
+    const off = (t * eraSpeed) % 90;
+    c.strokeStyle = 'rgba(203, 213, 225, 0.2)';
+    c.lineWidth = 2.5;
+    for (let sx = -90 - off; sx < SCENE_W + 90; sx += 90) {
+      c.beginPath();
+      c.moveTo(sx, y + 18);
+      c.lineTo(sx - 18, y + h - 18);
+      c.stroke();
+    }
+  } else {
+    c.fillStyle = isNeon ? '#00f5ff' : 'rgba(235,240,248,0.34)';
+    c.fillRect(0, y + 6, SCENE_W, 3);
+    c.fillRect(0, y + h - 9, SCENE_W, 3);
+    c.strokeStyle = isNeon ? '#ff2a85' : stylePreset === 'FLIR_RECON' ? 'rgba(255,176,32,0.55)' : 'rgba(255,214,102,0.65)';
+    c.lineWidth = 4.5;
+    c.setLineDash([42, 30]);
+    c.lineDashOffset = t * eraSpeed;
+    c.beginPath();
+    c.moveTo(0, y + h / 2);
+    c.lineTo(SCENE_W, y + h / 2);
+    c.stroke();
+    c.setLineDash([]);
+  }
 }
 
 function dust(c: C, x: number, y: number, k: number, n = 6) {
@@ -7854,10 +8697,12 @@ function renderArtilleryOrBarrageScene(s: S, forceGridMode: boolean): void {
         explosionLightSpill25D(c, tg.tx, tg.ty - 14, 155 * (0.6 + impP * 0.5), tg.ty + 18, '#ff7b24', 0.92 * (1 - impP * 0.45));
         ring(c, tg.tx, tg.ty, 18 + impP * 115, '#fde047', 0.9 * (1 - impP), 4);
         sparks(c, tg.tx, tg.ty - 10, t + i, 14, '#ffd066', 110);
-        // Rising terrain blast plume
+        // Rising terrain blast plume (extra heavy mud & earth clods in WWI)
         for (let sm = 0; sm < 4; sm++) {
-          const rise = impP * (75 + sm * 28);
-          c.fillStyle = `rgba(38, 44, 54, ${(1 - impP) * 0.62})`;
+          const rise = impP * ((s.era === 'WWI' ? 115 : 75) + sm * 28);
+          c.fillStyle = s.era === 'WWI'
+            ? `rgba(62, 45, 29, ${(1 - impP) * 0.78})`
+            : `rgba(38, 44, 54, ${(1 - impP) * 0.62})`;
           c.beginPath();
           c.arc(tg.tx + (sm - 1.5) * 14, tg.ty - rise, 16 + impP * 28, 0, Math.PI * 2);
           c.fill();
@@ -7868,7 +8713,8 @@ function renderArtilleryOrBarrageScene(s: S, forceGridMode: boolean): void {
   }
 
   // Road / Ridge Firing Howitzer Battery (staggered bursts, recoil, muzzle flash, smoke rings, arcing shells & horizon plumes)
-  const gunRate = 0.74;
+  const gunRate = s.era === 'WWI' ? 0.56 : 0.74;
+  const moveSpeed = s.era === 'WWI' ? 130 : s.era === 'WWII' ? 215 : 290;
   let burstShake = 0;
   for (let i = 0; i < 3; i++) {
     const cyc = (t * gunRate + i * 0.34) % 1;
@@ -7894,11 +8740,21 @@ function renderArtilleryOrBarrageScene(s: S, forceGridMode: boolean): void {
       explosionLightSpill25D(c, impX, impY - 26, 130 * (0.5 + p * 0.6), 1008, '#ff7b24', 0.88 * (1 - p * 0.5));
       ring(c, impX, impY - 12, 18 + p * 85, '#fde047', 0.85 * (1 - p), 3.6);
       sparks(c, impX, impY - 18, t + i, 12, '#ffd066', 90);
+      if (s.era === 'WWI') {
+        for (let md = 0; md < 4; md++) {
+          c.fillStyle = `rgba(58, 42, 26, ${0.72 * (1 - p)})`;
+          c.beginPath();
+          c.arc(impX + (md - 1.5) * 18, impY - p * (110 + md * 24), 14 + p * 24, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
     }
     // Persistent distant artillery smoke columns
     for (let k = 0; k < 4; k++) {
       const f = (t * 0.28 + i * 0.31 + k * 0.25) % 1;
-      c.fillStyle = `rgba(34, 40, 50, ${0.42 * (1 - f)})`;
+      c.fillStyle = s.era === 'WWI'
+        ? `rgba(62, 46, 32, ${0.5 * (1 - f)})`
+        : `rgba(34, 40, 50, ${0.42 * (1 - f)})`;
       c.beginPath();
       c.arc(impX + f * 34, impY - 14 - f * 145, 16 + f * 32, 0, Math.PI * 2);
       c.fill();
@@ -7908,7 +8764,7 @@ function renderArtilleryOrBarrageScene(s: S, forceGridMode: boolean): void {
   const barrelAng = 0.64;
   for (let i = 0; i < 3; i++) {
     const k = 0.82 + i * 0.26;
-    const baseX = ((u * 290 + 135 + i * 320) % 1220) - 100;
+    const baseX = ((u * moveSpeed + 135 + i * 320) % 1220) - 100;
     const baseY = 1150 + i * 105;
     const cyc = (t * gunRate + i * 0.34) % 1;
     const isRecoiling = cyc < 0.24;
@@ -9294,55 +10150,119 @@ const PASS3: Record<string, (s: S) => void> = {
     drawCord(-1, -1.5, '#ff7878', 1.8);
     c.restore();
 
-    // Sculpted hotline telephone base
-    c.save();
-    c.translate(baseX + sh * 0.35, baseY);
-    poly(c, [[-136, 48], [-116, -8], [116, -8], [136, 48]], '#a62020', 4.5);
-    // Glossy red top rim highlight
-    c.strokeStyle = withAlpha('#ff9a9a', 0.65 + ringPulse * 0.3);
-    c.lineWidth = 3;
-    c.beginPath();
-    c.moveTo(-110, -5);
-    c.lineTo(110, -5);
-    c.stroke();
-    // Cradle prongs
-    rrect(c, -88, -22, 22, 18, 4, '#242934', 3);
-    rrect(c, 66, -22, 22, 18, 4, '#242934', 3);
-    // Dark recessed front keypad/status panel
-    rrect(c, -94, 8, 188, 32, 6, '#141922', 3);
-    // Glowing indicator LEDs on phone base
-    const leds: Array<{ x: number; col: string; on: boolean }> = [
-      { x: -66, col: '#ff3030', on: ringing ? Math.sin(t * 14) > -0.2 : true },
-      { x: -34, col: '#ff3030', on: ringing ? Math.sin(t * 14 + 1.2) > -0.2 : true },
-      { x: -2, col: '#ffae2b', on: true },
-      { x: 30, col: '#34e89e', on: !ringing },
-    ];
-    for (const led of leds) {
-      if (led.on) glowAt(c, led.x, 24, 24, led.col, 0.72);
+    // Sculpted hotline telephone base (Era-switched: WWI Brass Telegraph vs WWII Rotary Phone vs Modern Hotline)
+    if (s.era === 'WWI') {
+      c.save();
+      c.translate(baseX + sh * 0.25, baseY);
+      // Mahogany WWI field telegraph box + brass crank magneto handle
+      rrect(c, -158, -14, 316, 68, 8, '#5a321a', 4.5);
+      rrect(c, -142, -4, 284, 48, 5, '#3b2010', 2.8);
+      // Brass crank handle on right side
+      c.strokeStyle = '#d4a64a';
+      c.lineWidth = 7;
       c.beginPath();
-      c.arc(led.x, 24, 6, 0, Math.PI * 2);
-      fs(c, led.on ? led.col : '#2a2f38', 2);
-    }
-    // Silver "DIRECT" engraved plate
-    rrect(c, 48, 16, 36, 16, 3, '#c8d0dc', 1.8);
-    c.restore();
+      c.moveTo(158, 18);
+      c.lineTo(192, 18);
+      c.lineTo(192, 18 + Math.sin(t * 9) * 20);
+      c.stroke();
+      // Paper ticker-tape register & scrolling strip
+      c.beginPath();
+      c.arc(-72, -32, 34, 0, Math.PI * 2);
+      fs(c, '#c9973b', 3.5);
+      rrect(c, -40, -44, 150, 14, 2, '#f1e5c8', 2.2);
+      // Brass Morse tapping key with spark pulse when active
+      c.save();
+      const tapY = ringing ? Math.max(0, Math.sin(t * 22)) * 6 : 4;
+      rrect(c, 32, -22 + tapY, 82, 10, 3, '#e5b94c', 2.8);
+      c.beginPath();
+      c.arc(108, -17 + tapY, 13, 0, Math.PI * 2);
+      fs(c, '#1e293b', 2.6);
+      if (ringing && tapY > 3) {
+        glowAt(c, 42, -10, 32, '#fde047', 0.85);
+      }
+      c.restore();
+      c.restore();
+    } else if (s.era === 'WWII') {
+      // 1940s Bakelite Rotary Desk Phone (rotary wheel + zero modern LEDs)
+      c.save();
+      c.translate(baseX + sh * 0.35, baseY);
+      poly(c, [[-136, 48], [-112, -16], [112, -16], [136, 48]], '#1e1b22', 4.5);
+      rrect(c, -86, -30, 20, 18, 4, '#334155', 3);
+      rrect(c, 66, -30, 20, 18, 4, '#334155', 3);
+      // Classic circular rotary finger dial wheel on tilted front
+      c.beginPath();
+      c.arc(0, 16, 42, 0, Math.PI * 2);
+      fs(c, '#cbd5e1', 3.2);
+      c.beginPath();
+      c.arc(0, 16, 16, 0, Math.PI * 2);
+      fs(c, '#1e1b22', 2);
+      for (let d = 0; d < 10; d++) {
+        const a = -0.35 + d * 0.5;
+        c.fillStyle = '#0f172a';
+        c.beginPath();
+        c.arc(Math.cos(a) * 29, 16 + Math.sin(a) * 29, 4.6, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
 
-    // Sculpted red receiver handset
-    c.save();
-    c.translate(baseX + sh + handLiftX, baseY - 26 + handLiftY);
-    c.rotate(handRot);
-    // Handset bar + ear/mouth cups
-    rrect(c, -158, -18, 316, 30, 15, '#c92a2a', 4.5);
-    rrect(c, -162, -6, 62, 28, 12, '#9e1d1d', 4);
-    rrect(c, 100, -6, 62, 28, 12, '#9e1d1d', 4);
-    // Pulsing crimson specular rim along handset top
-    c.strokeStyle = withAlpha('#ffb4b4', 0.65 + ringPulse * 0.35);
-    c.lineWidth = 3.5;
-    c.beginPath();
-    c.moveTo(-136, -13);
-    c.lineTo(136, -13);
-    c.stroke();
-    c.restore();
+      // Heavy 1940s Bakelite cradle handset
+      c.save();
+      c.translate(baseX + sh + handLiftX, baseY - 30 + handLiftY);
+      c.rotate(handRot);
+      rrect(c, -158, -18, 316, 28, 14, '#242029', 4.5);
+      rrect(c, -164, -6, 60, 30, 12, '#141118', 4);
+      rrect(c, 104, -6, 60, 30, 12, '#141118', 4);
+      c.restore();
+    } else {
+      c.save();
+      c.translate(baseX + sh * 0.35, baseY);
+      poly(c, [[-136, 48], [-116, -8], [116, -8], [136, 48]], '#a62020', 4.5);
+      // Glossy red top rim highlight
+      c.strokeStyle = withAlpha('#ff9a9a', 0.65 + ringPulse * 0.3);
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(-110, -5);
+      c.lineTo(110, -5);
+      c.stroke();
+      // Cradle prongs
+      rrect(c, -88, -22, 22, 18, 4, '#242934', 3);
+      rrect(c, 66, -22, 22, 18, 4, '#242934', 3);
+      // Dark recessed front keypad/status panel
+      rrect(c, -94, 8, 188, 32, 6, '#141922', 3);
+      // Glowing indicator LEDs on phone base
+      const leds: Array<{ x: number; col: string; on: boolean }> = [
+        { x: -66, col: '#ff3030', on: ringing ? Math.sin(t * 14) > -0.2 : true },
+        { x: -34, col: '#ff3030', on: ringing ? Math.sin(t * 14 + 1.2) > -0.2 : true },
+        { x: -2, col: '#ffae2b', on: true },
+        { x: 30, col: '#34e89e', on: !ringing },
+      ];
+      for (const led of leds) {
+        if (led.on) glowAt(c, led.x, 24, 24, led.col, 0.72);
+        c.beginPath();
+        c.arc(led.x, 24, 6, 0, Math.PI * 2);
+        fs(c, led.on ? led.col : '#2a2f38', 2);
+      }
+      // Silver "DIRECT" engraved plate
+      rrect(c, 48, 16, 36, 16, 3, '#c8d0dc', 1.8);
+      c.restore();
+
+      // Sculpted red receiver handset
+      c.save();
+      c.translate(baseX + sh + handLiftX, baseY - 26 + handLiftY);
+      c.rotate(handRot);
+      // Handset bar + ear/mouth cups
+      rrect(c, -158, -18, 316, 30, 15, '#c92a2a', 4.5);
+      rrect(c, -162, -6, 62, 28, 12, '#9e1d1d', 4);
+      rrect(c, 100, -6, 62, 28, 12, '#9e1d1d', 4);
+      // Pulsing crimson specular rim along handset top
+      c.strokeStyle = withAlpha('#ffb4b4', 0.65 + ringPulse * 0.35);
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.moveTo(-136, -13);
+      c.lineTo(136, -13);
+      c.stroke();
+      c.restore();
+    }
 
     // Expanding red ring waves while ringing
     if (ringing) {
@@ -14826,17 +15746,18 @@ const PASS3: Record<string, (s: S) => void> = {
     const vibeY = Math.sin(t * 26) * 1.5;
     c.save();
     c.translate(0, vibeY);
+    const eraSpeed = s.era === 'WWI' ? 0.45 : s.era === 'WWII' ? 0.74 : 1.0;
     marchBase(s, 980);
-    // Distant ridge silhouette patrol jet & scout armor
-    jet(s, b, ((u * 920 + 80) % 1400) - 180, 440, 0.78, false, 1.0);
-    tank(s, b, 240 + ((u * 140) % 180), 1020, 0.44, false, -0.04, false);
-    // Main forward armored vanguard column (country-accurate tanks + IFVs with dust trails)
+    // Distant ridge silhouette patrol aircraft & scout armor
+    jet(s, b, ((u * 920 * eraSpeed + 80) % 1400) - 180, 440, 0.78, false, s.era === 'MODERN' ? 1.0 : 0.7);
+    tank(s, b, 240 + ((u * 140 * eraSpeed) % 180), 1020, 0.44, false, -0.04, false);
+    // Main forward armored vanguard column (era-scaled speed & country-accurate armor)
     for (let i = 0; i < 3; i++) {
       const k = 0.86 + i * 0.34;
-      const x = ((u * 390 + 110 + i * 335) % 1360) - 140;
+      const x = ((u * 390 * eraSpeed + 110 + i * 335) % 1360) - 140;
       const y = 1140 + i * 112;
       dust(c, x - 135 * k, y + 36 * k, k * 1.15, 7);
-      if (i === 1) {
+      if (i === 1 && s.era !== 'WWI') {
         ifv(s, b, x, y, k);
       } else {
         tank(s, b, x, y, k, false, -0.06 + Math.sin(t * 2.2 + i) * 0.02, i === 2);
@@ -14846,50 +15767,360 @@ const PASS3: Record<string, (s: S) => void> = {
     c.restore();
   },
   NAVAL_CARRIER_STRIKE_GROUP(s) {
-    const { c, t, u, b } = s;
+    const { c, t, u, b, stylePreset } = s;
+    const th = styleTheme(s, b);
+    const hw = resolveCountryHardware(b);
+    const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+    const isFlir = stylePreset === 'FLIR_RECON';
+    const isSkiCarrier = hw.ship === 'vikrant_ski_carrier';
+
     backdrop(s, 0.56);
-    clouds(s, 320, 6, 0.22);
-    // Deep blue ocean surface with animated rolling swells
-    const seaY = 960;
+    clouds(s, 330, 5, 0.2);
+
+    // Deep blue ocean surface with horizon glow and animated rolling swells
+    const seaY = 820;
     const seaG = c.createLinearGradient(0, seaY, 0, SCENE_H);
-    seaG.addColorStop(0, '#1e3a5f');
-    seaG.addColorStop(0.45, '#132a47');
-    seaG.addColorStop(1, '#091526');
+    seaG.addColorStop(0, isNeon ? '#161144' : isFlir ? '#0b1926' : '#1e3a5f');
+    seaG.addColorStop(0.45, isNeon ? '#0f0a30' : isFlir ? '#07111a' : '#122946');
+    seaG.addColorStop(1, isNeon ? '#09041d' : '#081322');
     c.fillStyle = seaG;
     c.fillRect(0, seaY, SCENE_W, SCENE_H - seaY);
-    for (let w = 0; w < 9; w++) {
-      const wy = seaY + 35 + w * 92;
-      c.strokeStyle = 'rgba(186,230,253,0.18)';
-      c.lineWidth = 2.5;
+
+    c.strokeStyle = isNeon ? 'rgba(34,211,238,0.28)' : 'rgba(186,230,253,0.26)';
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.moveTo(0, seaY);
+    c.lineTo(SCENE_W, seaY);
+    c.stroke();
+
+    for (let w = 0; w < 11; w++) {
+      const wy = seaY + 38 + w * 86;
+      c.strokeStyle = isNeon ? 'rgba(56,189,248,0.16)' : 'rgba(186,230,253,0.16)';
+      c.lineWidth = 2.2;
       c.beginPath();
       for (let wx = 0; wx <= SCENE_W; wx += 48) {
-        const yOff = Math.sin(wx * 0.014 + t * 2.4 + w) * 6;
+        const yOff = Math.sin(wx * 0.014 + t * 2.2 + w * 1.1) * 5.5;
         if (wx === 0) c.moveTo(wx, wy + yOff);
         else c.lineTo(wx, wy + yOff);
       }
       c.stroke();
     }
-    // Escort destroyers flanking carrier strike group
-    const drift = u * 90;
-    ship(s, b, 250 + drift * 0.6, 1045, 0.54, false);
-    ship(s, b, 840 + drift * 0.5, 1070, 0.48, false);
-    // Hero country-accurate aircraft carrier in center foreground
-    const cx = 480 + drift * 0.85;
-    const cy = 1290 + Math.sin(t * 1.6) * 4;
-    ship(s, b, cx, cy, 1.24, false);
-    // White bow wake V-foam
-    c.strokeStyle = 'rgba(241,245,249,0.55)';
+
+    if (s.era === 'WWII' || s.era === 'WWI') {
+      const isWwi = s.era === 'WWI';
+      const drift = u * 72;
+      // Escort warships (WWI dreadnought destroyers / WWII gun destroyers)
+      ship(s, b, 245 + drift * 0.45, 922, 0.72, false);
+      ship(s, b, 855 + drift * 0.4, 948, 0.66, true);
+      // Centerpiece Hero Battleship / Dreadnought firing heavy broadside salvo
+      const bx = 505 + drift * 0.7;
+      const by = 1142;
+      ship(s, b, bx, by, 1.56, false);
+      if (u > 0.25 && u < 0.85) {
+        const salvoP = ((u - 0.25) * 2.1) % 1;
+        if (salvoP < 0.28) {
+          muzzleFlash(c, bx + 235, by - 58, -0.25, 1.35, t, '#fb923c');
+        }
+        const shellX = bx + 245 + salvoP * 320;
+        const shellY = by - 64 - salvoP * 260 + salvoP * salvoP * 85;
+        glowAt(c, shellX, shellY, 22, '#fde047', 0.85);
+      }
+      // Era-accurate prop fighters or biplanes flying CAP overhead
+      jet(s, b, ((u * 720 + 180) % 1360) - 140, 465, 0.88, false, 0);
+      jet(s, b, ((u * 720 + 40) % 1360) - 140, 545, 0.72, false, 0);
+      if (isWwi) {
+        // Thick coal-smoke horizon haze for WWI fleet
+        for (let k = 0; k < 5; k++) {
+          c.fillStyle = 'rgba(20, 24, 30, 0.26)';
+          c.beginPath();
+          c.ellipse(260 + k * 145, 845 - k * 12, 95, 28, -0.08, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
+      return;
+    }
+
+    const drift = u * 72;
+
+    // Helper: sleek modern gray guided-missile destroyer escort with active VLS cell
+    const drawDestroyerEscort = (dx: number, dy: number, k: number, vlsLaunchPhase: number, hullTag: string) => {
+      const bob = Math.sin(t * 2.3 + dx * 0.01) * 2.8;
+      const hullDark = isNeon ? '#1b1145' : isFlir ? '#334155' : '#475569';
+      const hullMid = isNeon ? '#261a5e' : isFlir ? '#64748b' : '#64748b';
+      const deckCol = isNeon ? '#150c38' : '#334155';
+      const bootRed = isNeon ? '#be185d' : isFlir ? '#1e293b' : '#7f1d1d';
+
+      c.save();
+      c.translate(dx, dy + bob);
+      c.scale(k, k);
+
+      // Wake trail
+      for (let wk = 0; wk < 4; wk++) {
+        const wf = (t * 0.9 + wk * 0.25) % 1;
+        c.fillStyle = isFlir ? `rgba(255,176,32,${0.32 * (1 - wf)})` : `rgba(226,242,255,${0.44 * (1 - wf)})`;
+        c.beginPath();
+        c.ellipse(-185 - wf * 105, 16, 26 + wf * 24, 4.5 + wf * 3, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.fillStyle = 'rgba(241,245,249,0.65)';
+      c.beginPath();
+      c.ellipse(185, 12, 18, 5.5, -0.2, 0, Math.PI * 2);
+      c.fill();
+
+      // Main destroyer hull + stealth flared sheer + red boot stripe
+      poly(c, [[-175, -18], [156, -18], [202, -44], [182, -2], [142, 18], [-162, 18]], hullMid, 3.4);
+      poly(c, [[-165, 10], [152, 10], [142, 18], [-162, 18]], bootRed, 2.0);
+      c.fillStyle = deckCol;
+      c.fillRect(-162, -18, 310, 6);
+
+      // Forward 5-inch deck gun & VLS deck bank
+      rrect(c, 104, -30, 28, 12, 3, hullMid, 2.2);
+      c.strokeStyle = styleInk();
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.moveTo(132, -25);
+      c.lineTo(164, -32);
+      c.stroke();
+      rrect(c, 58, -24, 34, 7, 2, '#1e293b', 2);
+
+      // Enclosed stealth superstructure + phased-array mast + aft hangar
+      poly(c, [[-88, -18], [-70, -68], [38, -68], [60, -18]], hullDark, 3.0);
+      poly(c, [[-34, -68], [-16, -112], [16, -112], [30, -68]], hullMid, 2.6);
+      rrect(c, 4, -58, 22, 14, 3, th.visor, 2);
+      c.fillStyle = isNeon ? th.visor : '#94a3b8';
+      for (let w = -52; w < 24; w += 15) {
+        c.fillRect(w, -54, 9, 5);
+      }
+      // Mast & spinning radar bar
+      c.strokeStyle = styleInk();
+      c.lineWidth = 3.2;
+      c.beginPath();
+      c.moveTo(0, -112);
+      c.lineTo(0, -138);
+      c.moveTo(-16, -126);
+      c.lineTo(16, -126);
+      c.stroke();
+
+      c.fillStyle = 'rgba(248,250,252,0.78)';
+      c.font = 'bold 12px "JetBrains Mono", monospace';
+      c.fillText(hullTag, 118, 2);
+
+      c.restore();
+
+      // Active VLS vertical missile launch from destroyer forward deck
+      const lp = (u + vlsLaunchPhase) % 1;
+      if (lp > 0.08 && lp < 0.92) {
+        const fly = (lp - 0.08) / 0.84;
+        const vlsX = dx + 74 * k;
+        const vlsY = dy + bob - 24 * k;
+        const mX = vlsX + Math.pow(fly, 1.35) * 145 * k;
+        const mY = vlsY - Math.pow(fly, 0.88) * 390 * k;
+
+        // Billowing VLS cold/hot launch cloud on deck
+        if (fly < 0.48) {
+          const puffK = fly / 0.48;
+          for (let pf = 0; pf < 5; pf++) {
+            c.fillStyle = `rgba(241,245,249,${0.62 * (1 - puffK) * (1 - pf * 0.14)})`;
+            c.beginPath();
+            c.arc(
+              vlsX - pf * 8 * k + Math.sin(pf * 2) * 14 * puffK,
+              vlsY - pf * 10 * puffK * k,
+              (12 + pf * 6 + puffK * 18) * k,
+              0,
+              Math.PI * 2,
+            );
+            c.fill();
+          }
+        }
+
+        // Rocket exhaust smoke trail & flame
+        c.strokeStyle = isNeon ? withAlpha(th.primary, 0.65) : 'rgba(241,245,249,0.72)';
+        c.lineWidth = 7 * k;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(vlsX, vlsY);
+        c.quadraticCurveTo(vlsX + 26 * fly * k, vlsY - 210 * fly * k, mX, mY);
+        c.stroke();
+
+        glowAt(c, mX, mY + 8 * k, 34 * k, '#fb923c', 0.75);
+        const ang = Math.atan2(mY - vlsY, mX - vlsX);
+        c.save();
+        c.translate(mX, mY);
+        c.rotate(ang);
+        poly(c, [[-14 * k, -3.5 * k], [12 * k, -3.5 * k], [20 * k, 0], [12 * k, 3.5 * k], [-14 * k, 3.5 * k]], '#f8fafc', 2);
+        c.fillStyle = th.primary;
+        c.fillRect(-6 * k, -3 * k, 8 * k, 6 * k);
+        c.restore();
+      }
+    };
+
+    // Flanking modern gray guided-missile destroyer escorts (mid-ocean band)
+    drawDestroyerEscort(240 + drift * 0.5, 922, 0.74, 0.02, 'DDG-108');
+    drawDestroyerEscort(845 + drift * 0.45, 948, 0.68, 0.42, 'DDG-114');
+
+    // Hero multi-layer 2.5D Aircraft Carrier centerpiece (angled flight deck, island, parked + launching jets)
+    const cx = 495 + drift * 0.72;
+    const cy = 1135 + Math.sin(t * 1.45) * 3.5;
+    const ck = 1.06;
+    const carrierHull = isNeon ? '#180d3d' : isFlir ? '#334155' : '#475569';
+    const carrierSide = isNeon ? '#10082a' : isFlir ? '#1e293b' : '#334155';
+    const deckColor = isNeon ? '#0d0622' : isFlir ? '#475569' : '#2b3444';
+    const waterRed = isNeon ? '#be185d' : isFlir ? '#0f172a' : '#7f1d1d';
+
+    c.save();
+    c.translate(cx, cy);
+    c.scale(ck, ck);
+
+    // Wide stern wake + Kelvin bow V-foam
+    for (let sw = 0; sw < 6; sw++) {
+      const wf = (t * 0.75 + sw / 6) % 1;
+      c.fillStyle = isFlir ? `rgba(255,176,32,${0.32 * (1 - wf)})` : `rgba(226,242,255,${0.48 * (1 - wf)})`;
+      c.beginPath();
+      c.ellipse(-365 - wf * 155, 36 + (sw % 2 === 0 ? -7 : 7), 44 + wf * 42, 7 + wf * 6, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.strokeStyle = 'rgba(241,245,249,0.58)';
+    c.lineWidth = 4.5;
+    c.beginPath();
+    c.moveTo(355, 36);
+    c.lineTo(-420, 108);
+    c.moveTo(355, 36);
+    c.lineTo(-340, 2);
+    c.stroke();
+
+    // Multi-tier lower hull + red anti-fouling boot stripe + sponson shadows
+    poly(
+      c,
+      [[-345, -10], [295, -10], [362, 16], [330, 44], [-318, 44], [-358, 18]],
+      carrierHull,
+      4.2,
+    );
+    poly(c, [[-326, 29], [342, 29], [330, 44], [-318, 44]], waterRed, 2.4);
+    // Hangar bay openings & hull armor sponsons
+    poly(c, [[-295, -8], [260, -8], [248, 22], [-285, 22]], carrierSide, 2.6);
+    for (const bx of [-165, 35, 165]) {
+      rrect(c, bx, -2, 54, 20, 3, '#0f172a', 2);
+    }
+
+    // Sweeping 2.5D angled flight deck overhang (top oblique perspective)
+    const bowTipY = isSkiCarrier ? -96 : -54;
+    const deckPts: Array<[number, number]> = isSkiCarrier
+      ? [[-368, -22], [-318, -74], [95, -74], [190, -68], [358, bowTipY], [372, -46], [285, -10], [-348, -10]]
+      : [[-372, -20], [-320, -76], [280, -64], [368, bowTipY], [378, -24], [285, -8], [-348, -10]];
+    poly(c, deckPts, deckColor, 4.2);
+
+    // Deck safety edge stripe & angled landing corridor stripes
+    c.strokeStyle = '#f8fafc';
+    c.lineWidth = 2.6;
+    c.beginPath();
+    c.moveTo(-344, -22);
+    c.lineTo(280, -14);
+    c.stroke();
+
+    // Angled landing area centerline (dashed yellow/white) + arresting wires
+    c.save();
+    c.strokeStyle = '#facc15';
+    c.lineWidth = 3.2;
+    c.setLineDash([18, 14]);
+    c.beginPath();
+    c.moveTo(-332, -46);
+    c.lineTo(148, -26);
+    c.stroke();
+    c.setLineDash([]);
+
+    // 4 arresting wires across landing zone
+    c.strokeStyle = 'rgba(226,232,240,0.65)';
+    c.lineWidth = 2;
+    for (let w = 0; w < 4; w++) {
+      const wx = -255 + w * 26;
+      c.beginPath();
+      c.moveTo(wx, -64);
+      c.lineTo(wx + 12, -22);
+      c.stroke();
+    }
+
+    // Bow catapult tracks (or ski-jump ramp rails)
+    c.strokeStyle = '#facc15';
+    c.lineWidth = 3.4;
+    c.beginPath();
+    c.moveTo(110, -48);
+    c.lineTo(348, bowTipY + 12);
+    c.moveTo(135, -32);
+    c.lineTo(352, bowTipY + 26);
+    c.stroke();
+    c.restore();
+
+    // Parked carrier-wing aircraft spotted neatly on aft/mid deck
+    const drawDeckJet = (jx: number, jy: number, ang: number, jk: number) => {
+      c.save();
+      c.translate(jx, jy);
+      c.rotate(ang);
+      c.scale(jk, jk);
+      poly(c, [[-26, 0], [-6, -15], [22, -4], [30, 0], [22, 4], [-6, 15]], th.armorHighlight, 2.2);
+      c.fillStyle = th.visor;
+      c.beginPath();
+      c.ellipse(12, 0, 7, 2.6, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    };
+    drawDeckJet(-215, -56, -0.35, 0.92);
+    drawDeckJet(-145, -56, -0.35, 0.92);
+    drawDeckJet(-75, -54, -0.32, 0.92);
+    drawDeckJet(195, -52, 0.14, 0.92);
+
+    // Multi-tier starboard Island Superstructure with radar arrays, bridge windows, lattice mast
+    const ix = isSkiCarrier ? 18 : -48;
+    poly(c, [[ix - 54, -56], [ix - 40, -148], [ix + 48, -148], [ix + 64, -56]], isNeon ? '#261a5e' : '#64748b', 3.6);
+    poly(c, [[ix - 34, -148], [ix - 22, -196], [ix + 34, -196], [ix + 44, -148]], carrierHull, 3.2);
+    // Bridge & flight-control glass
+    rrect(c, ix - 22, -138, 56, 16, 3, th.visor, 2.2);
+    rrect(c, ix - 14, -178, 36, 12, 3, th.visor, 2);
+    // Phased-array octagonal radar panels
+    rrect(c, ix - 36, -112, 22, 22, 4, '#cbd5e1', 2.2);
+    rrect(c, ix + 16, -112, 20, 20, 4, '#cbd5e1', 2.2);
+    // Hull number on island side
+    c.fillStyle = '#f8fafc';
+    c.font = '900 18px "JetBrains Mono", monospace';
+    c.textAlign = 'center';
+    c.fillText(hw.key === 'INDIA' ? 'R11' : hw.key === 'USA' ? '78' : '01', ix + 4, -72);
+    c.textAlign = 'left';
+    // Lattice communications mast + spinning air-search radar bar
+    c.strokeStyle = styleInk();
     c.lineWidth = 4;
     c.beginPath();
-    c.moveTo(cx + 150, cy + 28);
-    c.lineTo(cx - 240, cy + 78);
-    c.moveTo(cx + 150, cy + 28);
-    c.lineTo(cx - 200, cy + 4);
+    c.moveTo(ix + 8, -196);
+    c.lineTo(ix + 8, -246);
+    c.moveTo(ix - 18, -224);
+    c.lineTo(ix + 34, -224);
     c.stroke();
-    // Overhead CAP fighters in tight echelon
-    jet(s, b, ((u * 820 + 180) % 1340) - 140, 480, 0.88, false, 1.0);
-    jet(s, b, ((u * 820 + 60) % 1340) - 140, 560, 0.72, false, 0.8);
-    drawMountedFlag(c, b, 98, 1280, 58, t, { mount: 'pole', staffHeight: 240, side: 'blue' });
+    const radW = 24 * Math.max(0.25, Math.abs(Math.cos(t * 3.1)));
+    c.fillStyle = '#e2e8f0';
+    c.fillRect(ix + 8 - radW, -250, radW * 2, 6);
+
+    if (!isNeon && !isFlir) drawCountryRoundel(c, hw, -235, 6, 8.5);
+    c.restore();
+
+    // Faction mast flag atop carrier island
+    drawMastFlag(c, b, cx + (isSkiCarrier ? 26 : -40) * ck, cy - 232 * ck, ck * 0.95, t, false, 'blue');
+
+    // Steam catapult / ski-jump launching jet clearing the carrier bow!
+    const launchCycle = (u * 1.15) % 1;
+    const catX = cx + 120 * ck + launchCycle * 460;
+    const catY = cy - 48 * ck - Math.pow(launchCycle, 1.5) * 290;
+    // White steam-catapult wisp across bow deck
+    if (launchCycle < 0.55) {
+      for (let st = 0; st < 5; st++) {
+        c.fillStyle = `rgba(241,245,249,${0.48 * (1 - launchCycle / 0.55)})`;
+        c.beginPath();
+        c.ellipse(cx + (150 + st * 42) * ck, cy - (50 + st * 6) * ck, 26 + st * 6, 8, -0.1, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    jet(s, b, catX, catY, 0.78, false, 1.25);
+
+    // Overhead Combat Air Patrol (CAP) fighters cleanly above carrier (inside safe focal zone)
+    jet(s, b, ((u * 780 + 180) % 1360) - 140, 465, 0.88, false, 1.0);
+    jet(s, b, ((u * 780 + 40) % 1360) - 140, 545, 0.72, false, 0.8);
   },
   COVERT_OPS_WAR_ROOM(s) {
     const { c, t, b, r } = s;
@@ -14987,22 +16218,26 @@ const PASS3: Record<string, (s: S) => void> = {
     mountains(s, 960, isNeon ? '#1a0a3c' : '#4a3d36', 220, 2.7, false);
     ground(s, 960, -0.05);
 
-    // Trench berm & forward highway roadBand (uses forward-moving lineDashOffset = t * 145)
-    poly(c, [[0, 990], [SCENE_W, 990], [SCENE_W, 1135], [0, 1135]], '#3a322c', 3);
-    c.strokeStyle = 'rgba(251, 191, 36, 0.42)';
-    c.lineWidth = 4;
-    c.setLineDash([28, 24]);
-    c.lineDashOffset = t * 145;
-    c.beginPath();
-    c.moveTo(0, 1068);
-    c.lineTo(SCENE_W, 1068);
-    c.stroke();
-    c.setLineDash([]);
+    const eraSpeed = s.era === 'WWI' ? 0.5 : s.era === 'WWII' ? 0.76 : 1.0;
+
+    // Trench berm & forward supply roadBand
+    poly(c, [[0, 990], [SCENE_W, 990], [SCENE_W, 1135], [0, 1135]], s.era === 'WWI' ? '#3a2d21' : '#3a322c', 3);
+    if (s.era === 'MODERN') {
+      c.strokeStyle = 'rgba(251, 191, 36, 0.42)';
+      c.lineWidth = 4;
+      c.setLineDash([28, 24]);
+      c.lineDashOffset = t * 145;
+      c.beginPath();
+      c.moveTo(0, 1068);
+      c.lineTo(SCENE_W, 1068);
+      c.stroke();
+      c.setLineDash([]);
+    }
 
     roadBand(s, 1130, 440);
 
-    // Escort IFV/APC with rotating wheels & subtle exhaust heat shimmer
-    const ifvX = 240 + ((u * 210) % 280);
+    // Escort armor (WWI Mark V rhomboid / WWII-Modern IFV)
+    const ifvX = 240 + ((u * 210 * eraSpeed) % 280);
     const ifvY = 1235;
     dust(c, ifvX - 130, ifvY + 34, 1.15, 7);
     // Exhaust heat shimmer behind rear deck
@@ -15010,7 +16245,9 @@ const PASS3: Record<string, (s: S) => void> = {
       const hf = (t * 2.2 + h / 6) % 1;
       c.fillStyle = isFlir
         ? `rgba(254, 240, 138, ${0.32 * (1 - hf)})`
-        : `rgba(255, 224, 178, ${0.18 * (1 - hf)})`;
+        : s.era === 'WWI'
+          ? `rgba(92, 86, 80, ${0.32 * (1 - hf)})`
+          : `rgba(255, 224, 178, ${0.18 * (1 - hf)})`;
       c.beginPath();
       c.ellipse(
         ifvX - 118 - hf * 78,
@@ -15023,9 +16260,13 @@ const PASS3: Record<string, (s: S) => void> = {
       );
       c.fill();
     }
-    ifv(s, b, ifvX, ifvY, 1.12);
+    if (s.era === 'WWI') {
+      tank(s, b, ifvX, ifvY, 1.04, false, -0.04, false);
+    } else {
+      ifv(s, b, ifvX, ifvY, 1.12);
+    }
 
-    // Synchronized column of 7 modern infantry soldiers using upgraded soldier() rig
+    // Synchronized column of 7 era-authentic infantry soldiers
     const squadCoords: Array<[number, number, number, number, 'rifle' | 'flag']> = [
       [425, 1305, 0.9, 0.2, 'rifle'],
       [515, 1315, 0.94, 0.85, 'rifle'],
@@ -15036,7 +16277,7 @@ const PASS3: Record<string, (s: S) => void> = {
       [760, 1470, 1.18, 2.0, 'flag'],
     ];
     for (const [sx, sy, sk, sph, scarry] of squadCoords) {
-      const walkX = sx + ((t * 58) % 160) - 70;
+      const walkX = sx + ((t * 58 * eraSpeed) % 160) - 70;
       soldier(s, b, walkX, sy, sk, sph, scarry, false);
     }
 
@@ -15050,18 +16291,35 @@ const PASS3: Record<string, (s: S) => void> = {
       c.fill();
     }
 
-    // Foreground parallax Jersey barrier silhouettes (faster scroll opposite travel)
-    const barShift = (t * 230) % 420;
+    // Foreground parallax silhouettes: WWI sandbags + barbed wire, WWII stone parapet, MODERN Jersey barriers
+    const barShift = (t * 230 * eraSpeed) % 420;
     for (let bx = -420; bx < SCENE_W + 420; bx += 420) {
       const rx = bx - barShift;
-      poly(
-        c,
-        [[rx, 1890], [rx + 42, 1650], [rx + 185, 1650], [rx + 225, 1890]],
-        '#141820',
-        4,
-      );
-      c.fillStyle = 'rgba(245, 158, 11, 0.45)';
-      c.fillRect(rx + 64, 1672, 92, 12);
+      if (s.era === 'WWI') {
+        for (let row = 0; row < 2; row++) {
+          for (let sb = 0; sb < 3; sb++) {
+            rrect(c, rx + sb * 74 + row * 18, 1690 + row * 48, 72, 42, 16, '#4b3f30', 3);
+          }
+        }
+        c.strokeStyle = '#18181b';
+        c.lineWidth = 3;
+        for (let wx = 20; wx < 220; wx += 36) {
+          c.beginPath();
+          c.arc(rx + wx, 1665, 22, 0, Math.PI * 2);
+          c.stroke();
+        }
+      } else if (s.era === 'WWII') {
+        poly(c, [[rx, 1890], [rx + 18, 1665], [rx + 96, 1682], [rx + 148, 1658], [rx + 225, 1890]], '#292623', 4);
+      } else {
+        poly(
+          c,
+          [[rx, 1890], [rx + 42, 1650], [rx + 185, 1650], [rx + 225, 1890]],
+          '#141820',
+          4,
+        );
+        c.fillStyle = 'rgba(245, 158, 11, 0.45)';
+        c.fillRect(rx + 64, 1672, 92, 12);
+      }
     }
 
     drawMountedFlag(c, b, 94, 1140, 56, t, { mount: 'pole', staffHeight: 225, side: 'blue' });
