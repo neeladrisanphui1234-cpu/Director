@@ -102,9 +102,10 @@ export const SCENE_IDS = [
   'HELICOPTER_GUNSHIP_STRIKE', 'BOMBER_CARPET_RUN', 'DRONE_SWARM_STRIKE', 'CRUISE_MISSILE_LOW_ALT',
   'SATELLITE_RECON_ORBIT', 'RADAR_JAMMING_BLACKOUT', 'SPECIAL_FORCES_HALO_DROP',
   'RAILWAY_SUPPLY_STRIKE', 'AIRPORT_EVACUATION_CHAOS', 'STOCK_MARKET_CRASH_BOARD', 'PEACE_SUMMIT_SIGNING',
-  // 163–168 Cinema City-Capture & Emotional Sustained Scenes
+  // 163–170 Cinema City-Capture, Fender Cam & Local Video Clip
   'CITY_NIGHT_CURFEW_SEARCHLIGHTS', 'FATHER_DAUGHTER_BUNKER_RADIO', 'MEDIC_RAIN_STRETCHER_CARRY',
   'MEMORIAL_BOOTS_HELMET_FIELD', 'SURRENDER_WHITE_FLAG_RUINS', 'CITY_CAPTURE_FLAG_RAISE',
+  'TANK_FENDER_CAM', 'VIDEO_CLIP',
 ] as const;
 
 export type SceneId = (typeof SCENE_IDS)[number];
@@ -334,6 +335,8 @@ const ROWS: Row[] = [
   ['MEMORIAL_BOOTS_HELMET_FIELD', 'AFTERMATH_CEASEFIRE', 'aftermath_map', 'dawn', 6, 'Memorial Boots Helmet Field', 'DAWN MIST · SOLDIERS CROSS', 'golden dawn sunrise rays over rifle-and-helmet memorial markers in an empty scarred field'],
   ['SURRENDER_WHITE_FLAG_RUINS', 'AFTERMATH_CEASEFIRE', 'aftermath_map', 'storm', 6, 'Surrender White Flag Ruins', 'CITY FALL · WHITE TRUCE FLAG', 'exhausted defenders emerging through cold smoke carrying a white truce flag past halted tanks'],
   ['CITY_CAPTURE_FLAG_RAISE', 'BORDER_MOBILIZATION', 'spec_ops_urban', 'dusk', 6, 'City Capture Flag Raise', 'RUINS SECURED · VICTORY COLORS', 'ruined smoking city blocks with three soldiers hoisting Faction A flag on a rubble mound while armor holds the street'],
+  ['TANK_FENDER_CAM', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dusk', 6, 'Tank Fender Cam', 'FENDER MOUNT · MAIN GUN RECOIL', 'Battlefield 1 style camera bolted to tank side fender looking past main barrel and spinning tracks toward enemy armor hit'],
+  ['VIDEO_CLIP', 'MEDIA_CYBER', 'cyber_economy', 'day', 5, 'Local Video Clip', 'EXTERNAL MP4 · TIMELINE SLICE', 'attached local MP4 or WebM video clip sliced cleanly across clipStartSec..clipEndSec with visual filter'],
 ];
 
 export const SCENE_CATALOG: SceneDef[] = ROWS.map(
@@ -866,6 +869,8 @@ const DIRECT_TACTICAL_PRESET_IDS = new Set<string>([
   'MEMORIAL_BOOTS_HELMET_FIELD',
   'SURRENDER_WHITE_FLAG_RUINS',
   'CITY_CAPTURE_FLAG_RAISE',
+  'TANK_FENDER_CAM',
+  'VIDEO_CLIP',
 ]);
 
 function isDirectPresetSceneId(normId: string): boolean {
@@ -1057,7 +1062,7 @@ export function applyEraGuardrails(
   textHint = '',
 ): { sceneId: SceneId; remappedFrom?: string; reason?: string } {
   const normId = (sceneId ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_') as SceneId;
-  if (era === 'MODERN') {
+  if (era === 'MODERN' || normId === 'VIDEO_CLIP') {
     return { sceneId: normId };
   }
 
@@ -1265,6 +1270,8 @@ export function inferSemanticCatalogSceneId(
     candidate = 'TRENCH_MORTAR_BARRAGE';
   } else if (/\b(mortar|mortars|artillery\s+barrage|barrage|shelling)\b/i.test(combined)) {
     candidate = 'MORTAR_BARRAGE_GRID';
+  } else if (/\b(fender\s+cam|tank\s+fender|barrel\s+cam|track\s+cam)\b/i.test(combined)) {
+    candidate = 'TANK_FENDER_CAM';
   } else if (/\b(tank\s+duel|desert\s+tanks?|armor\s+duel)\b/i.test(combined)) {
     candidate = 'TANK_DUEL_DESERT';
   } else if (/\b(bridge\s+crossing|river\s+assault)\b/i.test(combined)) {

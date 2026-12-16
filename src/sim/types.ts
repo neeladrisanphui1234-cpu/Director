@@ -171,6 +171,35 @@ export interface SceneSpec {
 
 export type HistoricalEra = 'WWI' | 'WWII' | 'MODERN';
 export type AspectRatioMode = '9:16' | '16:9';
+export type RenderMode = '2D' | '3D';
+export type CameraPresetMode =
+  | 'default'
+  | 'gta_orbit'
+  | 'fender_cam'
+  | 'low_chase'
+  | 'gunship_overhead'
+  | 'impact_whip';
+
+export type VisualFilterMode =
+  | 'none'
+  | 'nvg_green'
+  | 'thermal_flir'
+  | 'gritty_16mm'
+  | 'comic_contrast'
+  | 'desaturated_flashback';
+
+export type MaterialDebrisStyle =
+  | 'sand_clods'
+  | 'concrete_chunks'
+  | 'glass_shards'
+  | 'steel_sparks'
+  | 'water_plume';
+
+export type CaptionPositionMode = 'top' | 'bottom';
+
+export type AmbientTailMode = 'none' | 'fire_burn' | 'rain_storm';
+
+export type SfxTier = 1 | 2 | 3;
 
 export function getCanvasDimensions(aspectRatio: AspectRatioMode = '9:16'): {
   width: number;

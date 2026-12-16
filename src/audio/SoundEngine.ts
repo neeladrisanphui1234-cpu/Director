@@ -1,4 +1,52 @@
+import type { AmbientTailMode, SfxTier } from '../sim/types';
+
 export type AudioPresetId = 'cinematic' | 'combat_heavy' | 'dialogue_focus';
+
+export const SFX_TIER_GAINS: Record<SfxTier, number> = {
+  1: 0.65,
+  2: 0.28,
+  3: 0.12,
+};
+
+export function resolveSceneSfxTier(
+  archetype: string,
+  variant: string,
+  customSfx?: string,
+): { tier: SfxTier; gain: number; ambientTail: AmbientTailMode } {
+  const sfxTag = (customSfx ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const v = variant.toUpperCase();
+  const arch = archetype.toUpperCase();
+  const matchKey = sfxTag ? `${sfxTag} ${v}` : v;
+
+  let ambientTail: AmbientTailMode = 'none';
+  if (/RAIN|STORM|MONSOON|MEDIC_RAIN|CURFEW|FLEET_STORM/.test(matchKey)) {
+    ambientTail = 'rain_storm';
+  } else if (/MAYDAY|CRASH|EXPLOSION|WRECKAGE|NUKE|BOOM|BUNKER_BUSTER|DRONE_SWARM|OIL_TANKER|OIL_REFINERY|INFERNO|FIRE_BURN/.test(matchKey)) {
+    ambientTail = 'fire_burn';
+  }
+
+  let tier: SfxTier = 3;
+  if (
+    /BOOM|EXPLOSION|BLAST|DETONAT|OBLIT|NUKE|IMPACT|BREACH_COUNTDOWN|MAYDAY|CRASH|TABLE_SLAM|STAMP|OIL_REFINERY|INFERNO|CIWS_INTERCEPT|CITY_CAPTURE_FLAG/.test(matchKey) ||
+    v.includes('WRECKAGE')
+  ) {
+    tier = 1;
+  } else if (
+    (!/MEDIC_RAIN/.test(v) &&
+      (/TANK|ARMOR|CANNON|ARTILLERY|HOWITZER|SHELL|GIMBAL|BARRAGE|XRAY|MISSILE|ROCKET|MLRS|SAM|HYPERSONIC|SILO|ICBM|LAUNCH|DOGFIGHT|FLARE|JET|FIGHTER|CHOPPER|HELO|BLACKHAWK|SIREN|KLAXON|ALARM|AIR_RAID|SHIP|NAVAL|CARRIER|SUB|TORPEDO|BRIDGE|NIGHT_VISION|URBAN_BREACH/.test(
+        matchKey,
+      ) ||
+        arch === 'ARMOR_MOUNTAIN'))
+  ) {
+    tier = 2;
+  }
+
+  return {
+    tier,
+    gain: SFX_TIER_GAINS[tier],
+    ambientTail,
+  };
+}
 
 export interface SoundEngineOptions {
   context?: BaseAudioContext;
@@ -732,7 +780,8 @@ export class SoundEngine {
 
   /**
    * Deterministic SFX cue planner for a documentary shot beat on OfflineAudioContext or live AudioContext.
-   * Supports explicit `customSfx` cues from JSON manifests alongside full scene/variant mappings.
+   * Supports explicit `customSfx` cues alongside 3-tier gain balancing (1: 0.65, 2: 0.28, 3: 0.12)
+   * so micro-SFX never drowns narration.
    */
   public scheduleSceneSfx(
     archetype: string,
@@ -741,8 +790,11 @@ export class SoundEngine {
     durationSec: number,
     isBeatOne = false,
     customSfx?: string,
+    sfxTierOverride?: SfxTier,
   ): void {
     if (this.muted || durationSec <= 0.1) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.dspInput) return;
     const t0 = Math.max(0, startTime);
     const dur = Math.max(0.5, durationSec);
     const maxOffset = Math.max(0.2, dur - 0.12);
@@ -751,20 +803,77 @@ export class SoundEngine {
     const arch = archetype.toUpperCase();
     const matchKey = sfxTag ? `${sfxTag} ${v}` : v;
 
-    if (isBeatOne) {
-      this.playOrbitLaserPing(true, t0 + 0.04);
-      this.playKeyTurnClick(0, t0 + Math.min(0.18, maxOffset));
+    const resolved = resolveSceneSfxTier(archetype, variant, customSfx);
+    const tier = sfxTierOverride ?? resolved.tier;
+    const tierGain = SFX_TIER_GAINS[tier] ?? 0.28;
+
+    const prevInput = this.dspInput;
+    const tierNode = ctx.createGain();
+    tierNode.gain.setValueAtTime(tierGain, t0);
+    tierNode.connect(prevInput);
+    this.dspInput = tierNode;
+
+    try {
+      if (isBeatOne) {
+        this.playOrbitLaserPing(true, t0 + 0.04);
+        this.playKeyTurnClick(0, t0 + Math.min(0.18, maxOffset));
+      }
+
+    if (/MEDIC|HOSPITAL|EVAC|CPR/.test(matchKey)) {
+      this.playTensionHeartbeat(3, t0 + Math.min(0.1, maxOffset));
+      if (!v.includes('MEDIC_RAIN')) {
+        this.playCprThump(t0 + Math.min(dur * 0.45, maxOffset));
+      }
+      return;
     }
 
     if (
-      /BOOM|EXPLOSION|BLAST|DETONAT|OBLIT|NUKE_IMPACT|IMPACT|BREACH_COUNTDOWN/.test(matchKey) ||
+      /BOOM|EXPLOSION|BLAST|DETONAT|OBLIT|NUKE_IMPACT|IMPACT|BREACH_COUNTDOWN|OIL_REFINERY|INFERNO/.test(matchKey) ||
       v.includes('NUKE') ||
       v.includes('WRECKAGE')
     ) {
       this.playLaunchSlam(t0 + Math.min(0.08, maxOffset));
-      this.playExplosion(1.35, 0, t0 + Math.min(dur * 0.32, maxOffset));
+      const boomAt = v.includes('OIL_REFINERY') ? dur * 0.6 : dur * 0.32;
+      this.playExplosion(1.35, 0, t0 + Math.min(boomAt, maxOffset));
       if (dur >= 1.8) {
-        this.playMuffledDistantRumble(Math.min(1.6, dur * 0.45), t0 + Math.min(dur * 0.45, maxOffset));
+        const rumbleStart = t0 + Math.min(dur * 0.45, maxOffset);
+        const rumbleDur = Math.max(0.18, Math.min(1.4, t0 + dur - 0.04 - rumbleStart));
+        this.playMuffledDistantRumble(rumbleDur, rumbleStart);
+      }
+      return;
+    }
+
+    if (v === 'DESTROYER_CIWS_INTERCEPT') {
+      this.playNavalKlaxon(t0 + Math.min(0.06, maxOffset));
+      this.playHeavyGun(-0.08, t0 + Math.min(dur * 0.25, maxOffset));
+      this.playHeavyGun(-0.04, t0 + Math.min(dur * 0.38, maxOffset));
+      this.playExplosion(1.22, 0.12, t0 + Math.min(dur * 0.6, maxOffset));
+      return;
+    }
+
+    if (v === 'CITY_CAPTURE_FLAG_RAISE') {
+      this.playRifle(-0.1, t0 + Math.min(dur * 0.2, maxOffset));
+      this.playTableSlam(t0 + Math.min(dur * 0.56, maxOffset));
+      this.playReloadClick(0, t0 + Math.min(dur * 0.72, maxOffset));
+      return;
+    }
+
+    if (
+      v === 'TROOP_MARCH_MOBILIZATION' ||
+      v === 'INFANTRY_BATTALION_MARCH' ||
+      v === 'ARMORED_COLUMN_ADVANCE' ||
+      v === 'PARATROOPER_PARADE_LOAD' ||
+      v === 'AIR_MOBILIZATION' ||
+      v === 'MOUNTAIN_TROOP_COLUMN' ||
+      v === 'MECH_IFV_CONVOY' ||
+      v === 'TANK_COLUMN_ROLLOUT' ||
+      v === 'RESERVIST_MOBILIZATION' ||
+      (/MARCH|COLUMN|PARADE|RESERVIST/.test(matchKey) && !/FIRE|DUEL|CLASH|AMBUSH|BARRAGE|ARTILLERY|HOWITZER/.test(matchKey))
+    ) {
+      this.playDieselConvoyRumble(Math.min(2.2, dur * 0.72), t0 + Math.min(0.05, maxOffset));
+      const stepPeriod = 0.44;
+      for (let st = 0.18; st < Math.min(dur - 0.14, maxOffset); st += stepPeriod) {
+        this.playFootstep(t0 + st);
       }
       return;
     }
@@ -806,9 +915,14 @@ export class SoundEngine {
     }
 
     if (/CHOPPER|HELO|BLACKHAWK|FAST_ROPE|ROTOR|MAYDAY|EVAC_LAST/.test(matchKey)) {
-      this.playDistantRotorMurmur(Math.min(1.8, dur * 0.72), t0 + Math.min(0.05, maxOffset));
-      this.playRadioPTT(0, t0 + Math.min(dur * 0.28, maxOffset));
-      if (v.includes('MAYDAY') || sfxTag.includes('ALARM')) {
+      this.playDistantRotorMurmur(Math.min(1.6, Math.max(0.4, dur * 0.65)), t0 + Math.min(0.05, maxOffset));
+      this.playRadioPTT(0, t0 + Math.min(dur * 0.22, maxOffset));
+      if (v.includes('MAYDAY')) {
+        this.playMissileLaunch(-0.25, t0 + Math.min(dur * 0.18, maxOffset));
+        this.playExplosion(1.18, 0.05, t0 + Math.min(dur * 0.44, maxOffset));
+        this.playCockpitWarningBeep(t0 + Math.min(dur * 0.56, maxOffset));
+        this.playExplosion(1.38, 0.16, t0 + Math.min(dur * 0.85, maxOffset));
+      } else if (sfxTag.includes('ALARM')) {
         this.playCockpitWarningBeep(t0 + Math.min(dur * 0.52, maxOffset));
       }
       return;
@@ -845,10 +959,14 @@ export class SoundEngine {
       return;
     }
 
-    if (/SOLDIER|PATROL|CLASH|SNIPER|INFANTRY|AMBUSH|TRENCH|GUN|RIFLE|SPECOPS|BORDER_PATROL|FROZEN_RIDGE|CHECKPOINT/.test(matchKey)) {
-      this.playRifle(-0.08, t0 + Math.min(dur * 0.16, maxOffset));
+    if (/SOLDIER|PATROL|CLASH|SNIPER|INFANTRY|AMBUSH|TRENCH|GUN|RIFLE|SPECOPS|BORDER_PATROL|FROZEN_RIDGE|CHECKPOINT|NIGHT_VISION|URBAN_BREACH/.test(matchKey)) {
+      this.playRifle(-0.08, t0 + Math.min(dur * 0.22, maxOffset));
       this.playHeavyGun(0.12, t0 + Math.min(dur * 0.38, maxOffset));
-      this.playRifle(0.05, t0 + Math.min(dur * 0.58, maxOffset));
+      if (v === 'URBAN_BREACH_CONVOY') {
+        this.playExplosion(1.12, 0.08, t0 + Math.min(dur * 0.6, maxOffset));
+      } else {
+        this.playRifle(0.05, t0 + Math.min(dur * 0.58, maxOffset));
+      }
       this.playReloadClick(0, t0 + Math.min(dur * 0.74, maxOffset));
       return;
     }
@@ -905,9 +1023,74 @@ export class SoundEngine {
       return;
     }
 
-    // Balanced tactical fallback
-    this.playTelemetryTicks(4, t0 + Math.min(0.15, maxOffset));
-    this.playKeyTurnClick(0, t0 + Math.min(dur * 0.52, maxOffset));
+      // Balanced tactical fallback
+      this.playTelemetryTicks(4, t0 + Math.min(0.15, maxOffset));
+      this.playKeyTurnClick(0, t0 + Math.min(dur * 0.52, maxOffset));
+    } finally {
+      this.dspInput = prevInput;
+    }
+  }
+
+  /**
+   * Schedules a beat-clamped ambient tail ("fire_burn" | "rain_storm") with a hard fade-out
+   * at the beat cut so zero ambient audio bleeds into the next scene.
+   */
+  public scheduleAmbientTail(
+    tail: AmbientTailMode,
+    startSec: number,
+    tailDurSec = 4.5,
+  ): void {
+    if (this.muted || tail === 'none' || tailDurSec <= 0.08) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.dspInput) return;
+    const t0 = Math.max(0, startSec);
+    const dur = Math.max(0.08, Math.min(5.0, tailDurSec));
+    const atkSec = Math.min(0.18, dur * 0.22);
+    const fadeSec = Math.min(0.14, dur * 0.28);
+    const fadeStart = Math.max(t0 + atkSec * 0.5, t0 + dur - fadeSec);
+
+    const prevInput = this.dspInput;
+    const tailBus = ctx.createGain();
+    tailBus.gain.setValueAtTime(0.0001, t0);
+    tailBus.gain.linearRampToValueAtTime(0.36, t0 + atkSec);
+    tailBus.gain.setValueAtTime(0.36, fadeStart);
+    tailBus.gain.linearRampToValueAtTime(0.0001, Math.max(fadeStart + 0.01, t0 + dur - 0.004));
+    tailBus.gain.setValueAtTime(0, t0 + dur);
+    tailBus.connect(prevInput);
+    this.dspInput = tailBus;
+
+    try {
+      if (tail === 'fire_burn') {
+        this.playFireCrackleBed(dur, t0);
+        this.playMuffledDistantRumble(dur, t0);
+      } else if (tail === 'rain_storm') {
+        this.playUrbanWindBed(dur, t0);
+        if (this.noiseBuffer) {
+          const rain = ctx.createBufferSource();
+          rain.buffer = this.noiseBuffer;
+          rain.loop = true;
+          const hp = ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.value = 950;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 2400;
+          bp.Q.value = 0.65;
+          const rg = ctx.createGain();
+          const sustainEnd = Math.max(t0 + 0.03, t0 + dur - fadeSec);
+          const envEnd = this.applySustainEnvelope(rg.gain, t0, 0.085, atkSec, 0.072, sustainEnd, t0 + dur - 0.004);
+          rain.connect(hp);
+          hp.connect(bp);
+          bp.connect(rg);
+          rg.connect(tailBus);
+          rain.onended = () => this.safeDisconnect(rain, hp, bp, rg);
+          rain.start(t0);
+          rain.stop(Math.min(t0 + dur, envEnd + 0.002));
+        }
+      }
+    } finally {
+      this.dspInput = prevInput;
+    }
   }
 
 
@@ -2936,13 +3119,15 @@ export class SoundEngine {
     });
   }
 
-  /** Distant muffled artillery rumble (HPF >= 95 Hz, light ambient level) */
+  /** Distant muffled artillery rumble (HPF >= 95 Hz, light ambient level, strictly clamped to duration) */
   public playMuffledDistantRumble(duration = 2.0, atTime?: number): void {
-    if (this.muted) return;
+    if (this.muted || duration <= 0.08) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
-    const dur = Math.max(0.6, duration);
+    const dur = Math.max(0.1, duration);
+    const atk = Math.min(0.15, dur * 0.25);
+    const relStart = Math.max(now + atk * 0.5, now + dur - Math.min(0.22, dur * 0.3));
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -2956,14 +3141,14 @@ export class SoundEngine {
     lp.frequency.exponentialRampToValueAtTime(140, now + dur);
 
     const g = ctx.createGain();
-    const envEnd = this.applySustainEnvelope(g.gain, now, 0.07, 0.15, 0.055, now + dur - 0.35, now + dur);
+    const envEnd = this.applySustainEnvelope(g.gain, now, 0.07, atk, 0.055, relStart, now + dur - 0.004);
     src.connect(hp);
     hp.connect(lp);
     lp.connect(g);
     g.connect(this.dspInput);
     src.onended = () => this.safeDisconnect(src, hp, lp, g);
     src.start(now);
-    src.stop(envEnd + 0.005);
+    src.stop(Math.min(now + dur, envEnd + 0.002));
   }
 
   /** Continuous jet turbine / afterburner bed (HPF >= 110 Hz, -14 dB headroom below transients) */
@@ -3023,13 +3208,15 @@ export class SoundEngine {
     turb.stop(envEnd + 0.005);
   }
 
-  /** Light outdoor wind ambiance (HPF >= 140 Hz, -14 dB headroom) */
+  /** Light outdoor wind ambiance (HPF >= 140 Hz, -14 dB headroom, strictly clamped to duration) */
   public playUrbanWindBed(duration = 4.5, atTime?: number): void {
-    if (this.muted) return;
+    if (this.muted || duration <= 0.08) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
-    const dur = Math.max(0.5, duration);
+    const dur = Math.max(0.1, duration);
+    const atk = Math.min(0.2, dur * 0.25);
+    const relStart = Math.max(now + atk * 0.5, now + dur - Math.min(0.22, dur * 0.3));
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -3047,7 +3234,7 @@ export class SoundEngine {
     bp.Q.value = 1.15;
 
     const g = ctx.createGain();
-    const envEnd = this.applySustainEnvelope(g.gain, now, 0.048, 0.2, 0.04, now + dur - 0.3, now + dur);
+    const envEnd = this.applySustainEnvelope(g.gain, now, 0.048, atk, 0.04, relStart, now + dur - 0.004);
 
     src.connect(hp);
     hp.connect(bp);
@@ -3055,7 +3242,7 @@ export class SoundEngine {
     g.connect(this.dspInput);
     src.onended = () => this.safeDisconnect(src, hp, bp, g);
     src.start(now);
-    src.stop(envEnd + 0.005);
+    src.stop(Math.min(now + dur, envEnd + 0.002));
   }
 
   /** Ultra-dry command bunker room ventilation whisper (HPF >= 180 Hz, zero sub-bass hum) */
@@ -3135,13 +3322,15 @@ export class SoundEngine {
     stream.stop(envEnd + 0.005);
   }
 
-  /** Continuous crackling inferno / burning wreckage blaze + crisp ember pops (HPF >= 120 Hz) */
+  /** Continuous crackling inferno / burning wreckage blaze + crisp ember pops (HPF >= 120 Hz, strictly clamped) */
   public playFireCrackleBed(duration = 4.5, atTime?: number): void {
-    if (this.muted) return;
+    if (this.muted || duration <= 0.08) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
-    const dur = Math.max(0.5, duration);
+    const dur = Math.max(0.1, duration);
+    const atk = Math.min(0.18, dur * 0.25);
+    const relStart = Math.max(now + atk * 0.5, now + dur - Math.min(0.22, dur * 0.3));
 
     const blaze = ctx.createBufferSource();
     blaze.buffer = this.noiseBuffer;
@@ -3154,7 +3343,7 @@ export class SoundEngine {
     bp.frequency.setValueAtTime(440, now);
     bp.Q.value = 0.75;
     const g = ctx.createGain();
-    const envEnd = this.applySustainEnvelope(g.gain, now, 0.064, 0.18, 0.054, now + dur - 0.3, now + dur);
+    const envEnd = this.applySustainEnvelope(g.gain, now, 0.064, atk, 0.054, relStart, now + dur - 0.004);
 
     blaze.connect(hp);
     hp.connect(bp);
@@ -3162,23 +3351,26 @@ export class SoundEngine {
     g.connect(this.dspInput);
     blaze.onended = () => this.safeDisconnect(blaze, hp, bp, g);
     blaze.start(now);
-    blaze.stop(envEnd + 0.005);
+    blaze.stop(Math.min(now + dur, envEnd + 0.002));
 
-    const pops = Math.max(3, Math.min(20, Math.floor(dur * 3.2)));
+    const maxPopEnd = now + dur - 0.04;
+    if (maxPopEnd <= now + 0.08) return;
+    const pops = Math.max(1, Math.min(18, Math.floor(dur * 3.0)));
     for (let i = 0; i < pops; i++) {
-      const popT = now + 0.12 + (i / pops) * (dur - 0.25) + this.nextRand() * 0.14;
+      const popT = Math.min(maxPopEnd - 0.025, now + 0.06 + (i / pops) * Math.max(0.02, dur - 0.18) + this.nextRand() * 0.08);
+      if (popT >= maxPopEnd - 0.015) continue;
       const snap = ctx.createBufferSource();
       snap.buffer = this.noiseBuffer;
       const snapHp = ctx.createBiquadFilter();
       snapHp.type = 'highpass';
       snapHp.frequency.value = 2600 + this.nextRand() * 1400;
       const sg = ctx.createGain();
-      const sEnd = this.applyPercussiveEnvelope(sg.gain, popT, 0.16, 0.018);
+      const sEnd = Math.min(now + dur - 0.005, this.applyPercussiveEnvelope(sg.gain, popT, 0.16, 0.018));
       snap.connect(snapHp);
       snapHp.connect(sg);
       sg.connect(this.dspInput);
       snap.onended = () => this.safeDisconnect(snap, snapHp, sg);
-      snap.start(popT, this.nextRand() * 0.5, sEnd - popT + 0.004);
+      snap.start(popT, this.nextRand() * 0.5, Math.max(0.01, sEnd - popT));
     }
   }
 }

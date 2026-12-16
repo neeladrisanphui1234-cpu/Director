@@ -1,25 +1,39 @@
 import {
   getCanvasDimensions,
+  type AmbientTailMode,
   type AspectRatioMode,
   type BeatGrade,
   type CameraMode,
+  type CameraPresetMode,
+  type CaptionPositionMode,
   type ChartSpec,
   type Faction,
   type FactionTheme,
   type HistoricalEra,
   type MapSpec,
+  type MaterialDebrisStyle,
   type NewspaperSpec,
+  type RenderMode,
   type ScenarioId,
   type SceneSpec,
+  type SfxTier,
   type StylePreset,
+  type VisualFilterMode,
 } from '../sim/types';
 import { buildNewspaperSpecForScene, isNewspaperSceneId, renderNewspaperBroadsheet } from '../sim/newspaperRenderer';
 import { buildChartSpecForScene, isChartSceneId, renderAnimatedChartBeat } from '../sim/chartRenderer';
 import { ArrayBufferTarget as Mp4ArrayBufferTarget, Muxer as Mp4Muxer } from 'mp4-muxer';
-import { SoundEngine, type AudioPresetId } from '../audio/SoundEngine';
+import {
+  SFX_TIER_GAINS,
+  SoundEngine,
+  resolveSceneSfxTier,
+  type AudioPresetId,
+} from '../audio/SoundEngine';
 import { drawStaticFlagRect, withAlpha } from '../sim/factionFlags';
 import { getCountryByThemeId, resolveFactionTheme } from '../sim/factionThemes';
 import { SCENE_H, SCENE_W, drawArchetype, type SceneRenderOptions } from '../sim/sceneArchetypes';
+import { applyVisualFilterPass, spawnMaterialDebris } from '../sim/smart2d';
+import { isThreeStageScene, renderThreeStageFrame } from '../sim/threeStage';
 import {
   SCENE_CATALOG,
   applyEraGuardrails,
@@ -104,17 +118,46 @@ export function resolvePacedDuration(
   return Number(target.toFixed(2));
 }
 
+export function resolveShotDuration(shot: ShotCue, pacing: PacingPresetId = 'standard'): number {
+  const voMin =
+    shot.voBuffer?.duration && shot.voBuffer.duration > 0 ? shot.voBuffer.duration + 0.25 : 0;
+  if (shot.explicitDuration && typeof shot.durationSec === 'number') {
+    const clamped = Math.max(0.5, Math.min(12.0, shot.durationSec));
+    return Number(Math.max(clamped, voMin).toFixed(2));
+  }
+  if (
+    typeof shot.clipStartSec === 'number' &&
+    typeof shot.clipEndSec === 'number' &&
+    shot.clipEndSec > shot.clipStartSec
+  ) {
+    const slice = Math.max(0.5, Math.min(12.0, shot.clipEndSec - shot.clipStartSec));
+    return Number(Math.max(slice, voMin).toFixed(2));
+  }
+  if (typeof shot.durationSec === 'number') {
+    return Number(Math.max(0.5, shot.durationSec, voMin).toFixed(2));
+  }
+  const def = getSceneById(shot.sceneId, shot.sceneSpec);
+  return resolvePacedDuration(def.durationSec, pacing, shot.voBuffer?.duration);
+}
+
 export function applyPacingToShots(shots: ShotCue[], pacing: PacingPresetId): ShotCue[] {
   return shots.map((shot) => {
     if (shot.explicitDuration && typeof shot.durationSec === 'number') {
-      const clamped = Math.max(1.2, Math.min(6.0, shot.durationSec));
+      const clamped = Math.max(0.5, Math.min(12.0, shot.durationSec));
       const finalDur =
         shot.voBuffer?.duration && shot.voBuffer.duration > 0
           ? Math.max(clamped, Number((shot.voBuffer.duration + 0.25).toFixed(2)))
           : Number(clamped.toFixed(2));
       return { ...shot, durationSec: finalDur };
     }
-    const def = getSceneById(shot.sceneId);
+    if (
+      typeof shot.clipStartSec === 'number' &&
+      typeof shot.clipEndSec === 'number' &&
+      shot.clipEndSec > shot.clipStartSec
+    ) {
+      return { ...shot, durationSec: resolveShotDuration(shot, pacing) };
+    }
+    const def = getSceneById(shot.sceneId, shot.sceneSpec);
     const dur = resolvePacedDuration(def.durationSec, pacing, shot.voBuffer?.duration);
     return { ...shot, durationSec: dur };
   });
@@ -143,6 +186,7 @@ export interface VoxStyleConfig {
   theaterLabel?: string;
   era?: HistoricalEra;
   aspectRatio?: AspectRatioMode;
+  renderMode?: RenderMode;
 }
 
 export const DEFAULT_VOX_STYLE: VoxStyleConfig = {
@@ -152,6 +196,7 @@ export const DEFAULT_VOX_STYLE: VoxStyleConfig = {
   stylePreset: 'BORDERLANDS_INK',
   era: 'MODERN',
   aspectRatio: '9:16',
+  renderMode: '2D',
 };
 
 export interface ProductionRenderOptions extends SceneRenderOptions {
@@ -165,15 +210,25 @@ export interface ProductionRenderOptions extends SceneRenderOptions {
   showEntryTransition?: boolean;
   burnInCaptions?: boolean;
   cameraMode?: CameraMode | string;
+  cameraPreset?: CameraPresetMode;
   grade?: BeatGrade;
   stylePreset?: StylePreset;
   era?: HistoricalEra;
   aspectRatio?: AspectRatioMode;
+  renderMode?: RenderMode;
   sceneSpec?: SceneSpec;
   mapSpec?: MapSpec;
   newspaperSpec?: NewspaperSpec;
   chartSpec?: ChartSpec;
   narration?: string;
+  clipStartSec?: number;
+  clipEndSec?: number;
+  visualFilter?: VisualFilterMode;
+  debrisStyle?: MaterialDebrisStyle;
+  captionPos?: CaptionPositionMode;
+  glitch?: boolean;
+  videoUrl?: string;
+  videoName?: string;
 }
 
 export interface ShotCue {
@@ -182,14 +237,36 @@ export interface ShotCue {
   beatNumber?: number;
   /** Optional override; defaults to the catalog duration or Orus VO duration. */
   durationSec?: number;
-  /** Preserves custom per-beat timing (1.2s–6.0s) when explicitly specified in script/manifest. */
+  /** Preserves custom per-beat timing (0.5s–12.0s) when explicitly specified in script/manifest. */
   explicitDuration?: boolean;
+  /** Optional timeline / clip start offset in seconds (allows playing any slice of a longer clip). */
+  clipStartSec?: number;
+  /** Optional timeline / clip end offset in seconds (so impacts/events complete before beat cut). */
+  clipEndSec?: number;
+  /** Optional post visual filter override ("none" | "nvg_green" | "thermal_flir" | "gritty_16mm" | "comic_contrast" | "desaturated_flashback"). */
+  visualFilter?: VisualFilterMode;
+  /** Optional material-specific debris style override. */
+  debrisStyle?: MaterialDebrisStyle;
+  /** Caption placement: defaults strictly to "top" (y=0.15 below HUD) rather than "bottom". */
+  captionPos?: CaptionPositionMode;
+  /** Strictly false by default — random CRT/glitch flicker only renders when explicitly true. */
+  glitch?: boolean;
+  /** Optional 4-5s post-beat ambient bed ("none" | "fire_burn" | "rain_storm"). */
+  ambientTail?: AmbientTailMode;
+  /** Optional attached local MP4/WebM object URL for VIDEO_CLIP beats. */
+  videoUrl?: string;
+  /** Display filename for an attached local VIDEO_CLIP asset. */
+  videoName?: string;
   /** Optional per-beat camera mode override (e.g. JET_CLOSEUP, BIRDS_EYE_OVERWATCH). */
   cameraMode?: CameraMode | string;
+  /** Optional 3D GTA-style camera angle preset ("default" | "gta_orbit" | "fender_cam" | "low_chase" | "gunship_overhead" | "impact_whip"). */
+  cameraPreset?: CameraPresetMode;
   /** Optional per-beat color/optics grade. */
   grade?: BeatGrade;
   /** Optional per-beat historical era override (WWI | WWII | MODERN). */
   era?: HistoricalEra;
+  /** Optional per-beat 2D | 3D render mode override (maps/charts/newspapers/X-ray stay 2D). */
+  renderMode?: RenderMode;
   /** Optional per-beat country/faction override pair (e.g. ["INDIA", "PAKISTAN"]). */
   flags?: string[];
   /** Optional explicit SFX hint from JSON manifest (e.g. "tank_cannon", "jet_flyby", "radar_ping"). */
@@ -253,6 +330,9 @@ export interface TimelineExportEvent {
   type: TimelineEventType;
   beatIndex: number;
   sceneId: string;
+  sfxTier: SfxTier;
+  sfxGain: number;
+  ambientTail: AmbientTailMode;
   detail?: string;
 }
 
@@ -262,6 +342,13 @@ export interface ExportEventsManifest {
   durationSec: number;
   totalBeats: number;
   events: TimelineExportEvent[];
+  ambientTails?: Array<{
+    beatIndex: number;
+    sceneId: string;
+    ambientTail: AmbientTailMode;
+    startSec: number;
+    endSec: number;
+  }>;
 }
 
 export interface Mp4ExportOptions {
@@ -655,6 +742,7 @@ function drawShortsVoCaption(
   themes: ProductionThemes,
   w = PRODUCTION_W,
   h = PRODUCTION_H,
+  captionPos: CaptionPositionMode = 'top',
 ): void {
   const cleanTitle = title.trim();
   const cleanSub = subtitle.trim();
@@ -664,9 +752,18 @@ function drawShortsVoCaption(
   const boxW = isLandscape ? Math.min(1180, w - 180) : 856;
   const x = isLandscape ? (w - boxW) * 0.5 : 64;
   const boxH = isLandscape ? (cleanSub ? 124 : 92) : cleanSub ? 140 : 104;
-  const y = isLandscape ? h - boxH - 42 : cleanSub ? 1280 : 1300;
+  const y =
+    captionPos === 'bottom'
+      ? isLandscape
+        ? h - boxH - 42
+        : cleanSub
+          ? 1280
+          : 1300
+      : isLandscape
+        ? 114
+        : Math.round(h * 0.15);
   ctx.save();
-  ctx.fillStyle = 'rgba(5, 8, 14, 0.66)';
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.72)';
   ctx.beginPath();
   ctx.roundRect(x, y, boxW, boxH, 10);
   ctx.fill();
@@ -904,6 +1001,158 @@ function applyStylePresetArchetypePostPass(
   ctx.restore();
 }
 
+// ============================================================================
+// Local Video Clip Cache & Frame Seeking (VIDEO_CLIP beats)
+// ============================================================================
+
+const videoClipCache = new Map<string, HTMLVideoElement>();
+
+function getOrCreateVideoElement(url: string): HTMLVideoElement | null {
+  if (typeof document === 'undefined' || !url) return null;
+  const existing = videoClipCache.get(url);
+  if (existing) return existing;
+  const v = document.createElement('video');
+  v.muted = true;
+  v.playsInline = true;
+  v.loop = true;
+  v.preload = 'auto';
+  v.crossOrigin = 'anonymous';
+  v.src = url;
+  try {
+    v.load();
+  } catch {
+    // ignore load errors before attach
+  }
+  videoClipCache.set(url, v);
+  return v;
+}
+
+async function seekVideoElement(video: HTMLVideoElement, targetSec: number): Promise<void> {
+  if (video.readyState < 1) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        video.removeEventListener('loadedmetadata', done);
+        video.removeEventListener('error', done);
+        resolve();
+      };
+      video.addEventListener('loadedmetadata', done, { once: true });
+      video.addEventListener('error', done, { once: true });
+      window.setTimeout(done, 400);
+    });
+  }
+  const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+  const clamped = dur > 0 ? Math.max(0, targetSec) % dur : Math.max(0, targetSec);
+  if (Math.abs(video.currentTime - clamped) < 0.012 && video.readyState >= 2) {
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      video.removeEventListener('seeked', done);
+      video.removeEventListener('error', done);
+      resolve();
+    };
+    video.addEventListener('seeked', done, { once: true });
+    video.addEventListener('error', done, { once: true });
+    try {
+      video.currentTime = clamped;
+    } catch {
+      done();
+      return;
+    }
+    window.setTimeout(done, 250);
+  });
+}
+
+async function prepareShotListVideoClipsForTime(
+  shots: ShotCue[],
+  globalTimeSec: number,
+  pacing: PacingPresetId,
+): Promise<void> {
+  let start = 0;
+  for (let i = 0; i < shots.length; i++) {
+    const shot = shots[i];
+    const dur = resolveShotDuration(shot, pacing);
+    if (globalTimeSec < start + dur) {
+      if (shot.sceneId === 'VIDEO_CLIP' && shot.videoUrl) {
+        const video = getOrCreateVideoElement(shot.videoUrl);
+        if (video) {
+          const local = Math.max(0, globalTimeSec - start);
+          const motionScale = (PACING_PRESETS[pacing] ?? PACING_PRESETS.standard).motionScale;
+          const targetSec = (shot.clipStartSec ?? 0) + local * motionScale;
+          await seekVideoElement(video, targetSec);
+        }
+      }
+      return;
+    }
+    start += dur;
+  }
+}
+
+function drawVideoClipFrame(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  animT: number,
+  animDur: number,
+  opts: ProductionRenderOptions,
+): void {
+  const startOffset = Math.max(0, opts.clipStartSec ?? 0);
+  const clipTime = startOffset + animT;
+  const u = clamp01(animT / Math.max(0.25, animDur));
+  const video = opts.videoUrl ? getOrCreateVideoElement(opts.videoUrl) : null;
+
+  ctx.save();
+  ctx.fillStyle = '#070b12';
+  ctx.fillRect(0, 0, w, h);
+
+  if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+    const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+    const wrapped = dur > 0 ? clipTime % dur : clipTime;
+    if (Math.abs(video.currentTime - wrapped) > 0.08 && !video.seeking) {
+      try {
+        video.currentTime = wrapped;
+      } catch {
+        // ignore seek race
+      }
+    }
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const scale = Math.max(w / vw, h / vh);
+    const dw = vw * scale;
+    const dh = vh * scale;
+    const dx = (w - dw) * 0.5;
+    const dy = (h - dh) * 0.5;
+    ctx.drawImage(video, dx, dy, dw, dh);
+  } else {
+    // Clean deterministic tactical placeholder frame until local MP4/WebM is attached
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#0f172a');
+    grad.addColorStop(0.55, '#1e293b');
+    grad.addColorStop(1, '#090d16');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(48, 340, w - 96, h - 680);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 44px "Barlow Condensed", sans-serif';
+    ctx.fillText(opts.videoName ? `CLIP READY: ${opts.videoName.toUpperCase()}` : 'VIDEO CLIP BEAT', w * 0.5, h * 0.46);
+    ctx.font = '700 22px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#94a3b8';
+    const endLabel = opts.clipEndSec && opts.clipEndSec > startOffset ? `${opts.clipEndSec.toFixed(1)}s` : `${(startOffset + animDur).toFixed(1)}s`;
+    ctx.fillText(`SLICE ${startOffset.toFixed(1)}s – ${endLabel} · ATTACH LOCAL MP4 / WEBM`, w * 0.5, h * 0.51);
+  }
+
+  if (opts.debrisStyle) {
+    spawnMaterialDebris(ctx, w * 0.5, h * 0.58, u, opts.debrisStyle);
+  }
+  ctx.restore();
+}
+
 function drawBaseSceneWithOverlays(
   ctx: CanvasRenderingContext2D,
   sceneId: SceneId,
@@ -933,11 +1182,25 @@ function drawBaseSceneWithOverlays(
   // Scale internal animation timeline cleanly with pacing without changing shot duration or caption sync
   const animT = Math.max(0, t) * preset.motionScale;
   const animDur = effectiveDuration * preset.motionScale;
+  const clipSliceStart = Math.max(0, opts.clipStartSec ?? 0);
+  const hasExplicitSlice =
+    effectiveSceneId !== 'VIDEO_CLIP' &&
+    (clipSliceStart > 0 || (typeof opts.clipEndSec === 'number' && opts.clipEndSec > clipSliceStart));
+  const sceneAnimT = hasExplicitSlice ? clipSliceStart + animT : animT;
+  const sceneAnimDur =
+    hasExplicitSlice && typeof opts.clipEndSec === 'number' && opts.clipEndSec > clipSliceStart
+      ? Math.max(animDur, opts.clipEndSec)
+      : animDur;
+
   const fallbackDims = getCanvasDimensions(opts.aspectRatio ?? vox.aspectRatio);
   const w = ctx.canvas.width || fallbackDims.width;
   const h = ctx.canvas.height || fallbackDims.height;
   const title = opts.titleOverride ?? def.label.toUpperCase();
   const subtitle = opts.subtitleOverride ?? def.subtitle;
+  const activeCaptionPos: CaptionPositionMode = opts.captionPos ?? 'top';
+  const activeVisualFilter: VisualFilterMode = opts.visualFilter ?? 'none';
+  const activeGlitch = Boolean(opts.glitch);
+
   const activeNewspaperSpec =
     opts.newspaperSpec ??
     (isNewspaperSceneId(effectiveSceneId)
@@ -948,17 +1211,31 @@ function drawBaseSceneWithOverlays(
     (isChartSceneId(effectiveSceneId)
       ? buildChartSpecForScene(effectiveSceneId, opts.titleOverride || undefined, undefined, themes)
       : undefined);
-  const isSim = !activeNewspaperSpec && !activeChartSpec && !opts.mapSpec && isLiveSimScene(effectiveSceneId);
+  const isVideoClip = effectiveSceneId === 'VIDEO_CLIP';
+  const isSim =
+    !isVideoClip &&
+    !activeNewspaperSpec &&
+    !activeChartSpec &&
+    !opts.mapSpec &&
+    isLiveSimScene(effectiveSceneId);
   const resolvedCam = resolveCameraMode(opts.cameraMode);
 
   ctx.save();
   ctx.clearRect(0, 0, w, h);
   const burnInCaptions = opts.burnInCaptions ?? false;
-  if (activeNewspaperSpec) {
-    renderNewspaperBroadsheet(ctx, w, h, activeNewspaperSpec, animT);
+  if (isVideoClip) {
+    drawVideoClipFrame(ctx, w, h, animT, animDur, opts);
     applyBeatGradePostPass(ctx, opts.grade, animT, false, w, h);
+    applyVisualFilterPass(ctx, w, h, animT, activeVisualFilter, activeGlitch);
     if (burnInCaptions && (title || subtitle)) {
-      drawShortsVoCaption(ctx, title, subtitle, themes, w, h);
+      drawShortsVoCaption(ctx, title, subtitle, themes, w, h, activeCaptionPos);
+    }
+  } else if (activeNewspaperSpec) {
+    renderNewspaperBroadsheet(ctx, w, h, activeNewspaperSpec, sceneAnimT);
+    applyBeatGradePostPass(ctx, opts.grade, sceneAnimT, false, w, h);
+    applyVisualFilterPass(ctx, w, h, sceneAnimT, activeVisualFilter, activeGlitch);
+    if (burnInCaptions && (title || subtitle)) {
+      drawShortsVoCaption(ctx, title, subtitle, themes, w, h, activeCaptionPos);
     }
   } else if (activeChartSpec) {
     renderAnimatedChartBeat(
@@ -966,14 +1243,15 @@ function drawBaseSceneWithOverlays(
       w,
       h,
       activeChartSpec,
-      animT,
-      animDur,
+      sceneAnimT,
+      sceneAnimDur,
       themes,
       activeStyle,
     );
-    applyBeatGradePostPass(ctx, opts.grade, animT, false, w, h);
+    applyBeatGradePostPass(ctx, opts.grade, sceneAnimT, false, w, h);
+    applyVisualFilterPass(ctx, w, h, sceneAnimT, activeVisualFilter, activeGlitch);
     if (burnInCaptions && (title || subtitle)) {
-      drawShortsVoCaption(ctx, title, subtitle, themes, w, h);
+      drawShortsVoCaption(ctx, title, subtitle, themes, w, h, activeCaptionPos);
     }
   } else if (opts.mapSpec) {
     renderVoxGlobeMapBeat(
@@ -981,18 +1259,42 @@ function drawBaseSceneWithOverlays(
       w,
       h,
       opts.mapSpec,
-      animT,
-      animDur,
+      sceneAnimT,
+      sceneAnimDur,
       themes,
       activeStyle,
     );
     applyStylePresetArchetypePostPass(ctx, activeStyle, w, h);
-    applyBeatGradePostPass(ctx, opts.grade, animT, false, w, h);
+    applyBeatGradePostPass(ctx, opts.grade, sceneAnimT, false, w, h);
+    applyVisualFilterPass(ctx, w, h, sceneAnimT, activeVisualFilter, activeGlitch);
     if (burnInCaptions && (title || subtitle)) {
-      drawShortsVoCaption(ctx, title, subtitle, themes, w, h);
+      drawShortsVoCaption(ctx, title, subtitle, themes, w, h, activeCaptionPos);
+    }
+  } else if (
+    (opts.renderMode ?? vox.renderMode ?? '2D') === '3D' &&
+    isThreeStageScene(effectiveSceneId, {
+      hasMapSpec: Boolean(opts.mapSpec),
+      hasNewspaperSpec: Boolean(activeNewspaperSpec),
+      hasChartSpec: Boolean(activeChartSpec),
+    }) &&
+    renderThreeStageFrame(ctx, w, h, effectiveSceneId, sceneAnimT, sceneAnimDur, themes, {
+      era: activeEra,
+      stylePreset: activeStyle,
+      debrisStyle: opts.debrisStyle,
+      cameraPreset: opts.cameraPreset,
+      hasMapSpec: Boolean(opts.mapSpec),
+      hasNewspaperSpec: Boolean(activeNewspaperSpec),
+      hasChartSpec: Boolean(activeChartSpec),
+    })
+  ) {
+    applyStylePresetArchetypePostPass(ctx, activeStyle, w, h);
+    applyBeatGradePostPass(ctx, opts.grade, sceneAnimT, false, w, h);
+    applyVisualFilterPass(ctx, w, h, sceneAnimT, activeVisualFilter, activeGlitch);
+    if (burnInCaptions && (title || subtitle)) {
+      drawShortsVoCaption(ctx, title, subtitle, themes, w, h, activeCaptionPos);
     }
   } else if (isSim) {
-    renderLiveSimScene(ctx, effectiveSceneId, animT, animDur, themes, {
+    renderLiveSimScene(ctx, effectiveSceneId, sceneAnimT, sceneAnimDur, themes, {
       scenarioId: opts.scenarioId,
       theaterLabel: vox.theaterLabel,
       cacheTag: opts.titleOverride !== undefined ? 'seq' : 'preview',
@@ -1000,9 +1302,10 @@ function drawBaseSceneWithOverlays(
       grade: opts.grade,
       stylePreset: activeStyle,
     });
-    applyBeatGradePostPass(ctx, opts.grade, animT, true, w, h);
+    applyBeatGradePostPass(ctx, opts.grade, sceneAnimT, true, w, h);
+    applyVisualFilterPass(ctx, w, h, sceneAnimT, activeVisualFilter, activeGlitch);
     if (burnInCaptions) {
-      drawShortsVoCaption(ctx, title, subtitle, themes, w, h);
+      drawShortsVoCaption(ctx, title, subtitle, themes, w, h, activeCaptionPos);
     }
   } else {
     const archetypeOpts: SceneRenderOptions = {
@@ -1012,18 +1315,29 @@ function drawBaseSceneWithOverlays(
       sceneSpec: effectiveSpec ?? def.sceneSpec,
       narration: opts.narration,
       cameraMode: opts.cameraMode,
+      visualFilter: activeVisualFilter,
+      debrisStyle: opts.debrisStyle,
+      captionPos: activeCaptionPos,
+      glitch: activeGlitch,
     };
 
     if (w > h) {
       const stage = getArchetypeStageCanvas();
       if (stage) {
         stage.ctx.save();
-        applyArchetypeCameraTransform(stage.ctx, opts.cameraMode, animT, animDur, SCENE_W, SCENE_H);
+        applyArchetypeCameraTransform(
+          stage.ctx,
+          opts.cameraMode,
+          sceneAnimT,
+          sceneAnimDur,
+          SCENE_W,
+          SCENE_H,
+        );
         drawArchetype(
           def.archetype,
           stage.ctx,
-          animT,
-          animDur,
+          sceneAnimT,
+          sceneAnimDur,
           themes,
           {
             variant: def.id,
@@ -1036,17 +1350,17 @@ function drawBaseSceneWithOverlays(
         stage.ctx.restore();
         compositeArchetypeStageWidescreen(stage.canvas, ctx, w, h);
         if (burnInCaptions && (title || subtitle)) {
-          drawShortsVoCaption(ctx, title, subtitle, themes, w, h);
+          drawShortsVoCaption(ctx, title, subtitle, themes, w, h, activeCaptionPos);
         }
       }
     } else {
       ctx.save();
-      applyArchetypeCameraTransform(ctx, opts.cameraMode, animT, animDur, w, h);
+      applyArchetypeCameraTransform(ctx, opts.cameraMode, sceneAnimT, sceneAnimDur, w, h);
       drawArchetype(
         def.archetype,
         ctx,
-        animT,
-        animDur,
+        sceneAnimT,
+        sceneAnimDur,
         themes,
         {
           variant: def.id,
@@ -1059,7 +1373,7 @@ function drawBaseSceneWithOverlays(
       ctx.restore();
     }
     applyStylePresetArchetypePostPass(ctx, activeStyle, w, h);
-    applyBeatGradePostPass(ctx, opts.grade, animT, false, w, h);
+    applyBeatGradePostPass(ctx, opts.grade, sceneAnimT, false, w, h);
   }
   drawVoxFactionBadges(ctx, vox.badgeStyle, themes, vox.theaterLabel, w, h);
   ctx.restore();
@@ -1077,11 +1391,7 @@ export function renderProductionScene(
 }
 
 export function shotListDuration(shots: ShotCue[], pacing: PacingPresetId = 'standard'): number {
-  return shots.reduce(
-    (a, s) =>
-      a + (s.durationSec ?? resolvePacedDuration(getSceneById(s.sceneId).durationSec, pacing, s.voBuffer?.duration)),
-    0,
-  );
+  return shots.reduce((a, s) => a + resolveShotDuration(s, pacing), 0);
 }
 
 function buildShotRenderOpts(
@@ -1116,13 +1426,23 @@ function buildShotRenderOpts(
     burnInCaptions,
     era: shot.era ?? era ?? voxStyle.era ?? 'MODERN',
     aspectRatio: aspectRatio ?? voxStyle.aspectRatio ?? '9:16',
+    renderMode: shot.renderMode ?? voxStyle.renderMode ?? '2D',
     cameraMode: shot.cameraMode,
+    cameraPreset: shot.cameraPreset,
     grade: shot.grade,
     sceneSpec: shot.sceneSpec,
     mapSpec: shot.mapSpec,
     newspaperSpec,
     chartSpec,
     narration: shot.voText,
+    clipStartSec: shot.clipStartSec,
+    clipEndSec: shot.clipEndSec,
+    visualFilter: shot.visualFilter,
+    debrisStyle: shot.debrisStyle,
+    captionPos: shot.captionPos ?? 'top',
+    glitch: Boolean(shot.glitch),
+    videoUrl: shot.videoUrl,
+    videoName: shot.videoName,
     titleOverride: shot.voText
       ? activeVoCaptionChunk(shot.voText, localT, shot.voBuffer?.duration ?? dur)
       : '',
@@ -1151,9 +1471,7 @@ export function renderShotList(
 
   let start = 0;
   for (let i = 0; i < shots.length; i++) {
-    const dur =
-      shots[i].durationSec ??
-      resolvePacedDuration(getSceneById(shots[i].sceneId).durationSec, pacing, shots[i].voBuffer?.duration);
+    const dur = resolveShotDuration(shots[i], pacing);
     if (t < start + dur) {
       const local = Math.max(0, t - start);
       const isBeatOne = i === 0;
@@ -1335,6 +1653,16 @@ async function selectMp4AudioConfig(
   return null;
 }
 
+function resolveEventSfxTier(
+  type: TimelineEventType,
+  defaultTier: SfxTier,
+): SfxTier {
+  if (type === 'beat_cut' || type === 'rifle_burst' || type === 'flag_plant') return 3;
+  if (type === 'intercept_blast' || type === 'rpg_hit' || type === 'chopper_crash' || type === 'newspaper_slam') return 1;
+  if (type === 'cannon_fire' || type === 'missile_launch') return 2;
+  return defaultTier;
+}
+
 export function collectTimelineExportEvents(
   shots: ShotCue[],
   pacing: PacingPresetId = 'standard',
@@ -1343,15 +1671,6 @@ export function collectTimelineExportEvents(
   const events: TimelineExportEvent[] = [];
   const motionScale = (PACING_PRESETS[pacing] ?? PACING_PRESETS.standard).motionScale;
   const round2 = (v: number) => Number(Math.max(0, v).toFixed(2));
-  const push = (
-    timeSec: number,
-    type: TimelineEventType,
-    beatIndex: number,
-    sceneId: string,
-    detail?: string,
-  ) => {
-    events.push({ timeSec: round2(timeSec), type, beatIndex, sceneId, detail });
-  };
 
   let beatStart = 0;
   for (let i = 0; i < shots.length; i++) {
@@ -1363,25 +1682,87 @@ export function collectTimelineExportEvents(
         : { sceneId: shot.sceneId };
     const effectiveId = guarded.sceneId;
     const def = getSceneById(effectiveId, shot.sceneSpec);
-    const beatDur =
-      shot.durationSec ?? resolvePacedDuration(def.durationSec, pacing, shot.voBuffer?.duration);
+    const beatDur = resolveShotDuration(shot, pacing);
+    const sceneMeta = resolveSceneSfxTier(def.archetype, effectiveId, shot.sfx);
+    const effectiveTail: AmbientTailMode = shot.ambientTail ?? sceneMeta.ambientTail;
 
-    push(beatStart, 'beat_cut', i + 1, effectiveId, def.label);
+    const push = (
+      timeSec: number,
+      type: TimelineEventType,
+      beatIndex: number,
+      sceneId: string,
+      detail?: string,
+      tierOverride?: SfxTier,
+    ) => {
+      const sfxTier = tierOverride ?? resolveEventSfxTier(type, sceneMeta.tier);
+      events.push({
+        timeSec: round2(timeSec),
+        type,
+        beatIndex,
+        sceneId,
+        sfxTier,
+        sfxGain: SFX_TIER_GAINS[sfxTier],
+        ambientTail: effectiveTail,
+        detail,
+      });
+    };
+
+    push(beatStart, 'beat_cut', i + 1, effectiveId, def.label, 3);
 
     if (isNewspaperSceneId(effectiveId)) {
-      push(beatStart + Math.min(beatDur * 0.65, 0.42), 'newspaper_slam', i + 1, effectiveId, 'Broadsheet slam & underline');
+      push(beatStart + Math.min(beatDur * 0.65, 0.42), 'newspaper_slam', i + 1, effectiveId, 'Broadsheet slam & underline', 1);
     }
 
     if (effectiveId === 'SIM_CHOPPER_MAYDAY') {
-      push(beatStart + beatDur * 0.18, 'missile_launch', i + 1, effectiveId, 'RPG rocket launch');
-      push(beatStart + beatDur * 0.44, 'rpg_hit', i + 1, effectiveId, 'RPG strikes helicopter fuselage');
-      push(beatStart + beatDur * 0.9, 'chopper_crash', i + 1, effectiveId, 'Helicopter crashes in valley');
+      push(beatStart + beatDur * 0.18, 'missile_launch', i + 1, effectiveId, 'RPG rocket launch', 2);
+      push(beatStart + beatDur * 0.44, 'rpg_hit', i + 1, effectiveId, 'RPG strikes helicopter fuselage', 1);
+      push(beatStart + beatDur * 0.86, 'chopper_crash', i + 1, effectiveId, 'Helicopter crashes into valley wreck', 1);
+      beatStart += beatDur;
+      continue;
     } else if (effectiveId === 'CITY_CAPTURE_FLAG_RAISE') {
-      push(beatStart + beatDur * 0.55, 'flag_plant', i + 1, effectiveId, 'Squad plants flag on rubble mound');
+      push(beatStart + beatDur * 0.22, 'rifle_burst', i + 1, effectiveId, 'Capture squad secures rubble mound', 2);
+      push(beatStart + beatDur * 0.56, 'flag_plant', i + 1, effectiveId, 'Squad plants flag at full height', 1);
+      beatStart += beatDur;
+      continue;
+    } else if (effectiveId === 'MEDIC_RAIN_STRETCHER_CARRY') {
+      push(beatStart + beatDur * 0.22, 'cannon_fire', i + 1, effectiveId, 'Red signal flare & rain-swept stretcher carry', 3);
+      beatStart += beatDur;
+      continue;
     } else if (effectiveId === 'FLAG_RAISE_OUTPOST') {
-      push(beatStart + beatDur * 0.65, 'flag_plant', i + 1, effectiveId, 'Outpost flag hoisted');
+      push(beatStart + beatDur * 0.65, 'flag_plant', i + 1, effectiveId, 'Outpost flag hoisted', 3);
     } else if (effectiveId === 'SURRENDER_WHITE_FLAG_RUINS') {
-      push(beatStart + beatDur * 0.45, 'flag_plant', i + 1, effectiveId, 'White truce flag raised in ruins');
+      push(beatStart + beatDur * 0.45, 'flag_plant', i + 1, effectiveId, 'White truce flag raised in ruins', 3);
+    }
+
+    // Strict 3-phase Smart-2D bricks (0.25 fire/breach, 0.60 impact BEFORE beat cut)
+    if (
+      effectiveId === 'TANK_FENDER_CAM' ||
+      effectiveId === 'TANK_DUEL_DESERT' ||
+      effectiveId === 'TRENCH_MORTAR_BARRAGE' ||
+      effectiveId === 'BRIDGE_CROSSING_ASSAULT' ||
+      effectiveId === 'DESTROYER_CIWS_INTERCEPT' ||
+      effectiveId === 'OIL_REFINERY_INFERNO' ||
+      effectiveId === 'URBAN_BREACH_CONVOY' ||
+      effectiveId === 'SIM_NIGHT_VISION'
+    ) {
+      if (effectiveId === 'DESTROYER_CIWS_INTERCEPT') {
+        push(beatStart + beatDur * 0.25, 'missile_launch', i + 1, effectiveId, 'CIWS rotary tracer stream engages sea-skimming missile', 2);
+        push(beatStart + beatDur * 0.6, 'intercept_blast', i + 1, effectiveId, 'CIWS mid-air intercept & ocean plume', 1);
+      } else if (effectiveId === 'OIL_REFINERY_INFERNO') {
+        push(beatStart + beatDur * 0.25, 'missile_launch', i + 1, effectiveId, 'Incoming strike toward storage tank', 2);
+        push(beatStart + beatDur * 0.6, 'intercept_blast', i + 1, effectiveId, 'Secondary storage tank detonation & debris', 1);
+      } else if (effectiveId === 'URBAN_BREACH_CONVOY') {
+        push(beatStart + beatDur * 0.25, 'rifle_burst', i + 1, effectiveId, 'Breach infantry & IFV muzzle flashes', 2);
+        push(beatStart + beatDur * 0.6, 'intercept_blast', i + 1, effectiveId, 'Concrete barricade breach blast', 1);
+      } else if (effectiveId === 'SIM_NIGHT_VISION') {
+        push(beatStart + beatDur * 0.25, 'rifle_burst', i + 1, effectiveId, 'NVG night squad IR-guided trench fire', 2);
+        push(beatStart + beatDur * 0.6, 'intercept_blast', i + 1, effectiveId, 'Trench bunker breach blast', 2);
+      } else {
+        push(beatStart + beatDur * 0.25, 'cannon_fire', i + 1, effectiveId, 'Primary cannon / mortar fire', 2);
+        push(beatStart + beatDur * 0.6, 'intercept_blast', i + 1, effectiveId, 'Shell impact explosion & debris', 1);
+      }
+      beatStart += beatDur;
+      continue;
     }
 
     // Periodic / cycle-synced combat physics events within [beatStart, beatStart + beatDur)
@@ -1408,32 +1789,19 @@ export function collectTimelineExportEvents(
       addCycleEvents('cannon_fire', 1.45, 0.08, 'Howitzer salvo fire');
       addCycleEvents('intercept_blast', 1.45, 1.02, 'Artillery horizon shell impact');
     } else if (
-      effectiveId === 'TANK_DUEL_DESERT' ||
-      effectiveId === 'TANK_COLUMN_ROLLOUT' ||
-      effectiveId === 'ARMORED_COLUMN_ADVANCE' ||
       effectiveId === 'SIM_TANK_GIMBAL' ||
       effectiveId === 'SIM_SHELL_XRAY' ||
       effectiveId === 'SIM_TANK_CREW' ||
       effectiveId === 'COASTAL_BATTERY_HATCH'
     ) {
       addCycleEvents('cannon_fire', 1.55, 0.25, 'Main cannon fire');
-    } else if (effectiveId === 'BRIDGE_CROSSING_ASSAULT') {
-      addCycleEvents('cannon_fire', 1.61, 0.12, 'Bridge approach artillery & armor fire');
-      addCycleEvents('intercept_blast', 1.61, 0.65, 'Artillery shell river splash plume');
-    } else if (
-      effectiveId === 'MORTAR_BARRAGE_GRID' ||
-      effectiveId === 'TRENCH_MORTAR_BARRAGE'
-    ) {
+    } else if (effectiveId === 'MORTAR_BARRAGE_GRID') {
       addCycleEvents('cannon_fire', 1.54, 0.08, 'Mortar tube discharge');
       addCycleEvents('intercept_blast', 1.54, 1.12, 'Mortar impact explosion');
     }
 
     if (
-      effectiveId === 'URBAN_BREACH_CONVOY' ||
       effectiveId === 'BORDER_PATROL_CLASH' ||
-      effectiveId === 'TROOP_MARCH_MOBILIZATION' ||
-      effectiveId === 'INFANTRY_BATTALION_MARCH' ||
-      effectiveId === 'CITY_CAPTURE_FLAG_RAISE' ||
       effectiveId === 'URBAN_RUINS_OVERWATCH' ||
       effectiveId === 'BREACH_COUNTDOWN' ||
       effectiveId === 'SIM_SOLDIER_RELOAD' ||
@@ -1455,15 +1823,14 @@ export function collectTimelineExportEvents(
       effectiveId === 'SEAD_RADAR_LOCK' ||
       effectiveId === 'HELICOPTER_GUNSHIP_STRIKE'
     ) {
-      push(beatStart + beatDur * 0.22, 'missile_launch', i + 1, effectiveId, 'Missile / ordnance launch');
+      push(beatStart + beatDur * 0.22, 'missile_launch', i + 1, effectiveId, 'Missile / ordnance launch', 2);
       if (effectiveId === 'SAM_DISH_LOCK' || effectiveId === 'SEAD_RADAR_LOCK') {
-        push(beatStart + beatDur * 0.68, 'intercept_blast', i + 1, effectiveId, 'Mid-air intercept blast');
+        push(beatStart + beatDur * 0.68, 'intercept_blast', i + 1, effectiveId, 'Mid-air intercept blast', 1);
       }
     } else if (effectiveId === 'ANTI_TANK_AMBUSH') {
       addCycleEvents('missile_launch', 2.38, 0.14, 'ATGM / RPG launch');
       addCycleEvents('rpg_hit', 2.38, 1.48, 'Anti-tank warhead impact');
     } else if (
-      effectiveId === 'DESTROYER_CIWS_INTERCEPT' ||
       effectiveId === 'CIWS_SPIN_UP' ||
       effectiveId === 'EXOATMOSPHERE_INTERCEPT' ||
       effectiveId === 'ASAT_ORBIT_ALIGN' ||
@@ -1473,7 +1840,7 @@ export function collectTimelineExportEvents(
       effectiveId === 'HYPERSONIC_DROP' ||
       effectiveId === 'BUNKER_BUSTER_DROP'
     ) {
-      push(beatStart + beatDur * 0.62, 'intercept_blast', i + 1, effectiveId, 'Target intercept / strike blast');
+      push(beatStart + beatDur * 0.62, 'intercept_blast', i + 1, effectiveId, 'Target intercept / strike blast', 1);
     }
 
     beatStart += beatDur;
@@ -1481,6 +1848,57 @@ export function collectTimelineExportEvents(
 
   events.sort((a, b) => a.timeSec - b.timeSec || a.beatIndex - b.beatIndex);
   return events;
+}
+
+export function collectTimelineAmbientTails(
+  shots: ShotCue[],
+  pacing: PacingPresetId = 'standard',
+  era: HistoricalEra = 'MODERN',
+  totalDurationSec?: number,
+): Array<{
+  beatIndex: number;
+  sceneId: string;
+  ambientTail: AmbientTailMode;
+  startSec: number;
+  endSec: number;
+}> {
+  const tails: Array<{
+    beatIndex: number;
+    sceneId: string;
+    ambientTail: AmbientTailMode;
+    startSec: number;
+    endSec: number;
+  }> = [];
+  let beatStart = 0;
+  for (let i = 0; i < shots.length; i++) {
+    const shot = shots[i];
+    const shotEra = shot.era ?? era;
+    const guarded =
+      !shot.mapSpec && shotEra !== 'MODERN'
+        ? applyEraGuardrails(shot.sceneId, shotEra, shot.voText ?? '')
+        : { sceneId: shot.sceneId };
+    const effectiveId = guarded.sceneId;
+    const def = getSceneById(effectiveId, shot.sceneSpec);
+    const beatDur = resolveShotDuration(shot, pacing);
+    const meta = resolveSceneSfxTier(def.archetype, effectiveId, shot.sfx);
+    const effectiveTail: AmbientTailMode = shot.ambientTail ?? meta.ambientTail;
+    if (effectiveTail !== 'none') {
+      const beatEnd = Math.min(totalDurationSec ?? beatStart + beatDur, beatStart + beatDur);
+      const startSec = Number((beatStart + Math.min(beatDur * 0.22, 0.55)).toFixed(2));
+      const endSec = Number(beatEnd.toFixed(2));
+      if (endSec > startSec + 0.15) {
+        tails.push({
+          beatIndex: i + 1,
+          sceneId: effectiveId,
+          ambientTail: effectiveTail,
+          startSec,
+          endSec,
+        });
+      }
+    }
+    beatStart += beatDur;
+  }
+  return tails;
 }
 
 export function downloadExportEventsJson(
@@ -1594,8 +2012,7 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     for (let i = 0; i < shots.length; i++) {
       const shot = shots[i];
       const def = getSceneById(shot.sceneId, shot.sceneSpec);
-      const beatDur =
-        shot.durationSec ?? resolvePacedDuration(def.durationSec, pacing, shot.voBuffer?.duration);
+      const beatDur = resolveShotDuration(shot, pacing);
       const mapSfx =
         !shot.sfx && shot.mapSpec
           ? shot.mapSpec.unit === 'missile'
@@ -1610,7 +2027,19 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
             : !shot.sfx && isChartSceneId(def.id)
               ? 'defcon'
               : shot.sfx;
-      sound.scheduleSceneSfx(def.archetype, def.id, beatStart, beatDur, i === 0, mapSfx);
+      const meta = resolveSceneSfxTier(def.archetype, def.id, mapSfx);
+      sound.scheduleSceneSfx(def.archetype, def.id, beatStart, beatDur, i === 0, mapSfx, meta.tier);
+
+      const effectiveTail = shot.ambientTail ?? meta.ambientTail;
+      if (effectiveTail !== 'none') {
+        const beatEnd = Math.min(exactDurationSec, beatStart + beatDur);
+        const tailStart = beatStart + Math.min(beatDur * 0.22, 0.55);
+        const tailDur = Math.max(0, beatEnd - tailStart);
+        if (tailDur >= 0.15) {
+          sound.scheduleAmbientTail(effectiveTail, tailStart, tailDur);
+        }
+      }
+
       if (shot.voBuffer) {
         sound.scheduleVoiceover(shot.voBuffer, beatStart + 0.08, {
           gain: 1.0,
@@ -1760,11 +2189,15 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     }
 
     // 3) Render & encode 60fps H.264 frames onto pooled single canvas
+    const hasVideoClips = shots.some((s) => s.sceneId === 'VIDEO_CLIP' && Boolean(s.videoUrl));
     for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
       if (signal?.aborted) throw new Error('Export cancelled.');
       if (encoderError) throw encoderError;
 
       const t = frameIdx / fps;
+      if (hasVideoClips) {
+        await prepareShotListVideoClipsForTime(shots, t, pacing);
+      }
       renderShotList(
         exportCanvas.ctx,
         shots,
@@ -1823,12 +2256,14 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
 
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
     const events = collectTimelineExportEvents(shots, pacing, activeEra);
+    const ambientTails = collectTimelineAmbientTails(shots, pacing, activeEra, exactDurationSec);
     const eventsManifest: ExportEventsManifest = {
       version: '1.0',
       fps,
       durationSec: Number(exactDurationSec.toFixed(2)),
       totalBeats: shots.length,
       events,
+      ambientTails,
     };
 
     if (exportName) {

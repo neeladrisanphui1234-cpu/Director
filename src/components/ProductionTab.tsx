@@ -4,9 +4,12 @@ import {
   FORGE_UNITS,
   STYLE_PRESETS,
   getCanvasDimensions,
+  type AmbientTailMode,
   type AspectRatioMode,
   type BeatGrade,
   type CameraMode,
+  type CameraPresetMode,
+  type CaptionPositionMode,
   type CapturedClip,
   type ChartSpec,
   type Faction,
@@ -16,11 +19,14 @@ import {
   type HardwareLoadoutOverride,
   type HistoricalEra,
   type MapSpec,
+  type MaterialDebrisStyle,
   NewspaperSpec,
   type OpticsMode,
+  type RenderMode,
   type ScenarioId,
   type SceneSpec,
   type StylePreset,
+  type VisualFilterMode,
 } from '../sim/types';
 import {
   COUNTRY_HARDWARE_PROFILES,
@@ -34,6 +40,7 @@ import {
 } from '../sim/countryHardware';
 import { buildNewspaperSpecForScene, isNewspaperSceneId } from '../sim/newspaperRenderer';
 import { buildChartSpecForScene, isChartSceneId } from '../sim/chartRenderer';
+import { isThreeStageScene } from '../sim/threeStage';
 import {
   COUNTRIES,
   FACTION_PRESETS,
@@ -81,6 +88,7 @@ import {
   renderSceneThumbnail,
   renderShotList,
   resolvePacedDuration,
+  resolveShotDuration,
   resolveShotThemes,
   shotListDuration,
   type FactionBadgeStyle,
@@ -90,7 +98,7 @@ import {
   type VoxStyleConfig,
 } from '../capture/ProductionRenderer';
 import { generateScriptAndVoiceover } from '../capture/DirectorAiClient';
-import { SoundEngine, type AudioPresetId } from '../audio/SoundEngine';
+import { SoundEngine, resolveSceneSfxTier, type AudioPresetId } from '../audio/SoundEngine';
 import { MiniFlagSvg } from './MiniFlagSvg';
 
 interface ProductionTabProps {
@@ -235,8 +243,107 @@ function normalizeAspectRatio(raw?: string): AspectRatioMode | undefined {
   return undefined;
 }
 
+const RENDER_MODE_STORAGE_KEY = 'director_render_mode_v1';
+
+function readStoredRenderMode(): RenderMode {
+  if (typeof window === 'undefined') return '2D';
+  try {
+    const saved = window.localStorage.getItem(RENDER_MODE_STORAGE_KEY);
+    return saved === '3D' ? '3D' : '2D';
+  } catch {
+    return '2D';
+  }
+}
+
+function normalizeRenderMode(raw?: string): RenderMode | undefined {
+  if (!raw) return undefined;
+  const clean = raw.trim().toUpperCase().replace(/[\s_-]+/g, '');
+  if (clean === '3D' || clean === 'THREE' || clean === 'THREEJS' || clean === 'WEBGL') return '3D';
+  if (clean === '2D' || clean === 'CANVAS') return '2D';
+  return undefined;
+}
+
+const CAMERA_PRESET_OPTIONS: Array<{ id: CameraPresetMode; label: string }> = [
+  { id: 'default', label: 'Cam: Default' },
+  { id: 'gta_orbit', label: 'Cam: GTA Orbit' },
+  { id: 'fender_cam', label: 'Cam: Fender Cam' },
+  { id: 'low_chase', label: 'Cam: Low Chase' },
+  { id: 'gunship_overhead', label: 'Cam: Gunship Overhead' },
+  { id: 'impact_whip', label: 'Cam: Impact Whip' },
+];
+
+function normalizeCameraPreset(raw?: string): CameraPresetMode | undefined {
+  if (!raw) return undefined;
+  const clean = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (
+    clean === 'default' ||
+    clean === 'gta_orbit' ||
+    clean === 'fender_cam' ||
+    clean === 'low_chase' ||
+    clean === 'gunship_overhead' ||
+    clean === 'impact_whip'
+  ) {
+    return clean;
+  }
+  return undefined;
+}
+
 function clampBeatDuration(val: number): number {
-  return Number(Math.max(1.2, Math.min(6.0, val)).toFixed(2));
+  return Number(Math.max(0.5, Math.min(12.0, val)).toFixed(2));
+}
+
+const VISUAL_FILTER_OPTIONS: Array<{ id: VisualFilterMode; label: string }> = [
+  { id: 'none', label: 'Filter: Clean' },
+  { id: 'nvg_green', label: 'Filter: NVG Green' },
+  { id: 'thermal_flir', label: 'Filter: Thermal FLIR' },
+  { id: 'gritty_16mm', label: 'Filter: Gritty 16mm' },
+  { id: 'comic_contrast', label: 'Filter: Comic Ink' },
+  { id: 'desaturated_flashback', label: 'Filter: Flashback' },
+];
+
+function normalizeVisualFilter(raw?: string): VisualFilterMode | undefined {
+  if (!raw) return undefined;
+  const clean = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (
+    clean === 'none' ||
+    clean === 'nvg_green' ||
+    clean === 'thermal_flir' ||
+    clean === 'gritty_16mm' ||
+    clean === 'comic_contrast' ||
+    clean === 'desaturated_flashback'
+  ) {
+    return clean;
+  }
+  return undefined;
+}
+
+function normalizeDebrisStyle(raw?: string): MaterialDebrisStyle | undefined {
+  if (!raw) return undefined;
+  const clean = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (
+    clean === 'sand_clods' ||
+    clean === 'concrete_chunks' ||
+    clean === 'glass_shards' ||
+    clean === 'steel_sparks' ||
+    clean === 'water_plume'
+  ) {
+    return clean;
+  }
+  return undefined;
+}
+
+function normalizeCaptionPos(raw?: string): CaptionPositionMode | undefined {
+  if (!raw) return undefined;
+  const clean = raw.trim().toLowerCase();
+  if (clean === 'top' || clean === 'bottom') return clean;
+  return undefined;
+}
+
+function normalizeAmbientTail(raw?: string): AmbientTailMode | undefined {
+  if (!raw) return undefined;
+  const clean = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (clean === 'none' || clean === 'fire_burn' || clean === 'rain_storm') return clean;
+  return undefined;
 }
 
 interface BatchProgressState {
@@ -292,6 +399,12 @@ export function ProductionTab({
   const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('9:16');
   const aspectRatioRef = useRef<AspectRatioMode>(aspectRatio);
   aspectRatioRef.current = aspectRatio;
+  const [renderMode, setRenderMode] = useState<RenderMode>(() => readStoredRenderMode());
+  const renderModeRef = useRef<RenderMode>(renderMode);
+  renderModeRef.current = renderMode;
+  const [cameraPreset, setCameraPreset] = useState<CameraPresetMode>('default');
+  const cameraPresetRef = useRef<CameraPresetMode>(cameraPreset);
+  cameraPresetRef.current = cameraPreset;
   const canvasDims = useMemo(() => getCanvasDimensions(aspectRatio), [aspectRatio]);
 
   const [voxStyle, setVoxStyle] = useState<VoxStyleConfig>(() => ({
@@ -300,7 +413,22 @@ export function ProductionTab({
     theaterLabel: getProductionTheater(scenarioToTheater(scenarioId)).mapHeader,
     era: 'MODERN',
     aspectRatio: '9:16',
+    renderMode: readStoredRenderMode(),
   }));
+
+  const applyRenderMode = useCallback((nextMode: RenderMode) => {
+    renderModeRef.current = nextMode;
+    setRenderMode(nextMode);
+    voxStyleRef.current = { ...voxStyleRef.current, renderMode: nextMode };
+    setVoxStyle((prev) => ({ ...prev, renderMode: nextMode }));
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(RENDER_MODE_STORAGE_KEY, nextMode);
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }, []);
 
   const [shots, setShots] = useState<ShotCue[]>([]);
   const [mode, setMode] = useState<'scene' | 'sequence'>('scene');
@@ -579,13 +707,7 @@ export function ProductionTab({
       let hitIdx = -1;
       let hitOffset = 0;
       for (let i = 0; i < pacedShots.length; i++) {
-        const dur =
-          pacedShots[i].durationSec ??
-          resolvePacedDuration(
-            getSceneById(pacedShots[i].sceneId).durationSec,
-            pacingRef.current,
-            pacedShots[i].voBuffer?.duration,
-          );
+        const dur = resolveShotDuration(pacedShots[i], pacingRef.current);
         if (t < start + dur) {
           hitIdx = i;
           hitOffset = t - start;
@@ -628,9 +750,7 @@ export function ProductionTab({
           sound.setMuted(false);
           sound.setNoVoSfxBoost(!hasAnyVo);
           const sDef = getSceneById(shot.sceneId, shot.sceneSpec);
-          const dur =
-            shot.durationSec ??
-            resolvePacedDuration(sDef.durationSec, pacingRef.current, buf?.duration);
+          const dur = resolveShotDuration(shot, pacingRef.current);
           const remainingDur = Math.max(0.4, dur - hitOffset);
           const inferredMapSfx =
             !shot.sfx && shot.mapSpec
@@ -654,6 +774,15 @@ export function ProductionTab({
             hitIdx === 0 && hitOffset < 0.35,
             inferredMapSfx,
           );
+          const sfxMeta = resolveSceneSfxTier(sDef.archetype, sDef.id, inferredMapSfx);
+          const effectiveTail = shot.ambientTail ?? sfxMeta.ambientTail;
+          if (effectiveTail !== 'none' && remainingDur > 0.2) {
+            const tailLead = hitOffset < 0.45 ? Math.min(remainingDur * 0.22, 0.45 - hitOffset) : 0.02;
+            const tailDur = Math.max(0, remainingDur - tailLead);
+            if (tailDur >= 0.15) {
+              sound.scheduleAmbientTail(effectiveTail, actx.currentTime + 0.01 + tailLead, tailDur);
+            }
+          }
         }
       }
     },
@@ -693,6 +822,14 @@ export function ProductionTab({
           t < 0.25,
           inferredSingleSfx,
         );
+        const singleMeta = resolveSceneSfxTier(sDef.archetype, sDef.id, inferredSingleSfx);
+        if (singleMeta.ambientTail !== 'none' && remainingDur > 0.2) {
+          const tailLead = t < 0.45 ? Math.min(remainingDur * 0.22, 0.45 - t) : 0.02;
+          const tailDur = Math.max(0, remainingDur - tailLead);
+          if (tailDur >= 0.15) {
+            sound.scheduleAmbientTail(singleMeta.ambientTail, actx.currentTime + 0.01 + tailLead, tailDur);
+          }
+        }
       }
     },
     [mode, open, sceneId],
@@ -727,6 +864,8 @@ export function ProductionTab({
         burnInCaptions,
         era: eraRef.current,
         aspectRatio: aspectRatioRef.current,
+        renderMode: renderModeRef.current,
+        cameraPreset: cameraPresetRef.current,
         showEntryTransition: false,
       });
       syncSingleSceneSfx(t);
@@ -944,6 +1083,8 @@ export function ProductionTab({
             stylePreset?: string;
             era?: string;
             aspectRatio?: string;
+            renderMode?: string;
+            cameraPreset?: string;
             silent?: boolean;
             hardwareA?: HardwareLoadoutOverride;
             hardwareB?: HardwareLoadoutOverride;
@@ -951,9 +1092,20 @@ export function ProductionTab({
             beats?: Array<{
               sceneId?: string;
               durationSec?: number;
+              clipStartSec?: number;
+              clipEndSec?: number;
+              visualFilter?: string;
+              debrisStyle?: string;
+              captionPos?: string;
+              glitch?: boolean;
+              ambientTail?: string;
+              videoUrl?: string;
+              videoName?: string;
               cameraMode?: string;
+              cameraPreset?: string;
               grade?: string;
               era?: string;
+              renderMode?: string;
               voText?: string;
               narration?: string;
               flags?: string[];
@@ -988,6 +1140,11 @@ export function ProductionTab({
             setAspectRatio(manifestAspect);
             voxStyleRef.current = { ...voxStyleRef.current, aspectRatio: manifestAspect };
             setVoxStyle((prev) => ({ ...prev, aspectRatio: manifestAspect }));
+          }
+
+          const manifestRenderMode = normalizeRenderMode(manifest.renderMode);
+          if (manifestRenderMode) {
+            applyRenderMode(manifestRenderMode);
           }
 
           const beats = Array.isArray(manifest.beats) ? manifest.beats : [];
@@ -1163,6 +1320,16 @@ export function ProductionTab({
               composedCount += 1;
             }
             const hasDur = typeof beat.durationSec === 'number' && Number.isFinite(beat.durationSec);
+            const clipStartSec =
+              typeof beat.clipStartSec === 'number' && Number.isFinite(beat.clipStartSec)
+                ? Math.max(0, Number(beat.clipStartSec.toFixed(2)))
+                : undefined;
+            const clipEndSec =
+              typeof beat.clipEndSec === 'number' &&
+              Number.isFinite(beat.clipEndSec) &&
+              beat.clipEndSec > (clipStartSec ?? 0)
+                ? Number(beat.clipEndSec.toFixed(2))
+                : undefined;
             const autoNewspaperSpec =
               beat.newspaperSpec ??
               (isNewspaperSceneId(resolved.def.id)
@@ -1176,11 +1343,26 @@ export function ProductionTab({
             newShots.push({
               sceneId: resolved.def.id,
               beatNumber: i + 1,
-              durationSec: hasDur ? clampBeatDuration(beat.durationSec!) : undefined,
+              durationSec: hasDur
+                ? clampBeatDuration(beat.durationSec!)
+                : clipEndSec !== undefined
+                  ? clampBeatDuration(clipEndSec - (clipStartSec ?? 0))
+                  : undefined,
               explicitDuration: hasDur,
+              clipStartSec,
+              clipEndSec,
+              visualFilter: normalizeVisualFilter(beat.visualFilter),
+              debrisStyle: normalizeDebrisStyle(beat.debrisStyle),
+              captionPos: normalizeCaptionPos(beat.captionPos) ?? 'top',
+              glitch: Boolean(beat.glitch),
+              ambientTail: normalizeAmbientTail(beat.ambientTail),
+              videoUrl: beat.videoUrl?.trim() || undefined,
+              videoName: beat.videoName?.trim() || undefined,
               cameraMode: normalizeCameraMode(beat.cameraMode) ?? beat.cameraMode,
+              cameraPreset: normalizeCameraPreset(beat.cameraPreset) ?? normalizeCameraPreset(manifest.cameraPreset),
               grade: normalizeGrade(beat.grade),
               era: beat.era ? normalizeHistoricalEra(beat.era) : undefined,
+              renderMode: normalizeRenderMode(beat.renderMode),
               flags: beatFlags,
               sfx: beat.sfx?.trim() || undefined,
               sceneSpec: guardedBeatSpec ?? resolved.def.sceneSpec,
@@ -1430,7 +1612,7 @@ export function ProductionTab({
     const activeShots: ShotCue[] =
       mode === 'sequence' && pacedShots.length
         ? pacedShots
-        : [{ sceneId, durationSec: singleSceneDuration }];
+        : [{ sceneId, durationSec: singleSceneDuration, renderMode: renderModeRef.current, cameraPreset: cameraPresetRef.current }];
     const ctrl = new AbortController();
     exportAbortRef.current = ctrl;
     setExporting(true);
@@ -1581,6 +1763,7 @@ export function ProductionTab({
           burnInCaptions,
           era: beat.era ?? eraRef.current,
           aspectRatio: aspectRatioRef.current,
+          renderMode: beat.renderMode ?? renderModeRef.current,
           cameraMode: beat.cameraMode,
           grade: beat.grade,
           sceneSpec: beat.sceneSpec,
@@ -1904,12 +2087,38 @@ export function ProductionTab({
             );
           })}
         </div>
-        <div className="hidden items-center gap-2 font-mono text-[11px] text-slate-400 sm:flex">
-          <span>{era}</span>
-          <span>·</span>
-          <span>{aspectRatio}</span>
-          <span>·</span>
-          <span className="text-slate-200">{total.toFixed(1)}s</span>
+        <div className="flex items-center gap-2 font-mono text-[11px] text-slate-400">
+          <div
+            role="group"
+            aria-label="Render Mode"
+            className="inline-flex rounded-lg border border-white/15 bg-black/50 p-0.5"
+          >
+            {(['2D', '3D'] as RenderMode[]).map((rm) => {
+              const active = renderMode === rm;
+              return (
+                <button
+                  key={rm}
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => applyRenderMode(rm)}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                    active
+                      ? rm === '3D'
+                        ? 'bg-amber-500 text-slate-950 shadow-sm'
+                        : 'bg-sky-500 text-white shadow-sm'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {rm}
+                </button>
+              );
+            })}
+          </div>
+          <span className="hidden sm:inline">{era}</span>
+          <span className="hidden sm:inline">·</span>
+          <span className="hidden sm:inline">{aspectRatio}</span>
+          <span className="hidden sm:inline">·</span>
+          <span className="hidden text-slate-200 sm:inline">{total.toFixed(1)}s</span>
         </div>
       </nav>
 
@@ -2038,7 +2247,7 @@ export function ProductionTab({
                       type="button"
                       onClick={() => {
                         const sample = `{
-  "title": "LADAKH AIR & ARMOR CORRIDOR",
+  "title": "LADAKH ARMOR & BRIDGE ASSAULT",
   "theaterLabel": "INDIA vs PAKISTAN // LAC SECTOR",
   "flags": ["INDIA", "PAKISTAN"],
   "theater": "ladakh",
@@ -2046,28 +2255,39 @@ export function ProductionTab({
   "silent": false,
   "beats": [
     {
-      "mapSpec": { "from": "INDIA", "to": "PAKISTAN", "unit": "troop_jet", "label": "TEJAS / RAFALE SCRAMBLE CORRIDOR" },
-      "durationSec": 2.6,
-      "sfx": "jet_flyby"
-    },
-    { "sceneId": "DOGFIGHT_FLARES", "durationSec": 2.4, "cameraMode": "JET_CLOSEUP", "sfx": "jet_flyby" },
-    { "sceneId": "SAM_DISH_LOCK", "durationSec": 2.5, "cameraMode": "MISSILE_TRACK", "sfx": "missile_launch" },
-    {
-      "sceneId": "HIGH_PASS_ARTILLERY_CREW",
-      "narration": "Crews load howitzers along the frozen mountain ridge at dusk.",
-      "sceneSpec": {
-        "environment": "mountain",
-        "light": "dusk",
-        "actors": [
-          { "kind": "person", "side": "blue", "x": 0.32, "y": 0.72, "pose": "aim", "label": "SPOTTER" },
-          { "kind": "tank", "side": "blue", "x": 0.56, "y": 0.74 },
-          { "kind": "jet", "side": "blue", "x": 0.75, "y": 0.30 }
-        ],
-        "fx": ["smoke", "radar_ring", "sparks"]
-      },
-      "durationSec": 2.8,
-      "cameraMode": "PAN_CLASH",
+      "sceneId": "TANK_FENDER_CAM",
+      "voText": "T-90 armor punches across the ridge line.",
+      "durationSec": 3.0,
+      "visualFilter": "gritty_16mm",
+      "debrisStyle": "steel_sparks",
+      "captionPos": "top",
+      "glitch": false,
       "sfx": "tank_cannon"
+    },
+    {
+      "sceneId": "TANK_DUEL_DESERT",
+      "voText": "Direct armor engagement across open dunes.",
+      "durationSec": 2.8,
+      "debrisStyle": "sand_clods",
+      "captionPos": "top",
+      "ambientTail": "fire_burn",
+      "sfx": "tank_cannon"
+    },
+    {
+      "sceneId": "TRENCH_MORTAR_BARRAGE",
+      "voText": "High-angle mortar salvo lands on forward positions.",
+      "durationSec": 2.8,
+      "debrisStyle": "sand_clods",
+      "captionPos": "top",
+      "sfx": "mortar"
+    },
+    {
+      "sceneId": "BRIDGE_CROSSING_ASSAULT",
+      "voText": "Mechanized column forces the river crossing under shellfire.",
+      "durationSec": 3.2,
+      "debrisStyle": "water_plume",
+      "captionPos": "top",
+      "sfx": "cannon_fire"
     }
   ]
 }`;
@@ -2245,8 +2465,8 @@ export function ProductionTab({
                     ))}
                   </div>
 
-                  {/* Historical Era & Aspect Ratio Quick Switchers */}
-                  <div className="grid grid-cols-1 gap-2 border-t border-white/10 pt-2.5 sm:grid-cols-2">
+                  {/* Historical Era, Aspect Ratio & 2D/3D Render Mode Switchers */}
+                  <div className="grid grid-cols-1 gap-2 border-t border-white/10 pt-2.5 sm:grid-cols-3">
                     <div>
                       <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-slate-400">
                         Historical Era (Silhouettes)
@@ -2334,6 +2554,62 @@ export function ProductionTab({
                           );
                         })}
                       </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                        Stage Render Mode (Toon 3D)
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(
+                          [
+                            { id: '2D', label: '2D Ink Cel' },
+                            { id: '3D', label: '3D Toon Stage' },
+                          ] as Array<{ id: RenderMode; label: string }>
+                        ).map((opt) => {
+                          const active = renderMode === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={exporting}
+                              onClick={() => applyRenderMode(opt.id)}
+                              className={`min-h-[36px] truncate rounded-lg border px-2 text-[11px] font-semibold transition ${
+                                active
+                                  ? opt.id === '3D'
+                                    ? 'border-amber-400 bg-amber-500/20 text-amber-100'
+                                    : 'border-sky-400 bg-sky-500/20 text-white'
+                                  : 'border-white/10 bg-black/35 text-slate-300 hover:bg-white/10'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {renderMode === '3D' && (
+                        <select
+                          value={cameraPreset}
+                          disabled={exporting}
+                          onChange={(e) => {
+                            const next = e.target.value as CameraPresetMode;
+                            cameraPresetRef.current = next;
+                            setCameraPreset(next);
+                          }}
+                          className="mt-1 min-h-[30px] w-full rounded-lg border border-amber-400/35 bg-black/55 px-2 text-[11px] font-medium text-amber-100 outline-none focus:border-amber-400"
+                        >
+                          {CAMERA_PRESET_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {renderMode === '3D' && !isThreeStageScene(sceneId) && mode === 'scene' && (
+                        <div className="mt-1 rounded-md border border-white/10 bg-black/30 px-2 py-1 text-[10px] leading-snug text-slate-400">
+                          Maps, charts, broadsheets &amp; X-ray scenes stay 2D automatically.
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -2945,6 +3221,31 @@ export function ProductionTab({
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={exporting}
+                        onClick={() => {
+                          setShots((prev) => [
+                            ...prev,
+                            {
+                              sceneId: 'VIDEO_CLIP',
+                              beatNumber: prev.length + 1,
+                              clipStartSec: 0,
+                              clipEndSec: 3.0,
+                              durationSec: 3.0,
+                              captionPos: 'top',
+                              visualFilter: 'none',
+                              glitch: false,
+                            },
+                          ]);
+                          setMode('sequence');
+                          setPlaying(true);
+                          setStatus('Added VIDEO_CLIP beat — attach MP4/WebM or set clip slice below.');
+                        }}
+                        className="min-h-[36px] rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 text-xs font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
+                      >
+                        + Video Clip
+                      </button>
                       {pacedShots.length > 0 && (
                         <button
                           type="button"
@@ -2971,29 +3272,36 @@ export function ProductionTab({
 
                   {pacedShots.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-white/15 bg-black/30 p-3.5 text-center text-xs text-slate-400">
-                      Previewing single scene <span className="font-semibold text-slate-200">{def.label}</span>. Paste a JSON manifest above or generate an AI script in Render &amp; Export to preview a multi-beat sequence.
+                      Previewing single scene <span className="font-semibold text-slate-200">{def.label}</span>. Paste a JSON manifest, click <span className="font-semibold text-sky-300">+ Video Clip</span>, or generate an AI script in Render &amp; Export.
                     </div>
                   ) : (
-                    <div className="grid gap-1.5 sm:grid-cols-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
                       {pacedShots.map((s, idx) => {
-                        const sDef = getSceneById(s.sceneId);
-                        const dur =
-                          s.durationSec ??
-                          resolvePacedDuration(sDef.durationSec, pacing, s.voBuffer?.duration);
+                        const sDef = getSceneById(s.sceneId, s.sceneSpec);
+                        const dur = resolveShotDuration(s, pacing);
                         let beatStart = 0;
                         for (let k = 0; k < idx; k++) {
-                          beatStart +=
-                            pacedShots[k].durationSec ??
-                            resolvePacedDuration(
-                              getSceneById(pacedShots[k].sceneId).durationSec,
-                              pacing,
-                              pacedShots[k].voBuffer?.duration,
-                            );
+                          beatStart += resolveShotDuration(pacedShots[k], pacing);
                         }
+                        const updateBeat = (patch: Partial<ShotCue>) => {
+                          setShots((prev) =>
+                            prev.map((item, j) => {
+                              if (j !== idx) return item;
+                              const next = { ...item, ...patch };
+                              if (
+                                typeof next.clipStartSec === 'number' &&
+                                typeof next.clipEndSec === 'number' &&
+                                next.clipEndSec > next.clipStartSec
+                              ) {
+                                next.durationSec = clampBeatDuration(next.clipEndSec - next.clipStartSec);
+                              }
+                              return next;
+                            }),
+                          );
+                        };
                         return (
-                          <button
+                          <div
                             key={`${s.sceneId}-${idx}`}
-                            type="button"
                             onClick={() => {
                               stopPreviewVo(false);
                               unlockPreviewSound();
@@ -3002,7 +3310,20 @@ export function ProductionTab({
                               timeRef.current = beatStart;
                               drawFrame();
                             }}
-                            className="flex min-h-[48px] w-full flex-col justify-center gap-0.5 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-left transition hover:border-sky-400/50 hover:bg-white/10"
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                stopPreviewVo(false);
+                                unlockPreviewSound();
+                                setMode('sequence');
+                                setPlaying(true);
+                                timeRef.current = beatStart;
+                                drawFrame();
+                              }
+                            }}
+                            className="flex w-full cursor-pointer flex-col justify-center gap-1.5 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-left transition hover:border-sky-400/50 hover:bg-white/10"
                           >
                             <div className="flex w-full items-center justify-between gap-2 text-xs">
                               <span className="truncate font-semibold text-slate-100">
@@ -3016,22 +3337,147 @@ export function ProductionTab({
                                 {dur.toFixed(1)}s
                               </span>
                             </div>
-                            {(s.cameraMode || (s.grade && s.grade !== 'STANDARD') || s.flags?.length || s.sfx) && (
-                              <div className="flex flex-wrap items-center gap-1 font-mono text-[9px] text-sky-300/90">
-                                {s.cameraMode && <span>{s.cameraMode}</span>}
-                                {s.grade && s.grade !== 'STANDARD' && (
-                                  <span className="text-emerald-300">· {s.grade}</span>
-                                )}
-                                {s.flags?.length && (
-                                  <span className="text-amber-300">· {s.flags.join(' vs ')}</span>
-                                )}
-                                {s.sfx && <span className="text-slate-400">· sfx:{s.sfx}</span>}
-                              </div>
-                            )}
+
                             <div className="line-clamp-1 text-[11px] text-slate-400">
-                              {s.voText ?? sDef.subtitle}
+                              {s.voText ?? (s.videoName ? `Clip: ${s.videoName}` : sDef.subtitle)}
                             </div>
-                          </button>
+
+                            {/* Compact Wave-1 Clip Slice / Filter / Caption Controls */}
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-1.5"
+                            >
+                              {s.sceneId === 'VIDEO_CLIP' && (
+                                <label className="cursor-pointer rounded border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-200 hover:bg-sky-500/25">
+                                  {s.videoName ? 'Replace MP4' : 'Attach MP4/WebM'}
+                                  <input
+                                    type="file"
+                                    accept="video/mp4,video/webm,video/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (!file) return;
+                                      const url = URL.createObjectURL(file);
+                                      updateBeat({ videoUrl: url, videoName: file.name });
+                                      setMode('sequence');
+                                      setPlaying(true);
+                                      timeRef.current = beatStart;
+                                      setStatus(`Attached ${file.name} to Beat ${idx + 1}`);
+                                    }}
+                                  />
+                                </label>
+                              )}
+
+                              <div className="flex items-center gap-1 font-mono text-[10px] text-slate-300">
+                                <span>In</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={0.2}
+                                  value={s.clipStartSec ?? 0}
+                                  onChange={(e) => {
+                                    const startVal = Math.max(0, Number(e.target.value) || 0);
+                                    const endVal = s.clipEndSec && s.clipEndSec > startVal ? s.clipEndSec : startVal + dur;
+                                    updateBeat({ clipStartSec: startVal, clipEndSec: Number(endVal.toFixed(2)) });
+                                  }}
+                                  className="w-12 rounded border border-white/15 bg-black/50 px-1 py-0.5 text-[10px] text-white"
+                                />
+                                <span>Out</span>
+                                <input
+                                  type="number"
+                                  min={0.5}
+                                  step={0.2}
+                                  value={s.clipEndSec ?? Number(((s.clipStartSec ?? 0) + dur).toFixed(1))}
+                                  onChange={(e) => {
+                                    const startVal = s.clipStartSec ?? 0;
+                                    const endVal = Math.max(startVal + 0.5, Number(e.target.value) || startVal + 0.5);
+                                    updateBeat({ clipStartSec: startVal, clipEndSec: Number(endVal.toFixed(2)) });
+                                  }}
+                                  className="w-12 rounded border border-white/15 bg-black/50 px-1 py-0.5 text-[10px] text-white"
+                                />
+                              </div>
+
+                              <select
+                                value={s.visualFilter ?? 'none'}
+                                onChange={(e) =>
+                                  updateBeat({ visualFilter: e.target.value as VisualFilterMode })
+                                }
+                                className="rounded border border-white/15 bg-black/55 px-1.5 py-0.5 text-[10px] text-slate-200"
+                              >
+                                {VISUAL_FILTER_OPTIONS.map((f) => (
+                                  <option key={f.id} value={f.id}>
+                                    {f.label}
+                                  </option>
+                                ))}
+                              </select>
+
+                              {(() => {
+                                const supports3d = isThreeStageScene(s.sceneId, {
+                                  hasMapSpec: Boolean(s.mapSpec),
+                                  hasNewspaperSpec: Boolean(s.newspaperSpec),
+                                  hasChartSpec: Boolean(s.chartSpec),
+                                });
+                                return (
+                                  <>
+                                    <select
+                                      value={supports3d ? s.renderMode ?? '' : '2D'}
+                                      disabled={!supports3d || exporting}
+                                      onChange={(e) => {
+                                        const v = e.target.value;
+                                        updateBeat({
+                                          renderMode: v === '2D' || v === '3D' ? v : undefined,
+                                        });
+                                      }}
+                                      title={
+                                        supports3d
+                                          ? 'Override project 2D / 3D render mode for this beat'
+                                          : 'Maps, charts, broadsheets & X-ray beats always stay 2D'
+                                      }
+                                      className="rounded border border-white/15 bg-black/55 px-1.5 py-0.5 font-mono text-[10px] text-amber-200 disabled:text-slate-500"
+                                    >
+                                      {supports3d ? (
+                                        <>
+                                          <option value="">Mode: {renderMode}</option>
+                                          <option value="2D">Force 2D</option>
+                                          <option value="3D">Force 3D</option>
+                                        </>
+                                      ) : (
+                                        <option value="2D">Always 2D</option>
+                                      )}
+                                    </select>
+                                    {supports3d && (s.renderMode ?? renderMode) === '3D' && (
+                                      <select
+                                        value={s.cameraPreset ?? 'default'}
+                                        disabled={exporting}
+                                        onChange={(e) =>
+                                          updateBeat({ cameraPreset: e.target.value as CameraPresetMode })
+                                        }
+                                        className="rounded border border-white/15 bg-black/55 px-1.5 py-0.5 font-mono text-[10px] text-sky-200"
+                                      >
+                                        {CAMERA_PRESET_OPTIONS.map((opt) => (
+                                          <option key={opt.id} value={opt.id}>
+                                            {opt.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    )}
+                                  </>
+                                );
+                              })()}
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateBeat({
+                                    captionPos: (s.captionPos ?? 'top') === 'top' ? 'bottom' : 'top',
+                                  })
+                                }
+                                className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-200 hover:bg-white/15"
+                              >
+                                Cap: {(s.captionPos ?? 'top') === 'top' ? 'Top' : 'Bottom'}
+                              </button>
+                            </div>
+                          </div>
                         );
                       })}
                     </div>
