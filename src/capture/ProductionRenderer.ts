@@ -211,6 +211,8 @@ export interface ProductionRenderOptions extends SceneRenderOptions {
   burnInCaptions?: boolean;
   cameraMode?: CameraMode | string;
   cameraPreset?: CameraPresetMode;
+  camFov?: number;
+  camOffset?: [number, number, number];
   grade?: BeatGrade;
   stylePreset?: StylePreset;
   era?: HistoricalEra;
@@ -1282,6 +1284,8 @@ function drawBaseSceneWithOverlays(
       stylePreset: activeStyle,
       debrisStyle: opts.debrisStyle,
       cameraPreset: opts.cameraPreset,
+      camFov: opts.camFov,
+      camOffset: opts.camOffset,
       hasMapSpec: Boolean(opts.mapSpec),
       hasNewspaperSpec: Boolean(activeNewspaperSpec),
       hasChartSpec: Boolean(activeChartSpec),
