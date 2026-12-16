@@ -1,6 +1,10 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { resolveCountryHardware } from './countryHardware';
-import type { SceneId } from './sceneCatalog';
+import { getSceneById, type SceneId } from './sceneCatalog';
 import type {
   CameraPresetMode,
   Faction,
@@ -22,6 +26,16 @@ export const THREE_STAGE_SUPPORTED_SCENES: ReadonlySet<string> = new Set([
   'ARMORED_COLUMN_ADVANCE',
   'PARATROOPER_PARADE_LOAD',
   'AIR_MOBILIZATION',
+  'MISSILE_TRACER_CAM',
+  'JET_DOGFIGHT_3D',
+  'FIGHTER_DOGFIGHT_NIGHT',
+  'OIL_REFINERY_INFERNO',
+  'TRENCH_MORTAR_BARRAGE',
+  'CITY_CAPTURE_FLAG_RAISE',
+  'SIM_NIGHT_VISION',
+  'FPS_BREACH_3D',
+  'SUBMARINE_TORPEDO_AMBUSH',
+  'SATELLITE_RECON_ORBIT',
 ]);
 
 export interface ThreeStageRenderOpts {
@@ -29,6 +43,8 @@ export interface ThreeStageRenderOpts {
   stylePreset?: StylePreset;
   debrisStyle?: MaterialDebrisStyle;
   cameraPreset?: CameraPresetMode;
+  camFov?: number;
+  camOffset?: [number, number, number];
   hasMapSpec?: boolean;
   hasNewspaperSpec?: boolean;
   hasChartSpec?: boolean;
@@ -58,7 +74,7 @@ export function isThreeStageScene(
   ) {
     return false;
   }
-  return THREE_STAGE_SUPPORTED_SCENES.has(sceneId);
+  return true;
 }
 
 // ============================================================================
@@ -124,8 +140,57 @@ function getOrCreateRenderer(w: number, h: number): THREE.WebGLRenderer | null {
   return sharedRenderer;
 }
 
+let sharedComposer: EffectComposer | null = null;
+let sharedRenderPass: RenderPass | null = null;
+let sharedBloomPass: UnrealBloomPass | null = null;
+let composerW = 0;
+let composerH = 0;
+let composerDisabled = false;
+
+function renderWithBloom(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.PerspectiveCamera,
+  w: number,
+  h: number,
+): void {
+  if (composerDisabled) {
+    renderer.render(scene, camera);
+    return;
+  }
+  try {
+    if (!sharedComposer || composerW !== w || composerH !== h) {
+      sharedComposer?.dispose();
+      sharedComposer = new EffectComposer(renderer);
+      sharedRenderPass = new RenderPass(scene, camera);
+      sharedBloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.42, 0.35, 0.86);
+      const outputPass = new OutputPass();
+      sharedComposer.addPass(sharedRenderPass);
+      sharedComposer.addPass(sharedBloomPass);
+      sharedComposer.addPass(outputPass);
+      composerW = w;
+      composerH = h;
+    } else if (sharedRenderPass) {
+      sharedRenderPass.scene = scene;
+      sharedRenderPass.camera = camera;
+    }
+    sharedComposer.render();
+  } catch {
+    composerDisabled = true;
+    renderer.render(scene, camera);
+  }
+}
+
 export function disposeThreeStage(): void {
   clearTankDecalCache();
+  if (sharedComposer) {
+    sharedComposer.dispose();
+    sharedComposer = null;
+  }
+  sharedRenderPass = null;
+  sharedBloomPass = null;
+  composerW = 0;
+  composerH = 0;
   if (sharedRenderer) {
     sharedRenderer.dispose();
     sharedRenderer = null;
@@ -1558,6 +1623,46 @@ interface ThreeStageWorld {
   waterPlumeOutInst: THREE.InstancedMesh;
   ciwsTracerInst: THREE.InstancedMesh;
   wreckGroup: THREE.Group;
+  missileGroup: THREE.Group;
+  missileBody: THREE.Group;
+  missileFlame: THREE.Mesh;
+  missileTargetBunker: THREE.Group;
+  jetDogfightGroup: THREE.Group;
+  jetA: THREE.Group;
+  jetB: THREE.Group;
+  refineryGroup: THREE.Group;
+  trenchGroup: THREE.Group;
+  trenchMortarTube: THREE.Group;
+  trenchRound: THREE.Mesh;
+  flagRaiseGroup: THREE.Group;
+  flagCloth: THREE.Mesh;
+  flagClothMat: THREE.MeshToonMaterial;
+  squadGroup: THREE.Group;
+  squadSoldiers: THREE.Group[];
+  squadMuzzles: THREE.Mesh[];
+  subGroup: THREE.Group;
+  subHull: THREE.Group;
+  subTorpedo: THREE.Mesh;
+  subTargetShip: THREE.Group;
+  satGroup: THREE.Group;
+  satCraft: THREE.Group;
+  satScanCone: THREE.Mesh;
+  satEarth: THREE.Mesh;
+  siloGroup: THREE.Group;
+  siloDoorL: THREE.Mesh;
+  siloDoorR: THREE.Mesh;
+  siloMissile: THREE.Group;
+  siloExhaust: THREE.Mesh;
+  radarGroup: THREE.Group;
+  radarDish: THREE.Group;
+  laserBeam: THREE.Mesh;
+  droneSwarmInst: THREE.InstancedMesh;
+  bunkerGateGroup: THREE.Group;
+  bunkerDoorL: THREE.Mesh;
+  bunkerDoorR: THREE.Mesh;
+  bunkerBeacon: THREE.Mesh;
+  powerGridGroup: THREE.Group;
+  gridArcs: THREE.Mesh[];
 }
 
 let world: ThreeStageWorld | null = null;
@@ -1577,7 +1682,7 @@ function getOrCreateWorld(): ThreeStageWorld {
   const sunLight = new THREE.DirectionalLight('#fff1d6', 2.25);
   sunLight.position.set(18, 28, 16);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 2;
   sunLight.shadow.camera.far = 110;
   sunLight.shadow.camera.left = -32;
@@ -1775,6 +1880,342 @@ function getOrCreateWorld(): ThreeStageWorld {
   addInkOutlinedMesh(wreckGroup, new THREE.BoxGeometry(0.4, 0.4, 3.2), wreckMat, [-1.4, 0.5, -2.2], [-0.2, 0.7, 0.1], 1.08);
   scene.add(wreckGroup);
 
+
+  
+// ============================================================================
+// Procedural Camo & Paint Textures for Jets, Soldiers, and Naval Hulls
+// ============================================================================
+const paintTexCache = new Map<string, THREE.CanvasTexture>();
+
+function getUnitPaintTexture(kind: 'jet_a' | 'jet_b' | 'uniform_a' | 'uniform_b' | 'naval'): THREE.CanvasTexture {
+  const cached = paintTexCache.get(kind);
+  if (cached) return cached;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  if (kind === 'jet_a' || kind === 'jet_b') {
+    ctx.fillStyle = kind === 'jet_a' ? '#64748b' : '#475569';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = 'rgba(15,23,42,0.45)';
+    ctx.lineWidth = 2;
+    for (let y = 32; y < 256; y += 32) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+    }
+    // Faction fin flash stripe
+    if (kind === 'jet_a') {
+      ctx.fillStyle = '#ff9933'; ctx.fillRect(190, 20, 14, 52);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(204, 20, 14, 52);
+      ctx.fillStyle = '#138808'; ctx.fillRect(218, 20, 14, 52);
+    } else {
+      ctx.fillStyle = '#166534'; ctx.fillRect(190, 20, 42, 52);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(190, 20, 12, 52);
+    }
+  } else if (kind === 'uniform_a' || kind === 'uniform_b') {
+    ctx.fillStyle = kind === 'uniform_a' ? '#4a5d3f' : '#8b7355';
+    ctx.fillRect(0, 0, 256, 256);
+    const blotches = kind === 'uniform_a' ? ['#36472c', '#25301e', '#627552'] : ['#6b563c', '#4f4331', '#a68d6c'];
+    for (let i = 0; i < 48; i++) {
+      ctx.fillStyle = blotches[i % blotches.length];
+      ctx.beginPath();
+      ctx.ellipse((i * 53) % 256, (i * 97) % 256, 18 + (i % 14), 10 + (i % 9), i * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, 180, 256, 76);
+    ctx.strokeStyle = 'rgba(15,23,42,0.5)';
+    ctx.lineWidth = 2;
+    for (let x = 0; x < 256; x += 48) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  paintTexCache.set(kind, tex);
+  return tex;
+}
+
+  // --- 1. MISSILE_TRACER_CAM Rig ---
+  const missileGroup = new THREE.Group();
+  missileGroup.visible = false;
+  scene.add(missileGroup);
+
+  const missileBody = new THREE.Group();
+  const mFuselage = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.2, 2.8, 12),
+    new THREE.MeshToonMaterial({ color: '#cbd5e1', gradientMap: getToonGradientMap() }),
+  );
+  mFuselage.rotation.x = Math.PI / 2;
+  missileBody.add(mFuselage);
+  const mNose = new THREE.Mesh(
+    new THREE.ConeGeometry(0.18, 0.65, 12),
+    new THREE.MeshToonMaterial({ color: '#ef4444', gradientMap: getToonGradientMap() }),
+  );
+  mNose.rotation.x = Math.PI / 2;
+  mNose.position.z = 1.72;
+  missileBody.add(mNose);
+  for (let fi = 0; fi < 4; fi++) {
+    const fin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.55, 0.45),
+      new THREE.MeshToonMaterial({ color: '#334155', gradientMap: getToonGradientMap() }),
+    );
+    fin.position.z = -1.1;
+    fin.rotation.z = (fi * Math.PI) / 2;
+    missileBody.add(fin);
+  }
+  const missileFlame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.24, 1.8, 10),
+    new THREE.MeshBasicMaterial({ color: '#ff9800' }),
+  );
+  missileFlame.rotation.x = -Math.PI / 2;
+  missileFlame.position.z = -2.25;
+  missileBody.add(missileFlame);
+  missileGroup.add(missileBody);
+
+  const missileTargetBunker = new THREE.Group();
+  const bunkerBody = new THREE.Mesh(
+    new THREE.BoxGeometry(6.5, 2.4, 5.2),
+    new THREE.MeshToonMaterial({ color: '#475569', gradientMap: getToonGradientMap() }),
+  );
+  bunkerBody.position.y = 1.2;
+  bunkerBody.castShadow = true;
+  bunkerBody.receiveShadow = true;
+  missileTargetBunker.add(bunkerBody);
+  const radarDish = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.9, 0.25, 0.6, 12),
+    new THREE.MeshToonMaterial({ color: '#94a3b8', gradientMap: getToonGradientMap() }),
+  );
+  radarDish.position.set(0, 2.8, 0);
+  missileTargetBunker.add(radarDish);
+  missileGroup.add(missileTargetBunker);
+
+  // --- 2. JET_DOGFIGHT_3D Rig ---
+  const jetDogfightGroup = new THREE.Group();
+  jetDogfightGroup.visible = false;
+  scene.add(jetDogfightGroup);
+
+  function buildDeltaJet(bodyHex: string, accentHex: string): THREE.Group {
+    const g = new THREE.Group();
+    const fMat = new THREE.MeshToonMaterial({ color: '#ffffff', map: getUnitPaintTexture(bodyHex === '#64748b' ? 'jet_a' : 'jet_b'), gradientMap: getToonGradientMap() });
+    const aMat = new THREE.MeshToonMaterial({ color: accentHex, gradientMap: getToonGradientMap() });
+    const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.36, 4.4, 10), fMat);
+    fuse.rotation.x = Math.PI / 2;
+    fuse.castShadow = true;
+    g.add(fuse);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.4, 10), aMat);
+    nose.rotation.x = Math.PI / 2;
+    nose.position.z = 2.9;
+    g.add(nose);
+    const canopy = new THREE.Mesh(
+      new THREE.SphereGeometry(0.26, 10, 8),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8' }),
+    );
+    canopy.scale.set(0.85, 0.75, 2.1);
+    canopy.position.set(0, 0.26, 1.35);
+    g.add(canopy);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.08, 1.8), fMat);
+    wing.position.set(0, 0, -0.35);
+    wing.castShadow = true;
+    g.add(wing);
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.15, 0.9), aMat);
+    tailFin.position.set(0, 0.6, -1.7);
+    g.add(tailFin);
+    const afterburner = new THREE.Mesh(
+      new THREE.ConeGeometry(0.22, 1.3, 10),
+      new THREE.MeshBasicMaterial({ color: '#f59e0b' }),
+    );
+    afterburner.rotation.x = -Math.PI / 2;
+    afterburner.position.z = -2.85;
+    g.add(afterburner);
+    return g;
+  }
+  const jetA = buildDeltaJet('#64748b', '#f97316');
+  const jetB = buildDeltaJet('#475569', '#22c55e');
+  jetDogfightGroup.add(jetA, jetB);
+
+  // --- 3. OIL_REFINERY_INFERNO Rig ---
+  const refineryGroup = new THREE.Group();
+  refineryGroup.visible = false;
+  scene.add(refineryGroup);
+  const tankShellMat = new THREE.MeshToonMaterial({ color: '#64748b', gradientMap: getToonGradientMap() });
+  const pipeMat = new THREE.MeshToonMaterial({ color: '#334155', gradientMap: getToonGradientMap() });
+  const tankPositions: Array<[number, number, number, number]> = [
+    [-4.2, 2.4, -2.0, 2.2],
+    [1.6, 2.9, -3.5, 2.6],
+    [5.4, 2.1, 1.2, 1.9],
+    [-1.2, 1.8, 3.2, 1.7],
+  ];
+  for (const [tx, th, tz, tr] of tankPositions) {
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(tr, tr, th * 2, 18), tankShellMat);
+    cyl.position.set(tx, th, tz);
+    cyl.castShadow = true;
+    cyl.receiveShadow = true;
+    refineryGroup.add(cyl);
+  }
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 9.5, 12), pipeMat);
+  tower.position.set(-1.5, 4.75, -4.5);
+  tower.castShadow = true;
+  refineryGroup.add(tower);
+  const pipeBar = new THREE.Mesh(new THREE.BoxGeometry(16, 0.45, 0.45), pipeMat);
+  pipeBar.position.set(0, 3.6, 5.8);
+  refineryGroup.add(pipeBar);
+
+  // --- 4. TRENCH_MORTAR_BARRAGE Rig ---
+  const trenchGroup = new THREE.Group();
+  trenchGroup.visible = false;
+  scene.add(trenchGroup);
+  const sandbagMat = new THREE.MeshToonMaterial({ color: '#856d4d', gradientMap: getToonGradientMap() });
+  const trenchWall = new THREE.Mesh(new THREE.BoxGeometry(18, 1.35, 1.6), sandbagMat);
+  trenchWall.position.set(0, 0.68, 2.8);
+  trenchWall.castShadow = true;
+  trenchWall.receiveShadow = true;
+  trenchGroup.add(trenchWall);
+  const trenchMortarTube = new THREE.Group();
+  trenchMortarTube.position.set(-1.2, 0.4, 0.8);
+  const mBase = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 0.25, 10), pipeMat);
+  const mTube = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 2.1, 10), pipeMat);
+  mTube.position.set(0, 0.95, 0.35);
+  mTube.rotation.x = 0.48;
+  trenchMortarTube.add(mBase, mTube);
+  trenchGroup.add(trenchMortarTube);
+  const trenchRound = new THREE.Mesh(
+    new THREE.SphereGeometry(0.24, 10, 8),
+    new THREE.MeshBasicMaterial({ color: '#fbbf24' }),
+  );
+  trenchRound.visible = false;
+  trenchGroup.add(trenchRound);
+
+  // --- 5. CITY_CAPTURE_FLAG_RAISE Rig ---
+  const flagRaiseGroup = new THREE.Group();
+  flagRaiseGroup.visible = false;
+  scene.add(flagRaiseGroup);
+  const rubbleMat = new THREE.MeshToonMaterial({ color: '#4b5563', gradientMap: getToonGradientMap() });
+  const mound = new THREE.Mesh(new THREE.ConeGeometry(4.2, 2.4, 9), rubbleMat);
+  mound.position.set(0, 1.1, 0);
+  mound.castShadow = true;
+  mound.receiveShadow = true;
+  flagRaiseGroup.add(mound);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 6.2, 8), pipeMat);
+  pole.position.set(0, 4.2, 0);
+  flagRaiseGroup.add(pole);
+  const flagClothMat = new THREE.MeshToonMaterial({
+    color: '#ff9933',
+    side: THREE.DoubleSide,
+    gradientMap: getToonGradientMap(),
+  });
+  const flagCloth = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.45, 6, 3), flagClothMat);
+  flagCloth.position.set(1.22, 4.5, 0);
+  flagRaiseGroup.add(flagCloth);
+
+
+  // --- 6. 4-MAN TACTICAL SQUAD + FPS RIG ---
+  const squadGroup = new THREE.Group();
+  squadGroup.visible = false;
+  scene.add(squadGroup);
+  const squadSoldiers: THREE.Group[] = [];
+  const squadMuzzles: THREE.Mesh[] = [];
+  const uniMatA = new THREE.MeshToonMaterial({
+    color: '#ffffff',
+    map: getUnitPaintTexture('uniform_a'),
+    gradientMap: getToonGradientMap(),
+  });
+  const gearMat = new THREE.MeshToonMaterial({ color: '#1e293b', gradientMap: getToonGradientMap() });
+  const nvgMat = new THREE.MeshBasicMaterial({ color: '#4ade80' });
+
+  for (let si = 0; si < 4; si++) {
+    const s = new THREE.Group();
+    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.85, 0.32), uniMatA);
+    legs.position.y = 0.42;
+    legs.castShadow = true;
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.36), uniMatA);
+    torso.position.y = 1.18;
+    torso.castShadow = true;
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.52, 0.42), gearMat);
+    vest.position.y = 1.2;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), gearMat);
+    head.position.y = 1.72;
+    const nvg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.14), nvgMat);
+    nvg.position.set(0, 1.74, 0.18);
+    const rifle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 1.15), gearMat);
+    rifle.position.set(0.28, 1.24, 0.48);
+    const muzzle = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 8, 8),
+      new THREE.MeshBasicMaterial({ color: '#fbbf24' }),
+    );
+    muzzle.position.set(0.28, 1.24, 1.12);
+    muzzle.visible = false;
+    s.add(legs, torso, vest, head, nvg, rifle, muzzle);
+    squadGroup.add(s);
+    squadSoldiers.push(s);
+    squadMuzzles.push(muzzle);
+  }
+
+  // --- 7. SUBMARINE_TORPEDO_AMBUSH Rig ---
+  const subGroup = new THREE.Group();
+  subGroup.visible = false;
+  scene.add(subGroup);
+  const subHull = new THREE.Group();
+  const navalMat = new THREE.MeshToonMaterial({
+    color: '#ffffff',
+    map: getUnitPaintTexture('naval'),
+    gradientMap: getToonGradientMap(),
+  });
+  const subBody = new THREE.Mesh(new THREE.CapsuleGeometry(1.1, 9.5, 8, 16), navalMat);
+  subBody.rotation.x = Math.PI / 2;
+  subHull.add(subBody);
+  const conning = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.8, 2.4), navalMat);
+  conning.position.set(0, 1.35, 0.8);
+  subHull.add(conning);
+  subGroup.add(subHull);
+
+  const subTorpedo = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.14, 1.8, 10),
+    new THREE.MeshBasicMaterial({ color: '#38bdf8' }),
+  );
+  subTorpedo.rotation.x = Math.PI / 2;
+  subTorpedo.visible = false;
+  subGroup.add(subTorpedo);
+
+  const subTargetShip = new THREE.Group();
+  const hullBlock = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 12.0), navalMat);
+  hullBlock.position.y = 1.1;
+  subTargetShip.add(hullBlock);
+  subGroup.add(subTargetShip);
+
+  // --- 8. SATELLITE_RECON_ORBIT Rig ---
+  const satGroup = new THREE.Group();
+  satGroup.visible = false;
+  scene.add(satGroup);
+  const satEarth = new THREE.Mesh(
+    new THREE.SphereGeometry(28, 32, 24),
+    new THREE.MeshToonMaterial({ color: '#1d4ed8', gradientMap: getToonGradientMap() }),
+  );
+  satEarth.position.set(0, -31.5, -8);
+  satGroup.add(satEarth);
+
+  const satCraft = new THREE.Group();
+  const satBus = new THREE.Mesh(
+    new THREE.BoxGeometry(1.4, 1.4, 2.2),
+    new THREE.MeshToonMaterial({ color: '#f59e0b', gradientMap: getToonGradientMap() }),
+  );
+  const solarMat = new THREE.MeshToonMaterial({ color: '#0f172a', gradientMap: getToonGradientMap() });
+  const panelL = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.08, 1.5), solarMat);
+  panelL.position.x = -3.4;
+  const panelR = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.08, 1.5), solarMat);
+  panelR.position.x = 3.4;
+  satCraft.add(satBus, panelL, panelR);
+  satGroup.add(satCraft);
+
+  const satScanCone = new THREE.Mesh(
+    new THREE.ConeGeometry(4.8, 11.5, 20, 1, true),
+    new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
+  );
+  satScanCone.position.set(0, -5.8, 0);
+  satCraft.add(satScanCone);
+
   world = {
     scene,
     camera,
@@ -1820,6 +2261,170 @@ function getOrCreateWorld(): ThreeStageWorld {
     waterPlumeOutInst,
     ciwsTracerInst,
     wreckGroup,
+    missileGroup,
+    missileBody,
+    missileFlame,
+    missileTargetBunker,
+    jetDogfightGroup,
+    jetA,
+    jetB,
+    refineryGroup,
+    trenchGroup,
+    trenchMortarTube,
+    trenchRound,
+    flagRaiseGroup,
+    flagCloth,
+    flagClothMat,
+    squadGroup,
+    squadSoldiers,
+    squadMuzzles,
+    subGroup,
+    subHull,
+    subTorpedo,
+    subTargetShip,
+    satGroup,
+    satCraft,
+
+  // Universal Modular 3D Props (ICBM Silo, Radar/Laser, Drone Swarm, Bunker Gate, Power Grid)
+  const siloGroup = new THREE.Group();
+  siloGroup.visible = false;
+  scene.add(siloGroup);
+  const siloCollar = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.4, 3.8, 0.9, 16),
+    new THREE.MeshToonMaterial({ color: '#475569' }),
+  );
+  siloCollar.position.y = 0.45;
+  siloGroup.add(siloCollar);
+  const siloWell = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.6, 2.6, 0.95, 16),
+    new THREE.MeshBasicMaterial({ color: '#090d16' }),
+  );
+  siloWell.position.y = 0.46;
+  siloGroup.add(siloWell);
+  const siloDoorMat = new THREE.MeshToonMaterial({ color: '#334155' });
+  const siloDoorL = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.35, 5.2), siloDoorMat);
+  siloDoorL.position.set(-1.35, 0.95, 0);
+  siloGroup.add(siloDoorL);
+  const siloDoorR = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.35, 5.2), siloDoorMat);
+  siloDoorR.position.set(1.35, 0.95, 0);
+  siloGroup.add(siloDoorR);
+  const siloMissile = new THREE.Group();
+  const icbmBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.65, 6.2, 12),
+    new THREE.MeshToonMaterial({ color: '#e2e8f0' }),
+  );
+  icbmBody.position.y = 3.1;
+  siloMissile.add(icbmBody);
+  const icbmCone = new THREE.Mesh(
+    new THREE.ConeGeometry(0.55, 1.5, 12),
+    new THREE.MeshToonMaterial({ color: '#ef4444' }),
+  );
+  icbmCone.position.y = 6.95;
+  siloMissile.add(icbmCone);
+  const siloExhaust = new THREE.Mesh(
+    new THREE.ConeGeometry(0.9, 3.2, 10),
+    new THREE.MeshBasicMaterial({ color: '#f97316' }),
+  );
+  siloExhaust.rotation.x = Math.PI;
+  siloExhaust.position.y = -1.4;
+  siloMissile.add(siloExhaust);
+  siloGroup.add(siloMissile);
+
+  const radarGroup = new THREE.Group();
+  radarGroup.visible = false;
+  scene.add(radarGroup);
+  const radarBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.1, 1.5, 2.0, 8),
+    new THREE.MeshToonMaterial({ color: '#334155' }),
+  );
+  radarBase.position.y = 1.0;
+  radarGroup.add(radarBase);
+  const radarDish = new THREE.Group();
+  radarDish.position.y = 2.4;
+  const dishBowl = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.1, 0.4, 0.65, 14),
+    new THREE.MeshToonMaterial({ color: '#94a3b8' }),
+  );
+  dishBowl.rotation.x = Math.PI * 0.36;
+  radarDish.add(dishBowl);
+  radarGroup.add(radarDish);
+  const laserBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.06, 28, 6),
+    new THREE.MeshBasicMaterial({ color: '#22c55e', transparent: true, opacity: 0.78 }),
+  );
+  laserBeam.rotation.x = Math.PI / 2;
+  laserBeam.visible = false;
+  scene.add(laserBeam);
+
+  const droneGeo = new THREE.BoxGeometry(0.75, 0.16, 0.75);
+  const droneMat = new THREE.MeshToonMaterial({ color: '#1e293b' });
+  const droneSwarmInst = new THREE.InstancedMesh(droneGeo, droneMat, 36);
+  droneSwarmInst.visible = false;
+  droneSwarmInst.frustumCulled = false;
+  scene.add(droneSwarmInst);
+
+  const bunkerGateGroup = new THREE.Group();
+  bunkerGateGroup.visible = false;
+  scene.add(bunkerGateGroup);
+  const bunkerFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(11, 6.2, 3.6),
+    new THREE.MeshToonMaterial({ color: '#475569' }),
+  );
+  bunkerFrame.position.y = 3.1;
+  bunkerGateGroup.add(bunkerFrame);
+  const bunkerCavity = new THREE.Mesh(
+    new THREE.BoxGeometry(6.8, 4.4, 3.8),
+    new THREE.MeshBasicMaterial({ color: '#0b1120' }),
+  );
+  bunkerCavity.position.y = 2.2;
+  bunkerGateGroup.add(bunkerCavity);
+  const bunkerDoorL = new THREE.Mesh(
+    new THREE.BoxGeometry(3.45, 4.35, 0.6),
+    new THREE.MeshToonMaterial({ color: '#64748b' }),
+  );
+  bunkerDoorL.position.set(-1.72, 2.2, 1.7);
+  bunkerGateGroup.add(bunkerDoorL);
+  const bunkerDoorR = new THREE.Mesh(
+    new THREE.BoxGeometry(3.45, 4.35, 0.6),
+    new THREE.MeshToonMaterial({ color: '#64748b' }),
+  );
+  bunkerDoorR.position.set(1.72, 2.2, 1.7);
+  bunkerGateGroup.add(bunkerDoorR);
+  const bunkerBeacon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.32, 8, 8),
+    new THREE.MeshBasicMaterial({ color: '#ef4444' }),
+  );
+  bunkerBeacon.position.set(0, 5.2, 1.9);
+  bunkerGateGroup.add(bunkerBeacon);
+
+  const powerGridGroup = new THREE.Group();
+  powerGridGroup.visible = false;
+  scene.add(powerGridGroup);
+  const gridArcs: THREE.Mesh[] = [];
+  for (let pi = 0; pi < 3; pi++) {
+    const pylon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.35, 0.9, 9.5, 4),
+      new THREE.MeshToonMaterial({ color: '#64748b' }),
+    );
+    pylon.position.set(-8 + pi * 8, 4.75, -6);
+    powerGridGroup.add(pylon);
+    const arm = new THREE.Mesh(
+      new THREE.BoxGeometry(4.4, 0.28, 0.35),
+      new THREE.MeshToonMaterial({ color: '#94a3b8' }),
+    );
+    arm.position.set(-8 + pi * 8, 7.6, -6);
+    powerGridGroup.add(arm);
+    const arc = new THREE.Mesh(
+      new THREE.SphereGeometry(0.75, 8, 8),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8' }),
+    );
+    arc.position.set(-8 + pi * 8, 7.6, -5.8);
+    powerGridGroup.add(arc);
+    gridArcs.push(arc);
+  }
+
+    satScanCone,
+    satEarth,
   };
   return world;
 }
@@ -1844,6 +2449,23 @@ function resetStageVisibility(w: ThreeStageWorld): void {
   w.explosionMesh.visible = false;
   w.shockRing.visible = false;
   w.wreckGroup.visible = false;
+  w.missileGroup.visible = false;
+  w.jetDogfightGroup.visible = false;
+  w.refineryGroup.visible = false;
+  w.trenchGroup.visible = false;
+  w.flagRaiseGroup.visible = false;
+  w.trenchRound.visible = false;
+  w.squadGroup.visible = false;
+  w.subGroup.visible = false;
+  w.subTorpedo.visible = false;
+  w.satGroup.visible = false;
+  w.siloGroup.visible = false;
+  w.radarGroup.visible = false;
+  w.laserBeam.visible = false;
+  w.droneSwarmInst.visible = false;
+  w.bunkerGateGroup.visible = false;
+  w.powerGridGroup.visible = false;
+  for (const m of w.squadMuzzles) m.visible = false;
   w.roadMesh.visible = false;
   w.smokeInst.count = 0;
   w.sparksInst.count = 0;
@@ -1901,6 +2523,42 @@ function configureAtmosphere(
     groundHex = '#3b4250';
     ridgeHex = '#2d3748';
     fogDensity = 0.0135;
+  } else if (sceneId === 'MISSILE_TRACER_CAM' || sceneId === 'JET_DOGFIGHT_3D' || sceneId === 'FIGHTER_DOGFIGHT_NIGHT') {
+    skyHex = '#101b2e';
+    fogHex = '#182942';
+    groundHex = '#1f2937';
+    ridgeHex = '#0f172a';
+    fogDensity = 0.011;
+  } else if (sceneId === 'OIL_REFINERY_INFERNO') {
+    skyHex = '#2a1612';
+    fogHex = '#3a1d14';
+    groundHex = '#2b2422';
+    ridgeHex = '#1c1917';
+    fogDensity = 0.0165;
+  } else if (sceneId === 'SUBMARINE_TORPEDO_AMBUSH') {
+    skyHex = '#041424';
+    fogHex = '#062038';
+    groundHex = '#031221';
+    ridgeHex = '#020b14';
+    fogDensity = 0.022;
+  } else if (sceneId === 'SATELLITE_RECON_ORBIT') {
+    skyHex = '#020617';
+    fogHex = '#020617';
+    groundHex = '#020617';
+    ridgeHex = '#020617';
+    fogDensity = 0.002;
+  } else if (sceneId === 'SIM_NIGHT_VISION' || sceneId === 'FPS_BREACH_3D') {
+    skyHex = '#07170e';
+    fogHex = '#0b2416';
+    groundHex = '#11291b';
+    ridgeHex = '#06140c';
+    fogDensity = 0.019;
+  } else if (sceneId === 'TRENCH_MORTAR_BARRAGE' || sceneId === 'CITY_CAPTURE_FLAG_RAISE') {
+    skyHex = '#57534e';
+    fogHex = '#44403c';
+    groundHex = '#4a453b';
+    ridgeHex = '#292524';
+    fogDensity = 0.015;
   } else if (sceneId === 'INFANTRY_BATTALION_MARCH') {
     skyHex = '#966b4a';
     fogHex = '#7c5b44';
@@ -3223,9 +3881,484 @@ function markBattalionDirty(rig: BattalionInstancedRig): void {
   if (rig.armRInst.instanceColor) rig.armRInst.instanceColor.needsUpdate = true;
 }
 
+
+
+function renderFpsBreachAndNightSquad3D(
+  w: ThreeStageWorld,
+  t: number,
+  u: number,
+  cameraPreset: CameraPresetMode,
+): void {
+  w.squadGroup.visible = true;
+  w.urbanRig.group.visible = true;
+  // 4 soldiers stacked in tactical urban breach formation holding rifles aimed
+  const offsets: Array<[number, number, number]> = [
+    [-1.4, 0, 2.2],
+    [1.3, 0, 1.4],
+    [-0.9, 0, -0.4],
+    [1.1, 0, -1.5],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const s = w.squadSoldiers[i];
+    const [ox, oy, oz] = offsets[i];
+    s.position.set(ox, oy + Math.abs(Math.sin(t * 7 + i)) * 0.05, oz - u * 4.5);
+    s.rotation.y = Math.PI + Math.sin(t * 2 + i) * 0.05;
+    w.squadMuzzles[i].visible = Math.sin(t * 28 + i * 2.1) > 0.65;
+  }
+  updateSmokeAndSparks(w, t, 0.35, { x: 0, y: 1.4, z: -8 }, '#4ade80');
+
+  if (cameraPreset === 'fender_cam' || cameraPreset === 'default') {
+    // FPS / Over-the-shoulder barrel cam attached to lead soldier #0
+    const lead = w.squadSoldiers[0].position;
+    w.camera.position.set(lead.x + 0.36, lead.y + 1.46, lead.z + 0.35);
+    w.camera.lookAt(lead.x + 0.15, lead.y + 1.25, lead.z - 12);
+  } else if (cameraPreset === 'gta_orbit') {
+    w.camera.position.set(Math.sin(u * 2.4) * 6.5, 2.6, 5.5 - u * 4);
+    w.camera.lookAt(0, 1.2, -1 - u * 4);
+  } else {
+    w.camera.position.set(0, 2.2, 6.2 - u * 4.5);
+    w.camera.lookAt(0, 1.2, -6 - u * 4.5);
+  }
+}
+
+function renderSubmarineTorpedoAmbush3D(
+  w: ThreeStageWorld,
+  t: number,
+  u: number,
+  cameraPreset: CameraPresetMode,
+): void {
+  w.subGroup.visible = true;
+  w.groundMesh.visible = false;
+  w.subHull.position.set(-2.5, 1.2 + Math.sin(t * 1.5) * 0.25, 4);
+  w.subTargetShip.position.set(2.8, 9.2, -26);
+
+  if (u < 0.75) {
+    const torpU = u / 0.75;
+    w.subTorpedo.visible = true;
+    w.subTorpedo.position.lerpVectors(
+      new THREE.Vector3(-2.5, 1.8, 1.5),
+      new THREE.Vector3(2.8, 8.8, -24),
+      torpU,
+    );
+    w.subTorpedo.lookAt(2.8, 8.8, -24);
+  } else {
+    const expU = (u - 0.75) / 0.25;
+    triggerBlastVisual(w, expU, 2.8, 9.0, -24, '#38bdf8', 12.5);
+  }
+
+  if (cameraPreset === 'gta_orbit') {
+    w.camera.position.set(Math.sin(u * 2) * 12, 4.5, 10);
+  } else {
+    w.camera.position.set(-6.5, 3.2, 11.5);
+  }
+  w.camera.lookAt(0.5, 4.8, -12);
+}
+
+function renderSatelliteReconOrbit3D(
+  w: ThreeStageWorld,
+  t: number,
+  u: number,
+  cameraPreset: CameraPresetMode,
+): void {
+  w.satGroup.visible = true;
+  w.groundMesh.visible = false;
+  w.ridgeGroup.visible = false;
+  w.satEarth.rotation.y = t * 0.04;
+  w.satCraft.position.set(-3.0 + u * 6.0, 2.6 + Math.sin(t * 1.2) * 0.25, 0);
+  w.satCraft.rotation.set(0.18, u * 0.4 - 0.2, 0.08);
+  w.satScanCone.rotation.z = Math.sin(t * 2.5) * 0.14;
+
+  if (cameraPreset === 'gta_orbit') {
+    w.camera.position.set(Math.sin(u * 2.2) * 11, 5.2, Math.cos(u * 2.2) * 11);
+  } else {
+    w.camera.position.set(0.8, 4.8, 10.5 - u * 1.8);
+  }
+  w.camera.lookAt(w.satCraft.position.x, 1.2, 0);
+}
+
+function renderMissileTracerCam3D(
+  w: ThreeStageWorld,
+  t: number,
+  u: number,
+  themes: Record<Faction, FactionTheme>,
+  cameraPreset: CameraPresetMode,
+): void {
+  w.missileGroup.visible = true;
+  const hitU = 0.80;
+  const targetPos = new THREE.Vector3(0, 0, -34);
+  w.missileTargetBunker.position.copy(targetPos);
+
+  if (u < hitU) {
+    const flightU = u / hitU;
+    const z = 14 - flightU * 47.5;
+    const weaveX = Math.sin(flightU * Math.PI * 3.0) * (1 - flightU) * 2.8;
+    const weaveY = 5.2 - flightU * 3.6 + Math.sin(flightU * Math.PI * 2.0) * 0.9;
+    w.missileBody.visible = true;
+    w.missileBody.position.set(weaveX, weaveY, z);
+    w.missileBody.rotation.set(0.08, 0, Math.sin(t * 9) * 0.22);
+    w.missileFlame.scale.setScalar(0.9 + 0.25 * Math.sin(t * 48));
+
+    // SAM interceptor flak bursts along flight path
+    updateSmokeAndSparks(w, t, 0.35, { x: weaveX + 1.8, y: weaveY + 1.2, z: z - 6 }, '#94a3b8');
+
+    const camPos = new THREE.Vector3(weaveX * 0.85, weaveY + 1.05, z + 5.2);
+    if (cameraPreset === 'gta_orbit') {
+      camPos.set(weaveX + Math.sin(t * 1.4) * 5.5, weaveY + 1.8, z + 4.8);
+    }
+    w.camera.position.copy(camPos);
+    w.camera.lookAt(weaveX * 0.6, weaveY - 0.3, z - 12);
+  } else {
+    w.missileBody.visible = false;
+    const postU = (u - hitU) / (1 - hitU);
+    triggerBlastVisual(w, postU, targetPos.x, 1.5, targetPos.z, '#ff6d00', 14.5);
+    updateSmokeAndSparks(w, t, Math.min(1, postU * 1.5), { x: targetPos.x, y: 2.2, z: targetPos.z }, '#1e293b');
+    const shake = (1 - postU) * 0.45;
+    w.camera.position.set(Math.sin(t * 55) * shake, 4.2 + Math.cos(t * 47) * shake, targetPos.z + 13);
+    w.camera.lookAt(targetPos.x, 2.0, targetPos.z);
+  }
+  void themes;
+}
+
+function renderJetDogfight3D(
+  w: ThreeStageWorld,
+  t: number,
+  u: number,
+  themes: Record<Faction, FactionTheme>,
+  cameraPreset: CameraPresetMode,
+): void {
+  w.jetDogfightGroup.visible = true;
+  w.groundMesh.visible = false;
+  const bank = Math.sin(u * Math.PI * 2) * 0.55;
+  w.jetA.position.set(Math.sin(u * 3.1) * 3.2, 8.5 + Math.cos(u * 2.4) * 1.1, 4 - u * 10);
+  w.jetA.rotation.set(-0.08, 0.12, bank);
+
+  w.jetB.position.set(-2.4 + Math.cos(u * 2.8) * 2.5, 9.6 + Math.sin(u * 3.0) * 1.2, -11 - u * 8);
+  w.jetB.rotation.set(0.06, -0.15, -bank * 0.8);
+
+  if (u > 0.35 && u < 0.78) {
+    w.tracerMesh.visible = true;
+    const mU = (u - 0.35) / 0.43;
+    w.tracerMesh.position.lerpVectors(w.jetA.position, w.jetB.position, mU);
+    w.tracerMesh.lookAt(w.jetB.position);
+  }
+  if (u >= 0.78) {
+    const expU = (u - 0.78) / 0.22;
+    triggerBlastVisual(w, expU, w.jetB.position.x, w.jetB.position.y, w.jetB.position.z, '#ff9100', 10.5);
+  }
+  updateSmokeAndSparks(w, t, u > 0.45 ? 0.5 : 0.15, w.jetB.position, '#fbbf24');
+
+  if (cameraPreset === 'gta_orbit') {
+    w.camera.position.set(w.jetA.position.x + Math.sin(t * 1.2) * 8, w.jetA.position.y + 2.4, w.jetA.position.z + 8);
+  } else {
+    w.camera.position.set(w.jetA.position.x - 2.6, w.jetA.position.y + 1.4, w.jetA.position.z + 6.8);
+  }
+  w.camera.lookAt(w.jetB.position.x * 0.65, w.jetB.position.y, w.jetB.position.z);
+  void themes;
+}
+
+function renderOilRefineryInferno3D(
+  w: ThreeStageWorld,
+  t: number,
+  u: number,
+  cameraPreset: CameraPresetMode,
+): void {
+  w.refineryGroup.visible = true;
+  const hitU = 0.28;
+  const blastPos = { x: 1.6, y: 4.8, z: -3.5 };
+  if (u >= hitU) {
+    const expU = (u - hitU) / (1 - hitU);
+    triggerBlastVisual(w, Math.min(1, expU * 1.35), blastPos.x, blastPos.y, blastPos.z, '#ff5722', 14.0);
+    updateSmokeAndSparks(w, t, Math.min(1, expU * 1.4), blastPos, '#18181b');
+  }
+  const basePos = new THREE.Vector3(-5.5 + u * 3.0, 5.2, 13.5 - u * 2.5);
+  if (cameraPreset === 'gta_orbit') {
+    basePos.set(Math.sin(u * 2.2) * 14, 6.5, Math.cos(u * 2.2) * 14);
+  }
+  w.camera.position.copy(basePos);
+  w.camera.lookAt(0.5, 3.8, -2.5);
+}
+
+function renderTrenchMortarBarrage3D(
+  w: ThreeStageWorld,
+  t: number,
+  u: number,
+  themes: Record<Faction, FactionTheme>,
+  cameraPreset: CameraPresetMode,
+): void {
+  w.trenchGroup.visible = true;
+  w.battalion.group.visible = true;
+  // Position a small mortar crew behind sandbag line
+  const crewCount = 6;
+  w.battalion.torsoInst.count = crewCount;
+  w.battalion.headInst.count = crewCount;
+  w.battalion.rifleInst.count = crewCount;
+  w.battalion.legLInst.count = crewCount;
+  w.battalion.legRInst.count = crewCount;
+  w.battalion.shadowInst.count = crewCount;
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < crewCount; i++) {
+    dummy.position.set(-4.5 + i * 1.8, 0, 0.4 + (i % 2) * 0.9);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    w.battalion.torsoInst.setMatrixAt(i, dummy.matrix);
+    w.battalion.headInst.setMatrixAt(i, dummy.matrix);
+    w.battalion.rifleInst.setMatrixAt(i, dummy.matrix);
+    w.battalion.legLInst.setMatrixAt(i, dummy.matrix);
+    w.battalion.legRInst.setMatrixAt(i, dummy.matrix);
+    w.battalion.shadowInst.setMatrixAt(i, dummy.matrix);
+  }
+  w.battalion.torsoInst.instanceMatrix.needsUpdate = true;
+  w.battalion.headInst.instanceMatrix.needsUpdate = true;
+  w.battalion.rifleInst.instanceMatrix.needsUpdate = true;
+  w.battalion.legLInst.instanceMatrix.needsUpdate = true;
+  w.battalion.legRInst.instanceMatrix.needsUpdate = true;
+  w.battalion.shadowInst.instanceMatrix.needsUpdate = true;
+
+  if (u >= 0.25 && u < 0.72) {
+    const arcU = (u - 0.25) / 0.47;
+    w.trenchRound.visible = true;
+    w.trenchRound.position.set(-1.2 + arcU * 6.0, 2.2 + Math.sin(arcU * Math.PI) * 11.5, 0.8 - arcU * 26.0);
+  }
+  if (u >= 0.72) {
+    const expU = (u - 0.72) / 0.28;
+    triggerBlastVisual(w, expU, 4.8, 1.2, -25.2, '#f97316', 11.5);
+  }
+  updateSmokeAndSparks(w, t, u > 0.72 ? 0.65 : 0.1, { x: 4.8, y: 1.5, z: -25.2 }, '#78716c');
+
+  if (cameraPreset === 'gta_orbit') {
+    w.camera.position.set(Math.sin(u * 2.0) * 11, 4.8, 9.5);
+  } else {
+    w.camera.position.set(-4.2 + u * 2.2, 3.6, 8.8 - u * 1.4);
+  }
+  w.camera.lookAt(1.5, 2.2, -10.0);
+  void themes;
+}
+
+function renderCityCaptureFlagRaise3D(
+  w: ThreeStageWorld,
+  t: number,
+  u: number,
+  themes: Record<Faction, FactionTheme>,
+  era: HistoricalEra,
+  cameraPreset: CameraPresetMode,
+): void {
+  w.flagRaiseGroup.visible = true;
+  w.urbanRig.group.visible = true;
+  w.blueTankA.group.visible = true;
+  applyTankFactionTexture(w.blueTankA, themes.A, era);
+  w.blueTankA.group.position.set(-5.2, 0, 2.4);
+  w.blueTankA.group.rotation.y = 0.35;
+
+  w.flagClothMat.color.set(themes.A.primary);
+  const hoistU = clamp01(u / 0.72);
+  w.flagCloth.position.y = 2.6 + hoistU * 3.8;
+  w.flagCloth.rotation.y = Math.sin(t * 5.2) * 0.14;
+
+  updateSmokeAndSparks(w, t, 0.22, { x: -2.0, y: 2.5, z: -6.0 }, '#4b5563');
+  if (cameraPreset === 'gta_orbit') {
+    w.camera.position.set(Math.sin(u * 2.2) * 10, 4.4, 9.5);
+  } else {
+    w.camera.position.set(3.2 - u * 1.6, 2.8 + u * 0.8, 9.8 - u * 1.2);
+  }
+  w.camera.lookAt(0.2, 3.8, 0);
+}
+
 // ============================================================================
 // Public Render & Composite Entrypoint
 // ============================================================================
+
+
+const CIVILIAN_JACKET_PALETTE = [
+  new THREE.Color('#ef4444'),
+  new THREE.Color('#3b82f6'),
+  new THREE.Color('#eab308'),
+  new THREE.Color('#10b981'),
+  new THREE.Color('#f97316'),
+  new THREE.Color('#e2e8f0'),
+];
+
+function applyBattalionOutfitMode(
+  stage: ThreeStageWorld,
+  mode: 'military' | 'specops' | 'civilian',
+  themes: Record<Faction, FactionTheme>,
+): void {
+  const b = stage.battalion;
+  const milColor = new THREE.Color(themes.A.hullMain || '#4d5d44');
+  const specColor = new THREE.Color('#1e293b');
+  for (let i = 0; i < b.count; i++) {
+    if (mode === 'civilian') {
+      b.torsoInst.setColorAt(i, CIVILIAN_JACKET_PALETTE[i % CIVILIAN_JACKET_PALETTE.length]);
+    } else if (mode === 'specops') {
+      b.torsoInst.setColorAt(i, specColor);
+    } else {
+      b.torsoInst.setColorAt(i, milColor);
+    }
+  }
+  if (b.torsoInst.instanceColor) b.torsoInst.instanceColor.needsUpdate = true;
+  b.helmetInst.visible = mode !== 'civilian';
+  b.helmetOutInst.visible = mode !== 'civilian';
+  b.rifleInst.visible = mode !== 'civilian';
+}
+
+function renderUniversalArchetype3D(
+  stage: ThreeStageWorld,
+  sceneId: string,
+  t: number,
+  u: number,
+  dur: number,
+  themes: Record<Faction, FactionTheme>,
+  era: HistoricalEra,
+  fogColor: string,
+  cameraPreset: CameraPresetMode,
+): void {
+  const def = getSceneById(sceneId);
+  const idUpper = sceneId.toUpperCase();
+  const hintUpper = (def?.aiHint || '').toUpperCase();
+
+  // 1. ICBM / Missile Silo
+  if (idUpper.includes('SILO') || idUpper.includes('ICBM') || idUpper.includes('HYPERSONIC') || hintUpper.includes('SILO')) {
+    stage.siloGroup.visible = true;
+    const open = Math.min(1, u * 3.2);
+    stage.siloDoorL.position.x = -1.35 - open * 2.4;
+    stage.siloDoorR.position.x = 1.35 + open * 2.4;
+    const launchU = Math.max(0, (u - 0.22) / 0.78);
+    stage.siloMissile.position.y = -4.8 + launchU * launchU * 26;
+    stage.siloExhaust.visible = launchU > 0.02;
+    stage.siloExhaust.scale.set(1, 0.8 + Math.sin(t * 45) * 0.25, 1);
+    stage.camera.position.set(11 - u * 3, 5.5 + launchU * 9, 14);
+    stage.camera.lookAt(0, Math.max(2.5, stage.siloMissile.position.y + 3.5), 0);
+    return;
+  }
+
+  // 2. Radar Lock / Laser Paint / SAM Dish
+  if (idUpper.includes('RADAR') || idUpper.includes('SEAD') || idUpper.includes('LASER') || idUpper.includes('SAM_') || idUpper.includes('AWACS')) {
+    stage.radarGroup.visible = true;
+    stage.radarGroup.position.set(-4, 0, -2);
+    stage.radarDish.rotation.y = t * 2.4;
+    stage.blueTankA.root.visible = true;
+    stage.blueTankA.root.position.set(5.5, 0, 2.5);
+    stage.laserBeam.visible = true;
+    stage.laserBeam.position.set(0.75, 2.2, 0.25);
+    stage.laserBeam.lookAt(5.5, 1.2, 2.5);
+    stage.camera.position.set(12 * Math.cos(u * 0.5), 6.2, 13 * Math.sin(u * 0.5) + 4);
+    stage.camera.lookAt(1, 1.8, 0);
+    return;
+  }
+
+  // 3. Drone Swarm / FPV Drone
+  if (idUpper.includes('DRONE') || idUpper.includes('FPV') || idUpper.includes('SWARM')) {
+    stage.droneSwarmInst.visible = true;
+    stage.urbanRig.root.visible = true;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < 36; i++) {
+      const col = i % 6;
+      const row = Math.floor(i / 6);
+      const x = -7 + col * 2.8 + Math.sin(t * 2.5 + i) * 0.7;
+      const y = 4.5 + Math.sin(t * 3.2 + i * 0.5) * 0.8 + (1 - u) * 3.0;
+      const z = -12 + row * 3.2 + u * 16;
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0.18, Math.sin(t + i) * 0.2, Math.cos(t * 2 + i) * 0.12);
+      dummy.updateMatrix();
+      stage.droneSwarmInst.setMatrixAt(i, dummy.matrix);
+    }
+    stage.droneSwarmInst.instanceMatrix.needsUpdate = true;
+    if (idUpper.includes('FPV')) {
+      stage.camera.position.set(0, 6.2 - u * 4.0, 12 - u * 11);
+      stage.camera.lookAt(0, 1.0, -4);
+    } else {
+      stage.camera.position.set(10, 8.5, 14);
+      stage.camera.lookAt(0, 3.8, 0);
+    }
+    return;
+  }
+
+  // 4. Bunker Gate / Shelter
+  if (idUpper.includes('BUNKER') || idUpper.includes('SHELTER')) {
+    stage.bunkerGateGroup.visible = true;
+    const seal = idUpper.includes('SEAL') ? u : 1 - u;
+    stage.bunkerDoorL.position.x = -3.2 + seal * 1.48;
+    stage.bunkerDoorR.position.x = 3.2 - seal * 1.48;
+    (stage.bunkerBeacon.material as THREE.MeshBasicMaterial).color.setHex(
+      Math.sin(t * 10) > 0 ? 0xef4444 : 0x7f1d1d,
+    );
+    stage.camera.position.set(0, 3.2, 13.5 - u * 2.5);
+    stage.camera.lookAt(0, 2.4, 0);
+    return;
+  }
+
+  // 5. Power Grid / Blackout / Cyber
+  if (idUpper.includes('GRID') || idUpper.includes('POWER') || idUpper.includes('ARC_FLASH') || idUpper.includes('CABLE')) {
+    stage.powerGridGroup.visible = true;
+    stage.urbanRig.root.visible = true;
+    for (let i = 0; i < stage.gridArcs.length; i++) {
+      const flash = Math.sin(t * 28 + i * 2.1) > 0.45;
+      stage.gridArcs[i].visible = flash;
+      stage.gridArcs[i].scale.setScalar(0.8 + Math.random() * 0.9);
+    }
+    stage.camera.position.set(10 - u * 4, 5.5, 11);
+    stage.camera.lookAt(0, 5.5, -5);
+    return;
+  }
+
+  // 6. Civilian Fleeing / Evacuation / Ruined City Overwatch
+  if (
+    idUpper.includes('CIVILIAN') ||
+    idUpper.includes('EVAC') ||
+    idUpper.includes('REFUGEE') ||
+    idUpper.includes('RUINS') ||
+    idUpper.includes('SURRENDER') ||
+    idUpper.includes('CURFEW')
+  ) {
+    renderBattalionMarch3D(stage, sceneId, t, u, themes, era, fogColor, cameraPreset);
+    applyBattalionOutfitMode(stage, 'civilian', themes);
+    stage.urbanRig.root.visible = true;
+    stage.camera.position.set(9.5, 11.5, 13 - u * 4);
+    stage.camera.lookAt(0, 1.2, 0);
+    return;
+  }
+
+  // 7. Spec-Ops / Paradrop / Fast-Rope
+  if (idUpper.includes('HALO') || idUpper.includes('FAST_ROPE') || idUpper.includes('BLACKHAWK') || idUpper.includes('HELO')) {
+    renderChopperMayday3D(stage, t, u, dur, themes, cameraPreset);
+    stage.chopper.root.rotation.set(0.08, 0.3, 0);
+    stage.chopper.root.position.set(0, 6.5, 0);
+    stage.squadGroup.visible = true;
+    applyBattalionOutfitMode(stage, 'specops', themes);
+    for (let si = 0; si < 4; si++) {
+      stage.squadSoldiers[si].position.set(-2.4 + si * 1.6, Math.max(0, 5.5 - u * 6.0), 1.5);
+    }
+    return;
+  }
+
+  // 8. ArchetypeKind Fallback Staging (guarantees all 173 scenes render in 3D)
+  const arch = def?.archetype ?? 'armor_mountain';
+  if (arch === 'air_orbital') {
+    renderJetDogfight3D(stage, t, u, themes, cameraPreset);
+  } else if (arch === 'naval_chokepoint') {
+    renderDestroyerCiwsIntercept3D(stage, t, u, dur, themes, cameraPreset);
+  } else if (arch === 'armor_mountain') {
+    renderTankDuelDesert3D(stage, t, u, dur, themes, era, cameraPreset);
+  } else if (arch === 'spec_ops_urban') {
+    renderFpsBreachAndNightSquad3D(stage, t, u, cameraPreset);
+  } else if (arch === 'cyber_economy') {
+    stage.powerGridGroup.visible = true;
+    stage.urbanRig.root.visible = true;
+    stage.camera.position.set(8, 6.2, 12);
+    stage.camera.lookAt(0, 4.2, -4);
+  } else if (arch === 'border_flag') {
+    renderCityCaptureFlagRaise3D(stage, t, u, themes, era, cameraPreset);
+  } else if (arch === 'war_room_palace') {
+    stage.bunkerGateGroup.visible = true;
+    stage.camera.position.set(4, 3.8, 12);
+    stage.camera.lookAt(0, 2.2, 0);
+  } else if (arch === 'industry_civilian') {
+    renderOilRefineryInferno3D(stage, t, u, cameraPreset);
+  } else {
+    renderBattalionMarch3D(stage, sceneId, t, u, themes, era, fogColor, cameraPreset);
+    applyBattalionOutfitMode(stage, arch === 'aftermath_map' ? 'civilian' : 'military', themes);
+  }
+}
 
 export function renderThreeStageFrame(
   targetCtx: CanvasRenderingContext2D,
@@ -3275,11 +4408,54 @@ export function renderThreeStageFrame(
     renderDestroyerCiwsIntercept3D(stage, t, u, safeDur, themes, cameraPreset);
   } else if (sceneId === 'URBAN_BREACH_CONVOY') {
     renderUrbanBreachConvoy3D(stage, t, u, safeDur, themes, era, fogColor, cameraPreset);
-  } else {
+    stage.squadGroup.visible = true;
+    for (let si = 0; si < 4; si++) {
+      stage.squadSoldiers[si].position.set(-3.2 + si * 2.1, 0, 4.2 - u * 3.5);
+      stage.squadSoldiers[si].rotation.y = Math.PI;
+      stage.squadMuzzles[si].visible = Math.sin(t * 24 + si) > 0.7;
+    }
+  } else if (sceneId === 'MISSILE_TRACER_CAM') {
+    renderMissileTracerCam3D(stage, t, u, themes, cameraPreset);
+  } else if (sceneId === 'JET_DOGFIGHT_3D' || sceneId === 'FIGHTER_DOGFIGHT_NIGHT') {
+    renderJetDogfight3D(stage, t, u, themes, cameraPreset);
+  } else if (sceneId === 'OIL_REFINERY_INFERNO') {
+    renderOilRefineryInferno3D(stage, t, u, cameraPreset);
+  } else if (sceneId === 'TRENCH_MORTAR_BARRAGE') {
+    renderTrenchMortarBarrage3D(stage, t, u, themes, cameraPreset);
+  } else if (sceneId === 'SIM_NIGHT_VISION' || sceneId === 'FPS_BREACH_3D') {
+    renderFpsBreachAndNightSquad3D(stage, t, u, cameraPreset);
+  } else if (sceneId === 'SUBMARINE_TORPEDO_AMBUSH') {
+    renderSubmarineTorpedoAmbush3D(stage, t, u, cameraPreset);
+  } else if (sceneId === 'SATELLITE_RECON_ORBIT') {
+    renderSatelliteReconOrbit3D(stage, t, u, cameraPreset);
+  } else if (sceneId === 'CITY_CAPTURE_FLAG_RAISE') {
+    renderCityCaptureFlagRaise3D(stage, t, u, themes, era, cameraPreset);
+  } else if (
+    sceneId === 'TROOP_MARCH_MOBILIZATION' ||
+    sceneId === 'INFANTRY_BATTALION_MARCH' ||
+    sceneId === 'ARMORED_COLUMN_ADVANCE' ||
+    sceneId === 'PARATROOPER_PARADE_LOAD' ||
+    sceneId === 'AIR_MOBILIZATION'
+  ) {
     renderBattalionMarch3D(stage, sceneId, t, u, themes, era, fogColor, cameraPreset);
+    applyBattalionOutfitMode(stage, 'military', themes);
+  } else {
+    renderUniversalArchetype3D(stage, sceneId, t, u, safeDur, themes, era, fogColor, cameraPreset);
   }
 
-  renderer.render(stage.scene, stage.camera);
+  if (typeof opts.camFov === 'number' && opts.camFov > 15 && opts.camFov < 110) {
+    if (stage.camera.fov !== opts.camFov) {
+      stage.camera.fov = opts.camFov;
+      stage.camera.updateProjectionMatrix();
+    }
+  }
+  if (opts.camOffset) {
+    stage.camera.position.x += opts.camOffset[0] || 0;
+    stage.camera.position.y += opts.camOffset[1] || 0;
+    stage.camera.position.z += opts.camOffset[2] || 0;
+  }
+
+  renderWithBloom(renderer, stage.scene, stage.camera, w, h);
   targetCtx.drawImage(renderer.domElement, 0, 0, w, h);
   return true;
 }

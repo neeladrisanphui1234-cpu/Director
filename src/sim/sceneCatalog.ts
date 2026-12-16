@@ -105,7 +105,7 @@ export const SCENE_IDS = [
   // 163–170 Cinema City-Capture, Fender Cam & Local Video Clip
   'CITY_NIGHT_CURFEW_SEARCHLIGHTS', 'FATHER_DAUGHTER_BUNKER_RADIO', 'MEDIC_RAIN_STRETCHER_CARRY',
   'MEMORIAL_BOOTS_HELMET_FIELD', 'SURRENDER_WHITE_FLAG_RUINS', 'CITY_CAPTURE_FLAG_RAISE',
-  'TANK_FENDER_CAM', 'VIDEO_CLIP',
+  'TANK_FENDER_CAM', 'MISSILE_TRACER_CAM', 'JET_DOGFIGHT_3D', 'FPS_BREACH_3D', 'VIDEO_CLIP',
 ] as const;
 
 export type SceneId = (typeof SCENE_IDS)[number];
@@ -336,6 +336,9 @@ const ROWS: Row[] = [
   ['SURRENDER_WHITE_FLAG_RUINS', 'AFTERMATH_CEASEFIRE', 'aftermath_map', 'storm', 6, 'Surrender White Flag Ruins', 'CITY FALL · WHITE TRUCE FLAG', 'exhausted defenders emerging through cold smoke carrying a white truce flag past halted tanks'],
   ['CITY_CAPTURE_FLAG_RAISE', 'BORDER_MOBILIZATION', 'spec_ops_urban', 'dusk', 6, 'City Capture Flag Raise', 'RUINS SECURED · VICTORY COLORS', 'ruined smoking city blocks with three soldiers hoisting Faction A flag on a rubble mound while armor holds the street'],
   ['TANK_FENDER_CAM', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dusk', 6, 'Tank Fender Cam', 'FENDER MOUNT · MAIN GUN RECOIL', 'Battlefield 1 style camera bolted to tank side fender looking past main barrel and spinning tracks toward enemy armor hit'],
+  ['MISSILE_TRACER_CAM', 'AIR_ORBITAL', 'air_orbital', 'night', 6, 'Missile Tracer Cam', 'SEEKER POV · SAM BREACH', 'supersonic missile chase cam weaving past SAM interceptor bursts straight into target impact'],
+  ['JET_DOGFIGHT_3D', 'AIR_ORBITAL', 'air_orbital', 'dusk', 6, 'Jet Dogfight 3D', 'WINGTIP CHASE · FLARE BREAK', 'delta-canard fighters banking through clouds, popping glowing flares and firing air-to-air missiles'],
+  ['FPS_BREACH_3D', 'SPEC_OPS', 'spec_ops_urban', 'night', 5, 'FPS Breach 3D', 'HELMET CAM · ROOM BREACH', 'first-person shoulder/visor camera attached to 4-man tactical squad breaching urban sector'],
   ['VIDEO_CLIP', 'MEDIA_CYBER', 'cyber_economy', 'day', 5, 'Local Video Clip', 'EXTERNAL MP4 · TIMELINE SLICE', 'attached local MP4 or WebM video clip sliced cleanly across clipStartSec..clipEndSec with visual filter'],
 ];
 
@@ -870,6 +873,9 @@ const DIRECT_TACTICAL_PRESET_IDS = new Set<string>([
   'SURRENDER_WHITE_FLAG_RUINS',
   'CITY_CAPTURE_FLAG_RAISE',
   'TANK_FENDER_CAM',
+  'MISSILE_TRACER_CAM',
+  'JET_DOGFIGHT_3D',
+  'FPS_BREACH_3D',
   'VIDEO_CLIP',
 ]);
 
@@ -1270,6 +1276,10 @@ export function inferSemanticCatalogSceneId(
     candidate = 'TRENCH_MORTAR_BARRAGE';
   } else if (/\b(mortar|mortars|artillery\s+barrage|barrage|shelling)\b/i.test(combined)) {
     candidate = 'MORTAR_BARRAGE_GRID';
+  } else if (/\b(missile\s+tracer|seeker\s+cam|sam\s+breach)\b/i.test(combined)) {
+    candidate = 'MISSILE_TRACER_CAM';
+  } else if (/\b(jet\s+dogfight|wingtip\s+chase|rafale\s+vs|j-10c)\b/i.test(combined)) {
+    candidate = 'JET_DOGFIGHT_3D';
   } else if (/\b(fender\s+cam|tank\s+fender|barrel\s+cam|track\s+cam)\b/i.test(combined)) {
     candidate = 'TANK_FENDER_CAM';
   } else if (/\b(tank\s+duel|desert\s+tanks?|armor\s+duel)\b/i.test(combined)) {
