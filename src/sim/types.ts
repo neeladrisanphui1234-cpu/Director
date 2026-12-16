@@ -897,3 +897,5 @@ export interface SimHudSnapshot {
   heroCutsceneCooldown: number;
   mapTransitionActive?: boolean;
 }
+
+export type OutcomeVariant = 'auto' | 'lock' | 'pass_by' | 'intercepted' | 'direct_hit' | 'miss';
