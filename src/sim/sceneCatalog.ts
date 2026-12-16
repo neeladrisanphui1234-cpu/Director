@@ -1,5 +1,7 @@
 import type { ArchetypeKind, LightPreset } from './sceneArchetypes';
+import { isChartSceneId } from './chartRenderer';
 import { resolveCountryHardware } from './countryHardware';
+import { isNewspaperSceneId } from './newspaperRenderer';
 import {
   FORGE_MAPS,
   FORGE_UNITS,
@@ -87,6 +89,12 @@ export const SCENE_IDS = [
   // 123–128 Everyday Slice-of-Life Scenes
   'LIFE_MORNING_COOKING', 'LIFE_LAUNDRY_WASH', 'LIFE_HOUSE_CLEANING',
   'LIFE_CHAI_MORNING_NEWS', 'LIFE_DELHI_STREET_COMMUTE', 'LIFE_APARTMENT_BLACKOUT',
+  // 129–133 Call of War Broadsheet Newspaper Presets
+  'NEWSPAPER_FLASH', 'NEWSPAPER_WAR', 'NEWSPAPER_PEACE', 'NEWSPAPER_CEASEFIRE', 'NEWSPAPER_TARIFFS',
+  // 134–143 60fps Data Charts & Sustained Tactical Presets
+  'STAT_BAR_DUEL', 'ESCALATION_METER', 'ARMORED_COLUMN_ADVANCE', 'NAVAL_CARRIER_STRIKE_GROUP', 'COVERT_OPS_WAR_ROOM',
+  'TROOP_MARCH_MOBILIZATION', 'SUBMARINE_TORPEDO_AMBUSH', 'CYBER_GRID_BREACH',
+  'HOWITZER_FIRING_BATTERY', 'MORTAR_BARRAGE_GRID',
 ] as const;
 
 export type SceneId = (typeof SCENE_IDS)[number];
@@ -161,7 +169,7 @@ const ROWS: Row[] = [
   ['INFANTRY_BATTALION_MARCH', 'MARCHES', 'marching_columns', 'dawn', 8, 'Battalion March', 'COLUMNS · COLORS UP', 'infantry battalion marches with flag bearers'],
   ['TANK_COLUMN_ROLLOUT', 'MARCHES', 'marching_columns', 'dusk', 8, 'Tank Column Rollout', 'ARMOR · DUST · COLORS', 'tank column rolls out with turret flags'],
   ['MECH_IFV_CONVOY', 'MARCHES', 'marching_columns', 'day', 7, 'Mech IFV Convoy', 'ARMORED INFANTRY · ROAD ADVANCE', 'mechanized IFV column rolls forward raising dust'],
-  ['ARTILLERY_BATTERY_MARCH', 'MARCHES', 'marching_columns', 'dawn', 7, 'Artillery Battery', 'HOWITZER TRUCKS · ROAD MARCH', 'towed and truck-mounted artillery battery advances along the highway'],
+  ['ARTILLERY_BATTERY_MARCH', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dawn', 7, 'Artillery Battery Fire', 'HOWITZERS · STAGGERED SALVO', 'self-propelled and truck-mounted artillery fire staggered salvos with recoil kick, muzzle flash, arcing shells, and horizon impact plumes'],
   ['MOUNTAIN_TROOP_COLUMN', 'MARCHES', 'armor_mountain', 'day', 7, 'Mountain Column', 'HIGH PASS · SNOW MARCH', 'mountain infantry climb a snow ridge carrying unit colors'],
   ['PARATROOPER_PARADE_LOAD', 'MARCHES', 'air_orbital', 'dawn', 7, 'Paratrooper Load', 'AIRLIFT · RAMP BOARDING', 'paratroopers file into a heavy military transport aircraft'],
   ['FLEET_SORTIE_LINE', 'MARCHES', 'naval_chokepoint', 'dawn', 7, 'Fleet Sortie Line', 'SURFACE ACTION GROUP · UNDERWAY', 'warship task force steams out in line-ahead formation'],
@@ -268,6 +276,25 @@ const ROWS: Row[] = [
   ['LIFE_CHAI_MORNING_NEWS', 'SLICE_OF_LIFE', 'industry_civilian', 'dawn', 6, 'Chai & Morning News', 'BALCONY TEA · STEAM & PAPER', 'morning balcony tea table with steaming chai pour, articulated reader, and fluttering morning newspaper'],
   ['LIFE_DELHI_STREET_COMMUTE', 'SLICE_OF_LIFE', 'industry_civilian', 'dawn', 6, 'Delhi Street Commute', 'MORNING INTERSECTION · RICKSHAWS', 'busy Delhi morning street intersection with bobbing auto-rickshaws, scooters, articulated commuters, and dust'],
   ['LIFE_APARTMENT_BLACKOUT', 'SLICE_OF_LIFE', 'industry_civilian', 'night', 6, 'Apartment Blackout', 'POWER CUT · TORCH & FAN', 'apartment interior as power snaps off, ceiling fan spins down, and emergency torchlight illuminates the room'],
+
+  // 129–133 Call of War Broadsheet Newspaper Presets
+  ['NEWSPAPER_FLASH', 'MEDIA_CYBER', 'cyber_economy', 'day', 5, 'Newspaper: Flash Alert', 'BROADSHEET · FLASH DISPATCH', 'animated broadsheet newspaper headline and columns stamped FLASH from script narration'],
+  ['NEWSPAPER_WAR', 'MEDIA_CYBER', 'cyber_economy', 'dusk', 5, 'Newspaper: War Alert', 'BROADSHEET · WAR ALERT', 'animated war-alert broadsheet front page with mobilization headline and columns'],
+  ['NEWSPAPER_PEACE', 'AFTERMATH_CEASEFIRE', 'aftermath_map', 'dawn', 5, 'Newspaper: Peace Accord', 'BROADSHEET · PEACE ACCORD', 'animated peace accord broadsheet front page reporting diplomatic settlement'],
+  ['NEWSPAPER_CEASEFIRE', 'AFTERMATH_CEASEFIRE', 'aftermath_map', 'dawn', 5, 'Newspaper: Ceasefire', 'BROADSHEET · CEASEFIRE', 'animated ceasefire broadsheet bulletin reporting front-line truce'],
+  ['NEWSPAPER_TARIFFS', 'CYBER_ECONOMY', 'cyber_economy', 'day', 5, 'Newspaper: Tariffs', 'BROADSHEET · TARIFFS SHOCK', 'animated trade and tariffs broadsheet extra reporting customs duties and market impact'],
+
+  // 134–138 60fps Data Charts & New Sustained Tactical Presets
+  ['STAT_BAR_DUEL', 'MEDIA_CYBER', 'cyber_economy', 'night', 5, 'Stat Bar Duel', '60FPS ANALYTICS · FORCE DUEL', 'animated 60fps horizontal comparison bars and ticking counters comparing forces or metrics'],
+  ['ESCALATION_METER', 'MODERN_ESCALATION', 'cyber_economy', 'night', 5, 'Escalation Meter', '60FPS GAUGE · DEFCON ALERT', 'animated 60fps DEFCON escalation arc gauge, sweeping needle, and stage readout'],
+  ['ARMORED_COLUMN_ADVANCE', 'MARCHES', 'marching_columns', 'dawn', 6, 'Armored Column Advance', '2.5D CONVOY · ARMOR VANGUARD', 'heavy armored tank and IFV vanguard advancing along forward desert-mountain road with dust trails'],
+  ['NAVAL_CARRIER_STRIKE_GROUP', 'NAVAL', 'naval_chokepoint', 'day', 6, 'Naval Carrier Strike Group', 'BLUE WATER · CARRIER GROUP', 'country-accurate aircraft carrier strike group with escort destroyers and overhead combat air patrol'],
+  ['COVERT_OPS_WAR_ROOM', 'WAR_ROOMS', 'war_room_palace', 'night', 6, 'Covert Ops War Room', 'BLACK SITE · SITUATION TABLE', 'high-contrast covert war room briefing with holographic theater map, radar wall, and command officers'],
+  ['TROOP_MARCH_MOBILIZATION', 'MARCHES', 'marching_columns', 'dusk', 6, 'Troop March Mobilization', 'DUST STORM DUSK · INFANTRY & IFV', 'dust-storm dusk infantry column with modern carbines escorted by an 8x8 IFV along a forward highway'],
+  ['SUBMARINE_TORPEDO_AMBUSH', 'NAVAL', 'naval_chokepoint', 'deep', 6, 'Submarine Torpedo Ambush', 'ABYSSAL HUNT · WIRE-GUIDED SALVO', 'deep-ocean attack submarine launching two wire-guided torpedoes toward a distant surface warship'],
+  ['CYBER_GRID_BREACH', 'MEDIA_CYBER', 'cyber_economy', 'night', 6, 'Cyber Grid Breach', 'FIBER NETWORK · CASCADING INTRUSION', 'tactical city power and telecom grid under cascading red packet breach and firewall shatter bursts'],
+  ['HOWITZER_FIRING_BATTERY', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dusk', 6, 'Howitzer Firing Battery', 'SPG SALVO · RECOIL & ARCING SHELLS', 'self-propelled howitzers firing staggered artillery bursts with chassis recoil, muzzle smoke rings, glowing shells, and distant ridge explosions'],
+  ['MORTAR_BARRAGE_GRID', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dusk', 6, 'Mortar Barrage Grid', 'TACTICAL GRID · TERRAIN SHELLING', 'zoomed-out tactical grid barrage showing mortar positions firing arcing shells into boxed target sectors with terrain blasts and smoke plumes'],
 ];
 
 export const SCENE_CATALOG: SceneDef[] = ROWS.map(
@@ -593,6 +620,68 @@ function environmentToArchetype(env: SceneEnvironmentKind): ArchetypeKind {
   }
 }
 
+export const SCENE_GENERATOR_CINEMA_GUIDE =
+  'CINEMATOGRAPHY & COMPOSITION RULES (1080x1920 Borderlands ink-and-bevel): ' +
+  '(1) Draw framing, camera angles, lighting, and tension pacing from iconic cinema & anime: ' +
+  'Sicario dusk-horizon glow & stark silhouette rim behind armored columns; ' +
+  'Crimson Tide deep red/cyan sonar wash in submarine and war-room scenes; ' +
+  'Top Gun / 86 speed-line streaks, whip-pan impulses on launches/explosions, and 2-3 frame impact-frame flashes on hits/artillery; ' +
+  'Patlabor 2 / Evangelion stark tactical geometry & blackout cascades for cyber, radar, and command-bunker scenes. ' +
+  '(2) Keep all military hardware 100% authentic to each selected faction via countryHardware.ts. ' +
+  '(3) Keep y=0.15 (upper Shorts title) and y=0.67 (lower VO captions) completely unobstructed; keep focal actors in yNorm 0.28..0.63.';
+
+function inferCinematographyFromKeywords(
+  text: string,
+  env: SceneEnvironmentKind,
+  fx: SceneFxKind[],
+  spec?: SceneSpec,
+): string {
+  if (spec?.cinematography?.trim()) return spec.cinematography.trim();
+  const u = text.toUpperCase();
+  if (env === 'domestic' || u.includes('COOK') || u.includes('CHAI') || u.includes('HOME')) {
+    return 'shinkai_slice';
+  }
+  if (
+    env === 'war_room' ||
+    env === 'bunker' ||
+    u.includes('SUB') ||
+    u.includes('SONAR') ||
+    u.includes('TORPEDO') ||
+    u.includes('DEFCON')
+  ) {
+    return 'crimson_tide';
+  }
+  if (
+    u.includes('CYBER') ||
+    u.includes('GRID') ||
+    u.includes('BLACKOUT') ||
+    u.includes('RADAR') ||
+    u.includes('AWACS') ||
+    u.includes('EW') ||
+    fx.includes('radar_sweep')
+  ) {
+    return 'patlabor_eva';
+  }
+  if (
+    env === 'air' ||
+    env === 'space' ||
+    u.includes('DOGFIGHT') ||
+    u.includes('INTERCEPT') ||
+    u.includes('JET') ||
+    u.includes('HYPERSONIC')
+  ) {
+    return 'top_gun_86';
+  }
+  return 'sicario_dusk';
+}
+
+function clampActorSafeZone(actor: SceneSpecActor): SceneSpecActor {
+  if (typeof actor.yNorm !== 'number') return actor;
+  // Keep vertical position safely clear of y=0.15 (<=0.22) and y=0.67 (>=0.65) Shorts safe zones
+  const safeY = Math.max(0.28, Math.min(0.63, actor.yNorm));
+  return safeY === actor.yNorm ? actor : { ...actor, yNorm: safeY };
+}
+
 function slugCustomSceneId(rawId: string | undefined, narration: string | undefined, idxHint = 0): SceneId {
   const cleanRaw = (rawId ?? '').trim().toUpperCase().replace(/[^A-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
   if (cleanRaw && cleanRaw !== 'CUSTOM' && !SCENE_CATALOG.some((s) => s.id === cleanRaw)) {
@@ -614,10 +703,12 @@ export function composeCustomSceneDef(input: {
   const combined = `${input.sceneId ?? ''} ${input.narration ?? ''} ${input.sceneSpec?.label ?? ''}`;
   const env = inferEnvironmentFromKeywords(combined, input.sceneSpec);
   const light = inferLightFromKeywords(combined, env, input.sceneSpec);
-  const actors = input.sceneSpec?.actors?.length
+  const rawActors = input.sceneSpec?.actors?.length
     ? input.sceneSpec.actors
     : inferActorsFromKeywords(combined, env, input.flags);
+  const actors = rawActors.map(clampActorSafeZone);
   const fx = inferFxFromKeywords(combined, env, input.sceneSpec);
+  const cinematography = inferCinematographyFromKeywords(combined, env, fx, input.sceneSpec);
 
   const hwA = input.flags?.[0] ? resolveCountryHardware(input.flags[0]) : undefined;
   const hardwareNote = hwA && hwA.key !== 'GENERIC' ? ` · ${hwA.labels.fighter}` : '';
@@ -636,6 +727,7 @@ export function composeCustomSceneDef(input: {
     actors,
     fx,
     camera: input.sceneSpec?.camera ?? input.cameraMode,
+    cinematography,
     label,
     subtitle: input.sceneSpec?.subtitle,
   };
@@ -655,11 +747,65 @@ export function composeCustomSceneDef(input: {
   };
 }
 
+const DIRECT_TACTICAL_PRESET_IDS = new Set<string>([
+  'ARMORED_COLUMN_ADVANCE',
+  'NAVAL_CARRIER_STRIKE_GROUP',
+  'COVERT_OPS_WAR_ROOM',
+  'TROOP_MARCH_MOBILIZATION',
+  'SUBMARINE_TORPEDO_AMBUSH',
+  'CYBER_GRID_BREACH',
+  'HOWITZER_FIRING_BATTERY',
+  'MORTAR_BARRAGE_GRID',
+]);
+
+function isDirectPresetSceneId(normId: string): boolean {
+  return isNewspaperSceneId(normId) || isChartSceneId(normId) || DIRECT_TACTICAL_PRESET_IDS.has(normId);
+}
+
+/**
+ * High-precision semantic mapper for narration / unmapped beat descriptions so tactical prompts
+ * reliably land on the intended sustained scene rather than falling back to generic vehicles.
+ */
+export function inferSemanticCatalogSceneId(text: string, rawId?: string): SceneId | null {
+  const combined = `${rawId ?? ''} ${text ?? ''}`.trim();
+  if (!combined) return null;
+
+  if (/\b(mortar|mortars|artillery\s+barrage|barrage|shelling)\b/i.test(combined)) {
+    return 'MORTAR_BARRAGE_GRID';
+  }
+  if (/\b(artillery|howitzer|howitzers|shells|spg|field\s+gun)\b/i.test(combined) && !/\bfactory\b/i.test(combined)) {
+    return 'HOWITZER_FIRING_BATTERY';
+  }
+  if (/\b(warhead|launch\s+rail|subterranean|missile\s+silo|silo\s+hatch|icbm)\b/i.test(combined)) {
+    return 'SILO_HATCH_UNSEAL';
+  }
+  if (/\b(carrier|battle\s+group|carrier\s+strike|shipping\s+lanes|blockade)\b/i.test(combined)) {
+    return 'NAVAL_CARRIER_STRIKE_GROUP';
+  }
+  if (/\b(sam|surface[- ]to[- ]air|s-400|patriot|akash|hq-9|air\s+defense)\b/i.test(combined)) {
+    return 'SAM_DISH_LOCK';
+  }
+  if (/\b(encrypted|cyber|grid\s+breach|firewall|hack|packet)\b/i.test(combined)) {
+    return 'CYBER_GRID_BREACH';
+  }
+  if (/\b(command\s+cell|covert|war\s+room|situation\s+table|black\s+site)\b/i.test(combined)) {
+    return 'COVERT_OPS_WAR_ROOM';
+  }
+  if (/\b(intercept|signals|comms|sigint)\b/i.test(combined)) {
+    if (/\b(jet|fighter|airspace|aircraft|wing|radar)\b/i.test(combined)) {
+      return /\b(radar|sam)\b/i.test(combined) ? 'SAM_DISH_LOCK' : 'AIRSPACE_INTERCEPT_ESCORT';
+    }
+    return 'CYBER_GRID_BREACH';
+  }
+  return null;
+}
+
 /**
  * Self-building scene resolver:
  * - Exact Forge ID -> Forge vignette
- * - Score beat sceneId + narration against `sceneCatalog.ts` (including saved custom scenes)
- * - Reuse an existing scene if match >= 60% AND no custom `sceneSpec` override
+ * - Exact valid catalog sceneId (without custom sceneSpec override) -> preserve verbatim, never silently override!
+ * - Semantic keyword match -> best tactical catalog scene
+ * - Score narration against `sceneCatalog.ts` (including saved custom scenes)
  * - Otherwise compose a rich 2.5D animated scene from `sceneSpec` / keywords + `countryHardware.ts`
  *   and persist it permanently via `saveCustomSceneToLibrary` (`sustain_custom_scenes_v1`).
  */
@@ -688,17 +834,19 @@ export function resolveOrComposeBeatScene(input: {
       (input.sceneSpec.actors?.length || input.sceneSpec.environment || input.sceneSpec.fx?.length),
   );
 
-  // If caller provided an exact sceneId without a custom sceneSpec, check exact match + narration alignment
+  // Never silently override a valid existing sceneId from the catalog when no custom sceneSpec is given
   if (normId && BY_ID.has(normId as SceneId) && !hasExplicitSpec) {
     const exact = BY_ID.get(normId as SceneId)!;
-    const score = scoreSceneMatch(exact, normId, input.narration);
-    if (score >= 0.6) {
-      return { def: exact, score, composedNew: false };
-    }
+    return { def: exact, score: 1, composedNew: false };
   }
 
-  // Score entire library against sceneId + narration when no exact reuse happened
+  // Semantic narration mapping when sceneId is omitted, CUSTOM, or unrecognized (and no custom sceneSpec)
   if (!hasExplicitSpec) {
+    const semanticId = inferSemanticCatalogSceneId(input.narration ?? '', normId);
+    if (semanticId && BY_ID.has(semanticId)) {
+      return { def: BY_ID.get(semanticId)!, score: 0.92, composedNew: false };
+    }
+
     let best: SceneDef | null = null;
     let bestScore = 0;
     for (const candidate of getAllCatalogScenes()) {
@@ -713,7 +861,7 @@ export function resolveOrComposeBeatScene(input: {
     }
   }
 
-  // >= 40% mismatch OR new sceneId OR explicit sceneSpec -> compose 2.5D scene & persist permanently
+  // New sceneId OR explicit sceneSpec -> compose 2.5D scene & persist permanently
   const composed = composeCustomSceneDef({
     sceneId: normId && !BY_ID.has(normId as SceneId) ? normId : undefined,
     narration: input.narration,
@@ -730,9 +878,8 @@ export function getSceneById(id: string, narrationOrSpec?: string | SceneSpec): 
   const normId = id.trim().toUpperCase().replace(/[\s-]+/g, '_');
   const existing = BY_ID.get(id as SceneId) ?? BY_ID.get(normId as SceneId);
   if (existing && typeof narrationOrSpec !== 'object') {
-    if (!narrationOrSpec || scoreSceneMatch(existing, normId, narrationOrSpec) >= 0.6) {
-      return existing;
-    }
+    // Always honor explicit valid sceneIds rather than overriding them via keyword mismatch
+    return existing;
   }
 
   const forgeParsed = parseForgeSceneId(id);

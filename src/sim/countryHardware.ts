@@ -1,4 +1,25 @@
-import type { FactionTheme } from './types';
+import type {
+  BomberSilhouette,
+  FactionTheme,
+  FighterSilhouette,
+  HardwareLoadoutOverride,
+  MissileSilhouette,
+  SamSilhouette,
+  ShipSilhouette,
+  SubSilhouette,
+  TankSilhouette,
+} from './types';
+
+export type {
+  BomberSilhouette,
+  FighterSilhouette,
+  HardwareLoadoutOverride,
+  MissileSilhouette,
+  SamSilhouette,
+  ShipSilhouette,
+  SubSilhouette,
+  TankSilhouette,
+};
 
 export type CountryHardwareKey =
   | 'INDIA'
@@ -12,43 +33,6 @@ export type CountryHardwareKey =
   | 'ISRAEL'
   | 'IRAN'
   | 'GENERIC';
-
-export type FighterSilhouette =
-  | 'delta_canard'
-  | 'twin_flanker'
-  | 'stealth_chine'
-  | 'canard_stealth'
-  | 'light_multirole';
-
-export type BomberSilhouette = 'b2_flying_wing' | 'tu160_variable' | 'stealth_delta';
-
-export type TankSilhouette =
-  | 'arjun_t90'
-  | 'alkhalid_wedge'
-  | 'abrams_angular'
-  | 'ztz_wedge'
-  | 't90m_relikt';
-
-export type SamSilhouette =
-  | 'akash_tri_rail'
-  | 'hq9_quad_canister'
-  | 'patriot_box_array'
-  | 's400_quad_tel';
-
-export type MissileSilhouette =
-  | 'brahmos_ramjet'
-  | 'babur_cruise'
-  | 'jassm_stealth'
-  | 'df21_biconic'
-  | 'kalibr_slender';
-
-export type ShipSilhouette =
-  | 'vikrant_ski_carrier'
-  | 'ford_flat_carrier'
-  | 'type055_stealth_ddg'
-  | 'patrol_frigate';
-
-export type SubSilhouette = 'borei_humpback' | 'attack_teardrop';
 
 export type RoundelKind =
   | 'in_tricolor'
@@ -167,7 +151,7 @@ export const COUNTRY_HARDWARE_PROFILES: Record<CountryHardwareKey, CountryHardwa
     key: 'RUSSIA',
     fighter: 'twin_flanker', // Su-35 / Su-57 twin tail
     bomber: 'tu160_variable', // Tu-160
-    tank: 't90m_relikt', // T-90M
+    tank: 't14_armata', // T-14 Armata / T-90M
     sam: 's400_quad_tel', // S-400 Triumf
     missile: 'kalibr_slender', // Kalibr / Kinzhal
     ship: 'vikrant_ski_carrier', // Admiral Gorshkov / Kuznetsov
@@ -177,7 +161,7 @@ export const COUNTRY_HARDWARE_PROFILES: Record<CountryHardwareKey, CountryHardwa
     labels: {
       fighter: 'Su-35 / Su-57',
       sam: 'S-400 Triumf',
-      tank: 'T-90M',
+      tank: 'T-14 Armata / T-90M',
       missile: 'Kalibr / Kinzhal',
       ship: 'Borei SSBN / Frigate',
     },
@@ -381,8 +365,187 @@ export function resolveCountryHardwareKey(input?: FactionTheme | string): Countr
   return 'GENERIC';
 }
 
+export type HardwareSlotKey = keyof HardwareLoadoutOverride;
+
+export interface HardwareSlotOption<T extends string> {
+  id: T;
+  label: string;
+}
+
+export const HARDWARE_LOADOUT_OPTIONS: {
+  fighter: HardwareSlotOption<FighterSilhouette>[];
+  tank: HardwareSlotOption<TankSilhouette>[];
+  sam: HardwareSlotOption<SamSilhouette>[];
+  missile: HardwareSlotOption<MissileSilhouette>[];
+  ship: HardwareSlotOption<ShipSilhouette>[];
+  sub: HardwareSlotOption<SubSilhouette>[];
+  bomber: HardwareSlotOption<BomberSilhouette>[];
+} = {
+  fighter: [
+    { id: 'delta_canard', label: 'Tejas / Rafale (Delta-Canard)' },
+    { id: 'twin_flanker', label: 'Su-35 / Su-30MKI (Twin-Tail)' },
+    { id: 'stealth_chine', label: 'F-35 / F-22 (Stealth Chine)' },
+    { id: 'canard_stealth', label: 'J-20 (Canard-Stealth)' },
+    { id: 'light_multirole', label: 'JF-17 / F-16 (Multirole)' },
+  ],
+  tank: [
+    { id: 'abrams_angular', label: 'M1A2 Abrams (Angular Bustle)' },
+    { id: 't14_armata', label: 'T-14 Armata (Unmanned Turret)' },
+    { id: 't90m_relikt', label: 'T-90M (Relikt ERA)' },
+    { id: 'arjun_t90', label: 'Arjun / T-90 Bhishma' },
+    { id: 'ztz_wedge', label: 'ZTZ-99A (Wedge ERA)' },
+    { id: 'alkhalid_wedge', label: 'Al-Khalid (Composite Wedge)' },
+  ],
+  sam: [
+    { id: 'patriot_box_array', label: 'Patriot PAC-3 (Box Array)' },
+    { id: 's400_quad_tel', label: 'S-400 Triumf (Quad TEL)' },
+    { id: 'akash_tri_rail', label: 'Akash SAM (Tri-Rail)' },
+    { id: 'hq9_quad_canister', label: 'HQ-9B (Quad Canister)' },
+  ],
+  missile: [
+    { id: 'brahmos_ramjet', label: 'BrahMos (Supersonic Ramjet)' },
+    { id: 'jassm_stealth', label: 'JASSM / Tomahawk (Stealth)' },
+    { id: 'kalibr_slender', label: 'Kalibr / Kinzhal (Hypersonic)' },
+    { id: 'df21_biconic', label: 'DF-21 / DF-26 (Biconic)' },
+    { id: 'babur_cruise', label: 'Babur (Subsonic Cruise)' },
+  ],
+  ship: [
+    { id: 'ford_flat_carrier', label: 'Ford-Class CVN (Flat Deck)' },
+    { id: 'vikrant_ski_carrier', label: 'INS Vikrant (STOBAR Ski-Jump)' },
+    { id: 'type055_stealth_ddg', label: 'Type 055 (Stealth Destroyer)' },
+    { id: 'patrol_frigate', label: 'Guided-Missile Frigate' },
+  ],
+  sub: [
+    { id: 'attack_teardrop', label: 'Attack SSN (Teardrop Hull)' },
+    { id: 'borei_humpback', label: 'Borei SSBN (Turtleback Hull)' },
+  ],
+  bomber: [
+    { id: 'b2_flying_wing', label: 'B-2 Spirit (Flying Wing)' },
+    { id: 'tu160_variable', label: 'Tu-160 Blackjack (Swing-Wing)' },
+    { id: 'stealth_delta', label: 'Stealth Delta Strike Bomber' },
+  ],
+};
+
+export interface TacticalDoctrinePreset {
+  id: 'native' | 'air_dominance' | 'heavy_armor' | 'naval_strike' | 'hypersonic_sead';
+  label: string;
+  loadout: HardwareLoadoutOverride;
+}
+
+export const TACTICAL_LOADOUT_DOCTRINES: TacticalDoctrinePreset[] = [
+  { id: 'native', label: 'Country Native', loadout: {} },
+  {
+    id: 'air_dominance',
+    label: 'Air Superiority',
+    loadout: {
+      fighter: 'stealth_chine',
+      bomber: 'b2_flying_wing',
+      sam: 'patriot_box_array',
+      missile: 'jassm_stealth',
+    },
+  },
+  {
+    id: 'heavy_armor',
+    label: 'Armored Spearhead',
+    loadout: {
+      tank: 't14_armata',
+      sam: 's400_quad_tel',
+      fighter: 'twin_flanker',
+      missile: 'kalibr_slender',
+    },
+  },
+  {
+    id: 'naval_strike',
+    label: 'Carrier Task Force',
+    loadout: {
+      ship: 'ford_flat_carrier',
+      sub: 'attack_teardrop',
+      fighter: 'delta_canard',
+      missile: 'brahmos_ramjet',
+    },
+  },
+  {
+    id: 'hypersonic_sead',
+    label: 'Hypersonic Strike',
+    loadout: {
+      fighter: 'canard_stealth',
+      missile: 'df21_biconic',
+      sam: 'hq9_quad_canister',
+      bomber: 'tu160_variable',
+      sub: 'borei_humpback',
+    },
+  },
+];
+
+function optionLabel<T extends string>(
+  list: HardwareSlotOption<T>[],
+  value: T,
+  fallback: string,
+): string {
+  return list.find((o) => o.id === value)?.label.split(' (')[0] ?? fallback;
+}
+
+export function countCustomHardwareOverrides(theme?: FactionTheme): number {
+  if (!theme?.hardware) return 0;
+  const base = COUNTRY_HARDWARE_PROFILES[resolveCountryHardwareKey(theme)];
+  const slots: HardwareSlotKey[] = [
+    'fighter',
+    'tank',
+    'sam',
+    'missile',
+    'ship',
+    'sub',
+    'bomber',
+  ];
+  let count = 0;
+  for (const slot of slots) {
+    const ov = theme.hardware[slot];
+    if (ov && ov !== base[slot]) count += 1;
+  }
+  return count;
+}
+
 export function resolveCountryHardware(input?: FactionTheme | string): CountryHardwareProfile {
-  return COUNTRY_HARDWARE_PROFILES[resolveCountryHardwareKey(input)];
+  const base = COUNTRY_HARDWARE_PROFILES[resolveCountryHardwareKey(input)];
+  if (!input || typeof input === 'string' || !input.hardware) {
+    return base;
+  }
+  const ov = input.hardware;
+  const fighter = ov.fighter ?? base.fighter;
+  const bomber = ov.bomber ?? base.bomber;
+  const tank = ov.tank ?? base.tank;
+  const sam = ov.sam ?? base.sam;
+  const missile = ov.missile ?? base.missile;
+  const ship = ov.ship ?? base.ship;
+  const sub = ov.sub ?? base.sub;
+
+  return {
+    ...base,
+    fighter,
+    bomber,
+    tank,
+    sam,
+    missile,
+    ship,
+    sub,
+    labels: {
+      fighter: ov.fighter && ov.fighter !== base.fighter
+        ? optionLabel(HARDWARE_LOADOUT_OPTIONS.fighter, ov.fighter, base.labels.fighter)
+        : base.labels.fighter,
+      sam: ov.sam && ov.sam !== base.sam
+        ? optionLabel(HARDWARE_LOADOUT_OPTIONS.sam, ov.sam, base.labels.sam)
+        : base.labels.sam,
+      tank: ov.tank && ov.tank !== base.tank
+        ? optionLabel(HARDWARE_LOADOUT_OPTIONS.tank, ov.tank, base.labels.tank)
+        : base.labels.tank,
+      missile: ov.missile && ov.missile !== base.missile
+        ? optionLabel(HARDWARE_LOADOUT_OPTIONS.missile, ov.missile, base.labels.missile)
+        : base.labels.missile,
+      ship: ov.ship && ov.ship !== base.ship
+        ? optionLabel(HARDWARE_LOADOUT_OPTIONS.ship, ov.ship, base.labels.ship)
+        : base.labels.ship,
+    },
+  };
 }
 
 /**

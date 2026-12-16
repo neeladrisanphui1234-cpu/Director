@@ -2101,6 +2101,13 @@ export class BattleRenderer {
       ctx.lineTo(14, -17);
       ctx.lineTo(31, -6);
       ctx.lineTo(25, 2);
+    } else if (hw.tank === 't14_armata') {
+      // T-14 Armata unmanned low-profile angular turret
+      ctx.moveTo(-30, 2);
+      ctx.lineTo(-24, -15);
+      ctx.lineTo(12, -16);
+      ctx.lineTo(33, -7);
+      ctx.lineTo(24, 2);
     } else if (hw.tank === 'alkhalid_wedge' || hw.tank === 'ztz_wedge') {
       // ZTZ-99A / Al-Khalid arrowhead wedge ERA turret
       ctx.moveTo(-29, 2);
@@ -2138,8 +2145,13 @@ export class BattleRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // T-90M / Arjun Shtora IR dazzlers on turret cheeks
-    if (hw.tank === 'arjun_t90' || hw.tank === 't90m_relikt') {
+    // T-14 Afghanit APS canisters / T-90M Shtora IR dazzlers
+    if (hw.tank === 't14_armata') {
+      ctx.fillStyle = '#1f2937';
+      for (const ax of [-18, -8, 2, 12]) {
+        ctx.fillRect(ax, -5, 6, 4);
+      }
+    } else if (hw.tank === 'arjun_t90' || hw.tank === 't90m_relikt') {
       ctx.fillStyle = '#dc2626';
       ctx.fillRect(19, -11, 4, 4);
     }

@@ -164,6 +164,7 @@ export interface SceneSpec {
   actors?: SceneSpecActor[];
   fx?: SceneFxKind[];
   camera?: CameraMode | string;
+  cinematography?: string;
   label?: string;
   subtitle?: string;
 }
@@ -191,6 +192,27 @@ export interface NewspaperSpec {
   stamp?: string;
 }
 
+export type ChartKind = 'bar_duel' | 'escalation_meter' | 'timeline_rise';
+
+export interface ChartBarItem {
+  label: string;
+  value: number;
+  maxValue?: number;
+  unit?: string;
+  color?: string;
+  faction?: 'blue' | 'red' | 'neutral';
+}
+
+export interface ChartSpec {
+  kind: ChartKind;
+  title: string;
+  subtitle?: string;
+  unit?: string;
+  items?: ChartBarItem[];
+  level?: number;
+  footnote?: string;
+}
+
 export type DropTool =
   | 'infantry'
   | 'tank'
@@ -208,6 +230,54 @@ export type TacticalPresetId =
 
 export type Faction = 'blue' | 'red';
 
+export type FighterSilhouette =
+  | 'delta_canard'
+  | 'twin_flanker'
+  | 'stealth_chine'
+  | 'canard_stealth'
+  | 'light_multirole';
+
+export type BomberSilhouette = 'b2_flying_wing' | 'tu160_variable' | 'stealth_delta';
+
+export type TankSilhouette =
+  | 'arjun_t90'
+  | 'alkhalid_wedge'
+  | 'abrams_angular'
+  | 'ztz_wedge'
+  | 't90m_relikt'
+  | 't14_armata';
+
+export type SamSilhouette =
+  | 'akash_tri_rail'
+  | 'hq9_quad_canister'
+  | 'patriot_box_array'
+  | 's400_quad_tel';
+
+export type MissileSilhouette =
+  | 'brahmos_ramjet'
+  | 'babur_cruise'
+  | 'jassm_stealth'
+  | 'df21_biconic'
+  | 'kalibr_slender';
+
+export type ShipSilhouette =
+  | 'vikrant_ski_carrier'
+  | 'ford_flat_carrier'
+  | 'type055_stealth_ddg'
+  | 'patrol_frigate';
+
+export type SubSilhouette = 'borei_humpback' | 'attack_teardrop';
+
+export interface HardwareLoadoutOverride {
+  fighter?: FighterSilhouette;
+  bomber?: BomberSilhouette;
+  tank?: TankSilhouette;
+  sam?: SamSilhouette;
+  missile?: MissileSilhouette;
+  ship?: ShipSilhouette;
+  sub?: SubSilhouette;
+}
+
 export interface FactionTheme {
   id: string;
   name: string;
@@ -219,6 +289,7 @@ export interface FactionTheme {
   armorShadow: string;
   visor: string;
   tracer: string;
+  hardware?: HardwareLoadoutOverride;
 }
 
 export type UnitKind =

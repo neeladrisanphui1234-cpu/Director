@@ -1,5 +1,13 @@
-import { SCENE_CATALOG, getSceneById, isSceneId, type SceneId } from '../sim/sceneCatalog';
-import type { ScenarioId } from '../sim/types';
+import {
+  SCENE_CATALOG,
+  SCENE_GENERATOR_CINEMA_GUIDE,
+  getSceneById,
+  inferSemanticCatalogSceneId,
+  isSceneId,
+  resolveOrComposeBeatScene,
+  type SceneId,
+} from '../sim/sceneCatalog';
+import type { ScenarioId, SceneSpec } from '../sim/types';
 import type { ShotCue } from './ProductionRenderer';
 
 /**
@@ -22,6 +30,8 @@ export interface DirectorBeatInput {
   narration?: string;
   hookLabel?: string;
   durationSec?: number;
+  cameraMode?: string;
+  sceneSpec?: SceneSpec;
 }
 
 export interface DirectorPlan {
@@ -79,6 +89,8 @@ const LAND_POOL_LADAKH: SceneId[] = [
   'FROZEN_RIDGE_AMBUSH',
   'MOUNTAIN_TROOP_COLUMN',
   'TANK_COLUMN_ROLLOUT',
+  'HOWITZER_FIRING_BATTERY',
+  'MORTAR_BARRAGE_GRID',
   'MLRS_POD_ELEVATE',
   'SAM_DISH_LOCK',
   'BORDER_PATROL_CLASH',
@@ -107,6 +119,7 @@ const GENERAL_POOL: SceneId[] = [
   'DOGFIGHT_FLARES',
   'CIWS_SPIN_UP',
   'TANK_COLUMN_ROLLOUT',
+  'HOWITZER_FIRING_BATTERY',
   'WAR_ROOM_TABLE_SLAM',
   'BREAKING_NEWS_BROADCAST',
   'VICTORY_OR_STALEMATE_MAP',
@@ -114,6 +127,8 @@ const GENERAL_POOL: SceneId[] = [
 
 const ARMOR_POOL: SceneId[] = [
   'TANK_COLUMN_ROLLOUT',
+  'HOWITZER_FIRING_BATTERY',
+  'MORTAR_BARRAGE_GRID',
   'MECH_IFV_CONVOY',
   'AUTOLOADER_CHAMBER',
   'RAIL_ARMOR_DEPLOYMENT',
@@ -421,9 +436,32 @@ export function validateDirectorBeats(
       }
     }
 
+    let composedSpec: SceneSpec | undefined = raw.sceneSpec;
     if (!sceneId) {
-      if (isSceneId(rawId) && !used.has(rawId)) {
+      const semanticHint = voText ? inferSemanticCatalogSceneId(voText, rawId || undefined) : null;
+      if (isSceneId(rawId) && !used.has(rawId) && !raw.sceneSpec) {
         sceneId = rawId;
+      } else if (
+        semanticHint &&
+        !used.has(semanticHint) &&
+        !(landlocked && NAVAL_BLOCKED_RAW_IDS.has(semanticHint)) &&
+        !raw.sceneSpec &&
+        (!rawId || !isSceneId(rawId))
+      ) {
+        sceneId = semanticHint;
+        if (rawId && !isSceneId(rawId)) {
+          validationNotes.push(`Semantic mapped "${rawId}" -> ${sceneId}.`);
+        }
+      } else if (raw.sceneSpec || (rawId && !isSceneId(rawId) && voText)) {
+        const composed = resolveOrComposeBeatScene({
+          sceneId: rawId || undefined,
+          narration: voText,
+          sceneSpec: raw.sceneSpec,
+          cameraMode: raw.cameraMode,
+          beatIndex: i,
+        });
+        sceneId = composed.def.id;
+        composedSpec = composed.def.sceneSpec;
       } else {
         sceneId = pickUnused(defaultPool);
         if (rawId && !isSceneId(rawId)) {
@@ -442,7 +480,7 @@ export function validateDirectorBeats(
 
     const hookLabel =
       i === 0
-        ? (raw.hookLabel?.trim().slice(0, 28) || getSceneById(sceneId).label).toUpperCase()
+        ? (raw.hookLabel?.trim().slice(0, 28) || getSceneById(sceneId, composedSpec).label).toUpperCase()
         : undefined;
 
     const est =
@@ -454,6 +492,8 @@ export function validateDirectorBeats(
     shots.push({
       beatNumber: i + 1,
       sceneId,
+      cameraMode: raw.cameraMode,
+      sceneSpec: composedSpec,
       voText,
       hookLabel,
       durationSec: est,
@@ -481,14 +521,17 @@ function buildDirectorPrompt(brief: string, maxShots: number, scenarioId?: Scena
   return (
     `You are a viral YouTube Shorts war-documentary director (OverSimplified x Zack D. pace).\n` +
     `${theaterHint}\n` +
-    `Create an ${maxShots}-beat film totaling 44–47 seconds from the catalog below.\n` +
+    `Create an ${maxShots}-beat film totaling 44–47 seconds from the catalog below (or craft a custom sceneSpec beat when needed).\n` +
+    `${SCENE_GENERATOR_CINEMA_GUIDE}\n` +
     `Strict rules:\n` +
-    `1) Return JSON object ONLY: {"beats":[{"beat":1,"sceneId":"...","voText":"...","hookLabel":"...","durationSec":4.5}, ...]}.\n` +
+    `1) Return JSON object ONLY: {"beats":[{"beat":1,"sceneId":"...","cameraMode":"PAN_CLASH|MISSILE_TRACK|JET_CLOSEUP|TANK_TURRET_GIMBAL|TRENCH_POV|BIRDS_EYE_OVERWATCH|LOCKED_WIDE","voText":"...","hookLabel":"...","durationSec":4.5,"sceneSpec":{"environment":"...","light":"...","cinematography":"sicario_dusk|crimson_tide|top_gun_86|patlabor_eva","actors":[...],"fx":[...]}}, ...]}.\n` +
+    `   ("sceneSpec" is optional and should only be included when designing a custom 2.5D beat not covered by the catalog.)\n` +
     `2) Beat 1 "voText" MUST be 8 to 12 words stating an immediate concrete physical stake (NO "What if", NO "Imagine").\n` +
     `3) Beats 2–${maxShots} "voText" must each be 12–17 crisp documentary words matching the exact sceneId.\n` +
     `4) Do NOT pick SHIP_SINKING or any NAVAL/maritime scene on landlocked theaters (ladakh, city_skyline, inland ridges).\n` +
     `5) Do NOT pick FIELD_HOSPITAL_TENT or MEDIC_EVAC unless voText explicitly depicts medics, triage, or wounded evacuation.\n` +
-    `6) Do not repeat sceneIds across beats.\n\n` +
+    `6) Do not repeat sceneIds across beats, and vary cameraMode & lighting tension across beats (escalating from setup to impact climax).\n` +
+    `7) Keep focal subjects framed cleanly between yNorm 0.28 and 0.63 so y=0.15 and y=0.67 Shorts caption safe zones remain unobstructed.\n\n` +
     `TOPIC BRIEF: ${brief}\n\n` +
     `CATALOG (${SCENE_CATALOG.length} scenes):\n${catalog}`
   );

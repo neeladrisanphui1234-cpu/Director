@@ -1,5 +1,6 @@
-import type { NewspaperSpec } from '../sim/types';
-import { renderNewspaperBroadsheet } from '../sim/newspaperRenderer';
+import type { ChartSpec, NewspaperSpec } from '../sim/types';
+import { buildNewspaperSpecForScene, isNewspaperSceneId, renderNewspaperBroadsheet } from '../sim/newspaperRenderer';
+import { buildChartSpecForScene, isChartSceneId, renderAnimatedChartBeat } from '../sim/chartRenderer';
 import { ArrayBufferTarget as Mp4ArrayBufferTarget, Muxer as Mp4Muxer } from 'mp4-muxer';
 import { SoundEngine, type AudioPresetId } from '../audio/SoundEngine';
 import type {
@@ -154,6 +155,8 @@ export interface ProductionRenderOptions extends SceneRenderOptions {
   sceneSpec?: SceneSpec;
   mapSpec?: MapSpec;
   newspaperSpec?: NewspaperSpec;
+  chartSpec?: ChartSpec;
+  narration?: string;
 }
 
 export interface ShotCue {
@@ -178,6 +181,8 @@ export interface ShotCue {
   mapSpec?: MapSpec;
   /** Optional Call of War / National Herald broadsheet newspaper cutout. */
   newspaperSpec?: NewspaperSpec;
+  /** Optional 60fps animated data chart specification. */
+  chartSpec?: ChartSpec;
   /** Optional custom hook label shown during Beat 1. */
   hookLabel?: string;
   /** Documentary voiceover line synchronized with this beat. */
@@ -191,13 +196,18 @@ export function resolveShotThemes(
   fallback: ProductionThemes,
 ): ProductionThemes {
   if (!shot?.flags?.length) return fallback;
-  const blue = shot.flags[0] ? resolveFactionTheme(String(shot.flags[0])) : undefined;
-  const red = shot.flags[1] ? resolveFactionTheme(String(shot.flags[1])) : undefined;
-  if (!blue && !red) return fallback;
-  return {
-    blue: blue ?? fallback.blue,
-    red: red ?? fallback.red,
-  };
+  const resolvedBlue = shot.flags[0] ? resolveFactionTheme(String(shot.flags[0])) : undefined;
+  const resolvedRed = shot.flags[1] ? resolveFactionTheme(String(shot.flags[1])) : undefined;
+  if (!resolvedBlue && !resolvedRed) return fallback;
+  const blue =
+    resolvedBlue && resolvedBlue.id === fallback.blue.id && fallback.blue.hardware
+      ? { ...resolvedBlue, hardware: fallback.blue.hardware }
+      : resolvedBlue ?? fallback.blue;
+  const red =
+    resolvedRed && resolvedRed.id === fallback.red.id && fallback.red.hardware
+      ? { ...resolvedRed, hardware: fallback.red.hardware }
+      : resolvedRed ?? fallback.red;
+  return { blue, red };
 }
 
 export interface Mp4ExportProgress {
@@ -949,14 +959,39 @@ function drawBaseSceneWithOverlays(
   const activeStyle = opts.stylePreset ?? vox.stylePreset ?? 'BORDERLANDS_INK';
   const title = opts.titleOverride ?? def.label.toUpperCase();
   const subtitle = opts.subtitleOverride ?? def.subtitle;
-  const isSim = !opts.mapSpec && !opts.newspaperSpec && isLiveSimScene(sceneId);
+  const activeNewspaperSpec =
+    opts.newspaperSpec ??
+    (isNewspaperSceneId(sceneId)
+      ? buildNewspaperSpecForScene(sceneId, opts.titleOverride || undefined)
+      : undefined);
+  const activeChartSpec =
+    opts.chartSpec ??
+    (isChartSceneId(sceneId)
+      ? buildChartSpecForScene(sceneId, opts.titleOverride || undefined, undefined, themes)
+      : undefined);
+  const isSim = !activeNewspaperSpec && !activeChartSpec && !opts.mapSpec && isLiveSimScene(sceneId);
   const resolvedCam = resolveCameraMode(opts.cameraMode);
 
   ctx.save();
   ctx.clearRect(0, 0, PRODUCTION_W, PRODUCTION_H);
   const burnInCaptions = opts.burnInCaptions ?? false;
-  if (opts.newspaperSpec) {
-    renderNewspaperBroadsheet(ctx, PRODUCTION_W, PRODUCTION_H, opts.newspaperSpec, animT);
+  if (activeNewspaperSpec) {
+    renderNewspaperBroadsheet(ctx, PRODUCTION_W, PRODUCTION_H, activeNewspaperSpec, animT);
+    applyBeatGradePostPass(ctx, opts.grade, animT, false);
+    if (burnInCaptions && (title || subtitle)) {
+      drawShortsVoCaption(ctx, title, subtitle, themes);
+    }
+  } else if (activeChartSpec) {
+    renderAnimatedChartBeat(
+      ctx,
+      PRODUCTION_W,
+      PRODUCTION_H,
+      activeChartSpec,
+      animT,
+      animDur,
+      themes,
+      activeStyle,
+    );
     applyBeatGradePostPass(ctx, opts.grade, animT, false);
     if (burnInCaptions && (title || subtitle)) {
       drawShortsVoCaption(ctx, title, subtitle, themes);
@@ -1005,7 +1040,13 @@ function drawBaseSceneWithOverlays(
         title,
         subtitle,
       },
-      { ...opts, stylePreset: activeStyle, sceneSpec: opts.sceneSpec ?? def.sceneSpec },
+      {
+        ...opts,
+        stylePreset: activeStyle,
+        sceneSpec: opts.sceneSpec ?? def.sceneSpec,
+        narration: opts.narration,
+        cameraMode: opts.cameraMode,
+      },
     );
     ctx.restore();
     applyStylePresetArchetypePostPass(ctx, activeStyle);
@@ -1054,9 +1095,20 @@ function buildShotRenderOpts(
   isBeatOne: boolean,
   pacing: PacingPresetId,
   voxStyle: VoxStyleConfig,
+  themes: ProductionThemes,
   scenarioId?: ScenarioId,
   burnInCaptions?: boolean,
 ): ProductionRenderOptions {
+  const newspaperSpec =
+    shot.newspaperSpec ??
+    (isNewspaperSceneId(shot.sceneId)
+      ? buildNewspaperSpecForScene(shot.sceneId, shot.voText)
+      : undefined);
+  const chartSpec =
+    shot.chartSpec ??
+    (isChartSceneId(shot.sceneId)
+      ? buildChartSpecForScene(shot.sceneId, shot.voText, undefined, themes)
+      : undefined);
   return {
     isBeatOne,
     durationOverride: dur,
@@ -1068,6 +1120,9 @@ function buildShotRenderOpts(
     grade: shot.grade,
     sceneSpec: shot.sceneSpec,
     mapSpec: shot.mapSpec,
+    newspaperSpec,
+    chartSpec,
+    narration: shot.voText,
     titleOverride: shot.voText
       ? activeVoCaptionChunk(shot.voText, localT, shot.voBuffer?.duration ?? dur)
       : '',
@@ -1099,7 +1154,17 @@ export function renderShotList(
       const local = Math.max(0, t - start);
       const isBeatOne = i === 0;
       const shotThemes = resolveShotThemes(shots[i], themes);
-      const baseOpts = buildShotRenderOpts(shots[i], local, dur, isBeatOne, pacing, voxStyle, scenarioId, burnInCaptions);
+      const baseOpts = buildShotRenderOpts(
+        shots[i],
+        local,
+        dur,
+        isBeatOne,
+        pacing,
+        voxStyle,
+        shotThemes,
+        scenarioId,
+        burnInCaptions,
+      );
 
       // Opening entry bleed-in on Beat 1
       renderProductionScene(ctx, shots[i].sceneId, local, shotThemes, {
@@ -1129,7 +1194,17 @@ export function renderShotList(
             nextShot.sceneId,
             nextLocal,
             nextThemes,
-            buildShotRenderOpts(nextShot, nextLocal, nextDur, false, pacing, voxStyle, scenarioId, burnInCaptions),
+            buildShotRenderOpts(
+              nextShot,
+              nextLocal,
+              nextDur,
+              false,
+              pacing,
+              voxStyle,
+              nextThemes,
+              scenarioId,
+              burnInCaptions,
+            ),
           );
 
           let matchCutAnchor: { x: number; y: number } | undefined;
@@ -1405,7 +1480,11 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
               : shot.mapSpec.unit === 'radar_sweep'
                 ? 'radar_ping'
                 : 'jet_flyby'
-          : shot.sfx;
+          : !shot.sfx && isNewspaperSceneId(def.id)
+            ? 'breaking_news'
+            : !shot.sfx && isChartSceneId(def.id)
+              ? 'defcon'
+              : shot.sfx;
       sound.scheduleSceneSfx(def.archetype, def.id, beatStart, beatDur, i === 0, mapSfx);
       if (shot.voBuffer) {
         sound.scheduleVoiceover(shot.voBuffer, beatStart + 0.08, {

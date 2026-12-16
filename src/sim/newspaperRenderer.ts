@@ -1,6 +1,225 @@
 import rough from 'roughjs';
 import type { NewspaperSpec } from './types';
 
+export const NEWSPAPER_SCENE_IDS = [
+  'NEWSPAPER_FLASH',
+  'NEWSPAPER_WAR',
+  'NEWSPAPER_PEACE',
+  'NEWSPAPER_CEASEFIRE',
+  'NEWSPAPER_TARIFFS',
+] as const;
+
+export type NewspaperSceneId = (typeof NEWSPAPER_SCENE_IDS)[number];
+
+const NEWSPAPER_SCENE_SET = new Set<string>(NEWSPAPER_SCENE_IDS);
+
+export function isNewspaperSceneId(sceneId?: string): boolean {
+  if (!sceneId) return false;
+  return NEWSPAPER_SCENE_SET.has(sceneId.trim().toUpperCase());
+}
+
+function splitScriptSentences(text: string): string[] {
+  return text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function deriveHeadlineFromText(text: string, fallbackHeadline: string): string {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return fallbackHeadline;
+  const firstClause = cleaned.split(/[.!?—:;]/)[0]?.trim() || cleaned;
+  const words = firstClause.split(/\s+/);
+  if (words.length <= 7) return firstClause.toUpperCase();
+  return `${words.slice(0, 7).join(' ').toUpperCase()}`;
+}
+
+export function buildNewspaperSpecForScene(
+  sceneId: string,
+  narration?: string,
+  titleOverride?: string,
+): NewspaperSpec {
+  const norm = sceneId.trim().toUpperCase();
+  const script = (narration ?? '').replace(/\s+/g, ' ').trim();
+
+  const defaults: Record<
+    string,
+    {
+      masthead: string;
+      stamp: string;
+      dateline: string;
+      edition: string;
+      headline: string;
+      subhead: string;
+      sideHeading: string;
+      sideBody: string;
+      bodyLeft: string;
+      bodyRight: string;
+      photoCaption: string;
+    }
+  > = {
+    NEWSPAPER_FLASH: {
+      masthead: 'THE NATIONAL HERALD',
+      stamp: 'FLASH',
+      dateline: 'URGENT WIRE · CAPITAL BUREAU',
+      edition: 'SPECIAL FLASH EDITION',
+      headline: 'BORDER ALERT TRIGGERED AT DAWN',
+      subhead: 'FORWARD COMMANDS SHIFT TO HIGH READINESS AS RADARS LIGHT UP',
+      sideHeading: 'FLASH BULLETIN',
+      sideBody:
+        'Military hotlines activated across the sector within ninety seconds of initial early-warning contact while airspace advisories went live.',
+      bodyLeft:
+        'Automated perimeter sensors registered synchronized troop and radar activity before sunrise, prompting emergency readiness checks across airfields.',
+      bodyRight:
+        'Senior defense aides convened behind closed doors as regional capitals monitored telemetry feeds and diplomatic backchannels.',
+      photoCaption: 'FIG 1. — Forward ridge thermal sweep captured 05:59 local.',
+    },
+    NEWSPAPER_WAR: {
+      masthead: 'THE GLOBAL DISPATCH',
+      stamp: 'WAR ALERT',
+      dateline: 'RED EDITION · JOINT COMMAND',
+      edition: 'WAR MOBILIZATION EXTRA',
+      headline: 'FULL COMBAT MOBILIZATION ORDERED',
+      subhead: 'ARMORED COLUMNS AND INTERCEPTOR WINGS DEPLOY TO FORWARD SECTORS',
+      sideHeading: 'WAR DESK',
+      sideBody:
+        'Reserve brigades received immediate movement orders while coastal defense batteries and air-defense umbrellas armed live seekers.',
+      bodyLeft:
+        'Heavy armor columns rolled onto arterial highways before daylight as artillery regiments established forward firing corridors along the ridge.',
+      bodyRight:
+        'Civilian aviation corridors were cleared across contested airspace while naval task forces departed home ports under radio silence.',
+      photoCaption: 'FIG 1. — Armored vanguard column crossing forward sector ridge.',
+    },
+    NEWSPAPER_PEACE: {
+      masthead: 'THE DIPLOMATIC CHRONICLE',
+      stamp: 'PEACE ACCORD',
+      dateline: 'GENEVA & CAPITAL WIRE',
+      edition: 'HISTORIC ACCORD EDITION',
+      headline: 'PEACE ACCORD SIGNED AFTER TALKS',
+      subhead: 'ENVOYS LOCK IN PHASED TROOP PULLBACK AND JOINT VERIFICATION',
+      sideHeading: 'ACCORD TERMS',
+      sideBody:
+        'Both delegations endorsed a staged disengagement corridor monitored by neutral observers and uninterrupted diplomatic hotlines.',
+      bodyLeft:
+        'After marathon overnight negotiations, envoys initialed a comprehensive peace framework halting offensive deployments across all sectors.',
+      bodyRight:
+        'Markets rallied sharply on news of the settlement as border checkpoints prepared to reopen for commercial transit and relief convoys.',
+      photoCaption: 'FIG 1. — Signing chamber following marathon diplomatic talks.',
+    },
+    NEWSPAPER_CEASEFIRE: {
+      masthead: 'THE WORLD OBSERVER',
+      stamp: 'CEASEFIRE',
+      dateline: 'FRONT LINE WIRE · 06:00 HRS',
+      edition: 'TRUCE BULLETIN',
+      headline: 'CEASEFIRE HOLDS ALONG FRONT LINE',
+      subhead: 'ARTILLERY FALLS SILENT AS MONITORED DISENGAGEMENT BEGINS',
+      sideHeading: 'TRUCE WATCH',
+      sideBody:
+        'Field commanders confirmed guns fell quiet at the agreed hour, allowing medical convoys and repair crews into buffer zones.',
+      bodyLeft:
+        'Under an internationally brokered truce, opposing batteries stood down along the valley corridor while liaison teams verified positions.',
+      bodyRight:
+        'Displaced families awaited clearance near highway checkpoints as power and water crews assessed damaged substations.',
+      photoCaption: 'FIG 1. — Silent ridge sector at dawn under ceasefire monitor.',
+    },
+    NEWSPAPER_TARIFFS: {
+      masthead: 'THE FINANCIAL SENTINEL',
+      stamp: 'TARIFFS',
+      dateline: 'TRADE & SANCTIONS DESK',
+      edition: 'MARKETS & TRADE EXTRA',
+      headline: 'SWEEPING NEW TARIFFS SHAKE MARKETS',
+      subhead: 'RETALIATORY DUTIES HIT STRATEGIC IMPORTS AND SUPPLY CHAINS',
+      sideHeading: 'TRADE SHOCK',
+      sideBody:
+        'Exporters scrambled to reroute cargo manifests within hours of the tariff schedule taking effect across key maritime chokepoints.',
+      bodyLeft:
+        'Sweeping customs duties on industrial metals, semiconductors, and energy shipments triggered immediate volatility across global indices.',
+      bodyRight:
+        'Shipping insurers raised war-and-trade risk premiums as manufacturers braced for retaliatory countermeasures and port delays.',
+      photoCaption: 'FIG 1. — Container terminals impacted by new customs directives.',
+    },
+  };
+
+  const base = defaults[norm] ?? defaults.NEWSPAPER_FLASH;
+  const cleanTitle = titleOverride?.replace(/\s+/g, ' ').trim();
+  const headline = cleanTitle
+    ? cleanTitle.toUpperCase()
+    : script
+      ? deriveHeadlineFromText(script, base.headline)
+      : base.headline;
+
+  if (!script) {
+    return {
+      masthead: base.masthead,
+      edition: base.edition,
+      dateline: base.dateline,
+      headline,
+      subhead: base.subhead,
+      sideHeading: base.sideHeading,
+      sideBody: base.sideBody,
+      bodyLeft: base.bodyLeft,
+      bodyRight: base.bodyRight,
+      photoCaption: base.photoCaption,
+      stamp: base.stamp,
+    };
+  }
+
+  const sentences = splitScriptSentences(script);
+  const words = script.split(/\s+/);
+  let bodyLeft = base.bodyLeft;
+  let bodyRight = base.bodyRight;
+  let sideBody = base.sideBody;
+  let subhead = base.subhead;
+
+  if (sentences.length >= 3) {
+    subhead = sentences[0].toUpperCase();
+    sideBody = sentences[1];
+    const rest = sentences.slice(2).join(' ');
+    const mid = Math.ceil(rest.length / 2);
+    const splitAt = rest.indexOf(' ', mid);
+    if (splitAt > 0) {
+      bodyLeft = rest.slice(0, splitAt).trim();
+      bodyRight = rest.slice(splitAt + 1).trim() || base.bodyRight;
+    } else {
+      bodyLeft = rest;
+      bodyRight = sentences[0];
+    }
+  } else if (sentences.length === 2) {
+    subhead = sentences[0].toUpperCase();
+    sideBody = sentences[0];
+    bodyLeft = sentences[1];
+    bodyRight = `${sentences[0]} ${base.sideBody}`;
+  } else if (words.length > 10) {
+    const chunkA = Math.ceil(words.length * 0.45);
+    const chunkB = Math.ceil(words.length * 0.72);
+    subhead = `${words.slice(0, Math.min(10, words.length)).join(' ').toUpperCase()}`;
+    bodyLeft = words.slice(0, chunkA).join(' ');
+    bodyRight = words.slice(chunkA, chunkB).join(' ') || script;
+    sideBody = words.slice(chunkB).join(' ') || script;
+  } else {
+    subhead = script.toUpperCase();
+    sideBody = script;
+    bodyLeft = script;
+    bodyRight = base.bodyRight;
+  }
+
+  return {
+    masthead: base.masthead,
+    edition: base.edition,
+    dateline: base.dateline,
+    headline,
+    subhead,
+    sideHeading: base.sideHeading,
+    sideBody,
+    bodyLeft,
+    bodyRight,
+    photoCaption: base.photoCaption,
+    stamp: base.stamp,
+  };
+}
+
 const cache = new Map<string, HTMLCanvasElement>();
 
 function wrapTextLines(

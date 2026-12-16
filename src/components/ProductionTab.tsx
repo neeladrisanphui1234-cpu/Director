@@ -6,10 +6,12 @@ import {
   type BeatGrade,
   type CameraMode,
   type CapturedClip,
+  type ChartSpec,
   type Faction,
   type FactionTheme,
   type ForgeMapId,
   type ForgeUnitPreset,
+  type HardwareLoadoutOverride,
   type MapSpec,
   NewspaperSpec,
   type OpticsMode,
@@ -17,6 +19,17 @@ import {
   type SceneSpec,
   type StylePreset,
 } from '../sim/types';
+import {
+  COUNTRY_HARDWARE_PROFILES,
+  HARDWARE_LOADOUT_OPTIONS,
+  TACTICAL_LOADOUT_DOCTRINES,
+  countCustomHardwareOverrides,
+  resolveCountryHardware,
+  resolveCountryHardwareKey,
+  type HardwareSlotKey,
+} from '../sim/countryHardware';
+import { buildNewspaperSpecForScene, isNewspaperSceneId } from '../sim/newspaperRenderer';
+import { buildChartSpecForScene, isChartSceneId } from '../sim/chartRenderer';
 import {
   COUNTRIES,
   FACTION_PRESETS,
@@ -237,6 +250,7 @@ export function ProductionTab({
   // Mobile-first 3-step studio navigation
   const [activeTab, setActiveTab] = useState<StudioTabId>('build');
   const [showAdvancedBuild, setShowAdvancedBuild] = useState(false);
+  const [showLoadoutPanels, setShowLoadoutPanels] = useState(true);
   const [catalogVersion, setCatalogVersion] = useState(0);
   const [sceneQuery, setSceneQuery] = useState('');
   const [sceneGroupFilter, setSceneGroupFilter] = useState<SceneFilterGroup>('ALL');
@@ -352,9 +366,10 @@ export function ProductionTab({
   const activeTheater = useMemo(() => getProductionTheater(theaterId), [theaterId]);
   const activeScenarioRef = useRef<ScenarioId>(activeTheater.scenarioId);
   activeScenarioRef.current = activeTheater.scenarioId;
+  const manifestTheaterLockedRef = useRef(false);
 
   useEffect(() => {
-    if (!scenarioId) return;
+    if (!scenarioId || manifestTheaterLockedRef.current) return;
     const mapped = scenarioToTheater(scenarioId);
     setTheaterId(mapped);
     setVoxStyle((prev) => ({ ...prev, theaterLabel: getProductionTheater(mapped).mapHeader }));
@@ -594,7 +609,11 @@ export function ProductionTab({
                   : shot.mapSpec.unit === 'radar_sweep'
                     ? 'radar_ping'
                     : 'jet_flyby'
-              : shot.sfx;
+              : !shot.sfx && isNewspaperSceneId(sDef.id)
+                ? 'breaking_news'
+                : !shot.sfx && isChartSceneId(sDef.id)
+                  ? 'defcon'
+                  : shot.sfx;
           sound.scheduleSceneSfx(
             sDef.archetype,
             sDef.id,
@@ -629,12 +648,18 @@ export function ProductionTab({
         sound.setMuted(false);
         sound.setNoVoSfxBoost(true);
         const remainingDur = Math.max(0.4, dur - t);
+        const inferredSingleSfx = isNewspaperSceneId(sDef.id)
+          ? 'breaking_news'
+          : isChartSceneId(sDef.id)
+            ? 'defcon'
+            : undefined;
         sound.scheduleSceneSfx(
           sDef.archetype,
           sDef.id,
           actx.currentTime + 0.01,
           remainingDur,
           t < 0.25,
+          inferredSingleSfx,
         );
       }
     },
@@ -711,6 +736,7 @@ export function ProductionTab({
   }, [open, total, drawFrame, stopPreviewVo]);
 
   const handleSelectTheater = (id: ProductionTheaterId) => {
+    manifestTheaterLockedRef.current = false;
     const t = getProductionTheater(id);
     setTheaterId(id);
     setVoxStyle((prev) => ({ ...prev, theaterLabel: t.mapHeader }));
@@ -744,6 +770,57 @@ export function ProductionTab({
     });
     setCountryPickerSide(null);
     setCountryQuery('');
+  };
+
+  const handleHardwareSlotChange = (side: Faction, slot: HardwareSlotKey, value: string) => {
+    const current = themesRef.current[side];
+    const nativeHw = COUNTRY_HARDWARE_PROFILES[resolveCountryHardwareKey(current)];
+    const nextHardware: HardwareLoadoutOverride = { ...(current.hardware ?? {}) };
+    if (value === nativeHw[slot]) {
+      delete nextHardware[slot];
+    } else {
+      (nextHardware as Record<HardwareSlotKey, string>)[slot] = value;
+    }
+    const hasAny = Object.keys(nextHardware).length > 0;
+    applyThemesUpdate({
+      ...themesRef.current,
+      [side]: {
+        ...current,
+        hardware: hasAny ? nextHardware : undefined,
+      },
+    });
+  };
+
+  const handleApplyDoctrine = (side: Faction, loadout: HardwareLoadoutOverride) => {
+    const current = themesRef.current[side];
+    const nativeHw = COUNTRY_HARDWARE_PROFILES[resolveCountryHardwareKey(current)];
+    const cleaned: HardwareLoadoutOverride = {};
+    (Object.keys(loadout) as HardwareSlotKey[]).forEach((slot) => {
+      const val = loadout[slot];
+      if (val && val !== nativeHw[slot]) {
+        (cleaned as Record<HardwareSlotKey, string>)[slot] = val;
+      }
+    });
+    const hasAny = Object.keys(cleaned).length > 0;
+    applyThemesUpdate({
+      ...themesRef.current,
+      [side]: {
+        ...current,
+        hardware: hasAny ? cleaned : undefined,
+      },
+    });
+  };
+
+  const handleResetHardware = (side: Faction) => {
+    const current = themesRef.current[side];
+    if (!current.hardware) return;
+    applyThemesUpdate({
+      ...themesRef.current,
+      [side]: {
+        ...current,
+        hardware: undefined,
+      },
+    });
   };
 
   const filteredCountries = useMemo(
@@ -827,6 +904,9 @@ export function ProductionTab({
             theater?: string;
             stylePreset?: string;
             silent?: boolean;
+            hardwareA?: HardwareLoadoutOverride;
+            hardwareB?: HardwareLoadoutOverride;
+            hardware?: Partial<Record<Faction, HardwareLoadoutOverride>>;
             beats?: Array<{
               sceneId?: string;
               durationSec?: number;
@@ -839,6 +919,7 @@ export function ProductionTab({
               sceneSpec?: SceneSpec;
               mapSpec?: MapSpec;
               newspaperSpec?: NewspaperSpec;
+              chartSpec?: ChartSpec;
             }>;
           };
 
@@ -848,26 +929,69 @@ export function ProductionTab({
             onStylePresetChange?.(manifestStyle);
           }
 
+          const beats = Array.isArray(manifest.beats) ? manifest.beats : [];
+          const firstBeatFlags =
+            beats[0] && Array.isArray(beats[0].flags) && beats[0].flags.length
+              ? beats[0].flags.map((f) => String(f).trim()).filter(Boolean)
+              : [];
+
           const rootFlagA =
             (Array.isArray(manifest.flags) && manifest.flags[0] ? String(manifest.flags[0]) : undefined) ??
-            manifest.factionA;
+            manifest.factionA ??
+            firstBeatFlags[0];
           const rootFlagB =
             (Array.isArray(manifest.flags) && manifest.flags[1] ? String(manifest.flags[1]) : undefined) ??
-            manifest.factionB;
+            manifest.factionB ??
+            firstBeatFlags[1];
+
+          const manifestHwA = manifest.hardwareA ?? manifest.hardware?.blue;
+          const manifestHwB = manifest.hardwareB ?? manifest.hardware?.red;
 
           if (rootFlagA) {
             const resolvedA = resolveFactionTheme(rootFlagA);
             if (resolvedA) {
-              nextThemes = { ...nextThemes, blue: resolvedA };
+              const keepExistingHw =
+                !manifestHwA && resolvedA.id === themesRef.current.blue.id
+                  ? themesRef.current.blue.hardware
+                  : undefined;
+              nextThemes = {
+                ...nextThemes,
+                blue: {
+                  ...resolvedA,
+                  hardware: manifestHwA ?? keepExistingHw,
+                },
+              };
               themesChanged = true;
             }
+          } else if (manifestHwA) {
+            nextThemes = {
+              ...nextThemes,
+              blue: { ...nextThemes.blue, hardware: manifestHwA },
+            };
+            themesChanged = true;
           }
           if (rootFlagB) {
             const resolvedB = resolveFactionTheme(rootFlagB);
             if (resolvedB) {
-              nextThemes = { ...nextThemes, red: resolvedB };
+              const keepExistingHw =
+                !manifestHwB && resolvedB.id === themesRef.current.red.id
+                  ? themesRef.current.red.hardware
+                  : undefined;
+              nextThemes = {
+                ...nextThemes,
+                red: {
+                  ...resolvedB,
+                  hardware: manifestHwB ?? keepExistingHw,
+                },
+              };
               themesChanged = true;
             }
+          } else if (manifestHwB) {
+            nextThemes = {
+              ...nextThemes,
+              red: { ...nextThemes.red, hardware: manifestHwB },
+            };
+            themesChanged = true;
           }
 
           const resolvedBannerLabel = manifest.theaterLabel?.trim() || manifest.title?.trim();
@@ -877,23 +1001,58 @@ export function ProductionTab({
             if (resolvedTheater) {
               setTheaterId(resolvedTheater);
               const tDef = getProductionTheater(resolvedTheater);
+              if (resolvedBannerLabel) {
+                manifestTheaterLockedRef.current = true;
+              }
+              const nextBanner = resolvedBannerLabel || tDef.mapHeader;
+              voxStyleRef.current = { ...voxStyleRef.current, theaterLabel: nextBanner };
               setVoxStyle((prev) => ({
                 ...prev,
-                theaterLabel: resolvedBannerLabel || tDef.mapHeader,
+                theaterLabel: nextBanner,
               }));
               if (!rootFlagA && tDef.defaultBlueIso) {
-                nextThemes = { ...nextThemes, blue: countryToFactionTheme(tDef.defaultBlueIso) };
+                nextThemes = {
+                  ...nextThemes,
+                  blue: {
+                    ...countryToFactionTheme(tDef.defaultBlueIso),
+                    hardware: manifestHwA,
+                  },
+                };
                 themesChanged = true;
               }
               if (!rootFlagB && tDef.defaultRedIso) {
-                nextThemes = { ...nextThemes, red: countryToFactionTheme(tDef.defaultRedIso) };
+                nextThemes = {
+                  ...nextThemes,
+                  red: {
+                    ...countryToFactionTheme(tDef.defaultRedIso),
+                    hardware: manifestHwB,
+                  },
+                };
                 themesChanged = true;
               }
-            } else if (resolvedBannerLabel) {
-              setVoxStyle((prev) => ({ ...prev, theaterLabel: resolvedBannerLabel }));
+            } else {
+              manifestTheaterLockedRef.current = true;
+              setTheaterId('global_custom');
+              const nextBanner =
+                resolvedBannerLabel ||
+                `${nextThemes.blue.name.toUpperCase()} VS ${nextThemes.red.name.toUpperCase()}`;
+              voxStyleRef.current = { ...voxStyleRef.current, theaterLabel: nextBanner };
+              setVoxStyle((prev) => ({
+                ...prev,
+                theaterLabel: nextBanner,
+              }));
             }
-          } else if (resolvedBannerLabel) {
-            setVoxStyle((prev) => ({ ...prev, theaterLabel: resolvedBannerLabel }));
+          } else if (resolvedBannerLabel || rootFlagA || rootFlagB) {
+            manifestTheaterLockedRef.current = true;
+            setTheaterId('global_custom');
+            const nextBanner =
+              resolvedBannerLabel ||
+              `${nextThemes.blue.name.toUpperCase()} VS ${nextThemes.red.name.toUpperCase()}`;
+            voxStyleRef.current = { ...voxStyleRef.current, theaterLabel: nextBanner };
+            setVoxStyle((prev) => ({
+              ...prev,
+              theaterLabel: nextBanner,
+            }));
           }
 
           if (themesChanged) {
@@ -906,7 +1065,6 @@ export function ProductionTab({
           }
 
           const rootFlagPair = [rootFlagA, rootFlagB].filter((x): x is string => Boolean(x));
-          const beats = Array.isArray(manifest.beats) ? manifest.beats : [];
           for (let i = 0; i < beats.length; i++) {
             const beat = beats[i];
             const narrationText = (beat.voText ?? beat.narration)?.trim() || undefined;
@@ -928,6 +1086,16 @@ export function ProductionTab({
               composedCount += 1;
             }
             const hasDur = typeof beat.durationSec === 'number' && Number.isFinite(beat.durationSec);
+            const autoNewspaperSpec =
+              beat.newspaperSpec ??
+              (isNewspaperSceneId(resolved.def.id)
+                ? buildNewspaperSpecForScene(resolved.def.id, narrationText)
+                : undefined);
+            const autoChartSpec =
+              beat.chartSpec ??
+              (isChartSceneId(resolved.def.id)
+                ? buildChartSpecForScene(resolved.def.id, narrationText, undefined, nextThemes)
+                : undefined);
             newShots.push({
               sceneId: resolved.def.id,
               beatNumber: i + 1,
@@ -939,7 +1107,8 @@ export function ProductionTab({
               sfx: beat.sfx?.trim() || undefined,
               sceneSpec: beat.sceneSpec ?? resolved.def.sceneSpec,
               mapSpec: beat.mapSpec,
-              newspaperSpec: beat.newspaperSpec,
+              newspaperSpec: autoNewspaperSpec,
+              chartSpec: autoChartSpec,
               voText: narrationText,
             });
           }
@@ -1042,6 +1211,12 @@ export function ProductionTab({
             cameraMode,
             grade,
             sceneSpec: composedSceneSpec,
+            newspaperSpec: isNewspaperSceneId(matchedSceneId)
+              ? buildNewspaperSpecForScene(matchedSceneId, cleanedVo || undefined)
+              : undefined,
+            chartSpec: isChartSceneId(matchedSceneId)
+              ? buildChartSpecForScene(matchedSceneId, cleanedVo || undefined, undefined, nextThemes)
+              : undefined,
             voText: cleanedVo || undefined,
           });
         }
@@ -1286,6 +1461,8 @@ export function ProductionTab({
           grade: beat.grade,
           sceneSpec: beat.sceneSpec,
           mapSpec: beat.mapSpec,
+          newspaperSpec: beat.newspaperSpec,
+          chartSpec: beat.chartSpec,
           titleOverride: beat.voText ? activeVoCaptionChunk(beat.voText, beatDur * 0.4, beatDur) : '',
           subtitleOverride: '',
         });
@@ -2012,6 +2189,170 @@ export function ProductionTab({
                           </div>
                         </div>
                       </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Custom Unit Loadout Customization Panels */}
+                <section className="space-y-3 rounded-xl border border-white/10 bg-slate-900/55 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-semibold text-slate-200">
+                        Custom Unit Loadout Panels
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        {`${localThemes.blue.name}: ${
+                          countCustomHardwareOverrides(localThemes.blue) > 0
+                            ? `${countCustomHardwareOverrides(localThemes.blue)} custom`
+                            : 'native'
+                        } · ${localThemes.red.name}: ${
+                          countCustomHardwareOverrides(localThemes.red) > 0
+                            ? `${countCustomHardwareOverrides(localThemes.red)} custom`
+                            : 'native'
+                        }`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowLoadoutPanels((v) => !v)}
+                      className="min-h-[34px] rounded-lg border border-white/15 bg-white/5 px-2.5 text-[11px] font-medium text-slate-300 hover:bg-white/15"
+                    >
+                      {showLoadoutPanels ? 'Hide Loadouts' : 'Customize Hardware'}
+                    </button>
+                  </div>
+
+                  {showLoadoutPanels && (
+                    <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                      {(['blue', 'red'] as Faction[]).map((side) => {
+                        const theme = localThemes[side];
+                        const flag = side === 'blue' ? blueFlag : redFlag;
+                        const activeHw = resolveCountryHardware(theme);
+                        const nativeHw = COUNTRY_HARDWARE_PROFILES[resolveCountryHardwareKey(theme)];
+                        const overrideCount = countCustomHardwareOverrides(theme);
+                        const isBlue = side === 'blue';
+
+                        const slotConfigs: Array<{
+                          slot: HardwareSlotKey;
+                          label: string;
+                          options: Array<{ id: string; label: string }>;
+                        }> = [
+                          { slot: 'fighter', label: 'Fighter Jet', options: HARDWARE_LOADOUT_OPTIONS.fighter },
+                          { slot: 'tank', label: 'Main Battle Tank', options: HARDWARE_LOADOUT_OPTIONS.tank },
+                          { slot: 'sam', label: 'Air Defense (SAM)', options: HARDWARE_LOADOUT_OPTIONS.sam },
+                          { slot: 'missile', label: 'Strike Missile', options: HARDWARE_LOADOUT_OPTIONS.missile },
+                          { slot: 'ship', label: 'Capital Ship', options: HARDWARE_LOADOUT_OPTIONS.ship },
+                          { slot: 'sub', label: 'Submarine', options: HARDWARE_LOADOUT_OPTIONS.sub },
+                          { slot: 'bomber', label: 'Heavy Bomber', options: HARDWARE_LOADOUT_OPTIONS.bomber },
+                        ];
+
+                        return (
+                          <div
+                            key={side}
+                            className={`space-y-2.5 rounded-xl border p-3 ${
+                              isBlue
+                                ? 'border-sky-400/25 bg-sky-950/20'
+                                : 'border-rose-400/25 bg-rose-950/20'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <MiniFlagSvg
+                                  flag={flag}
+                                  fallbackPrimary={theme.primary}
+                                  fallbackAccent={theme.armorHighlight}
+                                  className="h-4 w-6 shrink-0 rounded-[2px]"
+                                />
+                                <div className="min-w-0">
+                                  <div
+                                    className={`text-[10px] font-semibold uppercase tracking-wider ${
+                                      isBlue ? 'text-sky-300' : 'text-rose-300'
+                                    }`}
+                                  >
+                                    {isBlue ? 'Force A Deployment' : 'Force B Deployment'}
+                                  </div>
+                                  <div className="truncate text-xs font-semibold text-white">
+                                    {theme.name} · {overrideCount > 0 ? `${overrideCount} custom` : 'Native arsenal'}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                disabled={exporting || overrideCount === 0}
+                                onClick={() => handleResetHardware(side)}
+                                className="min-h-[30px] rounded-lg border border-white/15 bg-black/35 px-2.5 text-[11px] font-medium text-slate-200 transition hover:bg-white/10 disabled:opacity-40"
+                              >
+                                Reset Native
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1">
+                              {TACTICAL_LOADOUT_DOCTRINES.map((doctrine) => {
+                                const isNativeDoctrine = doctrine.id === 'native';
+                                const isDoctrineMatch = isNativeDoctrine
+                                  ? overrideCount === 0
+                                  : (Object.keys(doctrine.loadout) as HardwareSlotKey[]).every(
+                                      (k) => activeHw[k] === doctrine.loadout[k],
+                                    );
+                                return (
+                                  <button
+                                    key={`${side}-${doctrine.id}`}
+                                    type="button"
+                                    disabled={exporting}
+                                    onClick={() => handleApplyDoctrine(side, doctrine.loadout)}
+                                    className={`min-h-[28px] rounded-md border px-2 text-[10px] font-medium transition ${
+                                      isDoctrineMatch
+                                        ? isBlue
+                                          ? 'border-sky-400/70 bg-sky-500/20 text-white'
+                                          : 'border-rose-400/70 bg-rose-500/20 text-white'
+                                        : 'border-white/10 bg-black/35 text-slate-300 hover:bg-white/10'
+                                    }`}
+                                  >
+                                    {doctrine.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {slotConfigs.map(({ slot, label, options }) => {
+                                const currentVal = activeHw[slot];
+                                const isCustomized = currentVal !== nativeHw[slot];
+                                return (
+                                  <label key={`${side}-${slot}`} className="block space-y-1">
+                                    <div className="flex items-center justify-between gap-1 text-[10px] font-medium text-slate-300">
+                                      <span>{label}</span>
+                                      {isCustomized && (
+                                        <span className={isBlue ? 'text-sky-300' : 'text-rose-300'}>
+                                          Custom
+                                        </span>
+                                      )}
+                                    </div>
+                                    <select
+                                      value={currentVal}
+                                      disabled={exporting}
+                                      onChange={(e) => handleHardwareSlotChange(side, slot, e.target.value)}
+                                      className={`min-h-[36px] w-full rounded-lg border px-2 text-[11px] text-white outline-none transition ${
+                                        isCustomized
+                                          ? isBlue
+                                            ? 'border-sky-400/60 bg-slate-950/90'
+                                            : 'border-rose-400/60 bg-slate-950/90'
+                                          : 'border-white/15 bg-black/55'
+                                      }`}
+                                    >
+                                      {options.map((opt) => (
+                                        <option key={opt.id} value={opt.id}>
+                                          {opt.id === nativeHw[slot] ? `${opt.label} ★` : opt.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </section>
