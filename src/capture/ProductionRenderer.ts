@@ -18,6 +18,7 @@ import {
   type SceneSpec,
   type SfxTier,
   type StylePreset,
+  type OutcomeVariant,
   type VisualFilterMode,
 } from '../sim/types';
 import { buildNewspaperSpecForScene, isNewspaperSceneId, renderNewspaperBroadsheet } from '../sim/newspaperRenderer';
@@ -226,6 +227,7 @@ export interface ProductionRenderOptions extends SceneRenderOptions {
   clipStartSec?: number;
   clipEndSec?: number;
   visualFilter?: VisualFilterMode;
+  outcomeVariant?: OutcomeVariant;
   debrisStyle?: MaterialDebrisStyle;
   captionPos?: CaptionPositionMode;
   glitch?: boolean;
@@ -247,6 +249,7 @@ export interface ShotCue {
   clipEndSec?: number;
   /** Optional post visual filter override ("none" | "nvg_green" | "thermal_flir" | "gritty_16mm" | "comic_contrast" | "desaturated_flashback"). */
   visualFilter?: VisualFilterMode;
+  outcomeVariant?: OutcomeVariant;
   /** Optional material-specific debris style override. */
   debrisStyle?: MaterialDebrisStyle;
   /** Caption placement: defaults strictly to "top" (y=0.15 below HUD) rather than "bottom". */
@@ -1320,6 +1323,7 @@ function drawBaseSceneWithOverlays(
       narration: opts.narration,
       cameraMode: opts.cameraMode,
       visualFilter: activeVisualFilter,
+      outcomeVariant: opts.outcomeVariant,
       debrisStyle: opts.debrisStyle,
       captionPos: activeCaptionPos,
       glitch: activeGlitch,
