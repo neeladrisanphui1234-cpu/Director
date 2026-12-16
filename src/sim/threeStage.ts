@@ -1984,12 +1984,12 @@ function getUnitPaintTexture(kind: 'jet_a' | 'jet_b' | 'uniform_a' | 'uniform_b'
   bunkerBody.castShadow = true;
   bunkerBody.receiveShadow = true;
   missileTargetBunker.add(bunkerBody);
-  const radarDish = new THREE.Mesh(
+  const bunkerDish = new THREE.Mesh(
     new THREE.CylinderGeometry(0.9, 0.25, 0.6, 12),
     new THREE.MeshToonMaterial({ color: '#94a3b8', gradientMap: getToonGradientMap() }),
   );
-  radarDish.position.set(0, 2.8, 0);
-  missileTargetBunker.add(radarDish);
+  bunkerDish.position.set(0, 2.8, 0);
+  missileTargetBunker.add(bunkerDish);
   missileGroup.add(missileTargetBunker);
 
   // --- 2. JET_DOGFIGHT_3D Rig ---
@@ -2216,75 +2216,6 @@ function getUnitPaintTexture(kind: 'jet_a' | 'jet_b' | 'uniform_a' | 'uniform_b'
   satScanCone.position.set(0, -5.8, 0);
   satCraft.add(satScanCone);
 
-  world = {
-    scene,
-    camera,
-    hemiLight,
-    sunLight,
-    rimLight,
-    skyMesh,
-    skyMat,
-    groundMesh,
-    groundMat,
-    roadMesh,
-    roadMat,
-    ridgeGroup,
-    ridgeMat,
-    blueTankA,
-    blueTankB,
-    blueTankC,
-    redTankA,
-    chopper,
-    cargoPlane,
-    battalion,
-    bridgeRig,
-    destroyerRig,
-    urbanRig,
-    rpgShooterGroup,
-    rpgRocket,
-    tracerMesh,
-    flashMesh,
-    explosionMesh,
-    explosionMat,
-    shockRing,
-    shockRingMat,
-    smokeInst,
-    smokeMat,
-    sparksInst,
-    sparksMat,
-    volPlumeInst,
-    volPlumeOutInst,
-    trackDustInst,
-    trackDustOutInst,
-    trackDustMat,
-    waterPlumeInst,
-    waterPlumeOutInst,
-    ciwsTracerInst,
-    wreckGroup,
-    missileGroup,
-    missileBody,
-    missileFlame,
-    missileTargetBunker,
-    jetDogfightGroup,
-    jetA,
-    jetB,
-    refineryGroup,
-    trenchGroup,
-    trenchMortarTube,
-    trenchRound,
-    flagRaiseGroup,
-    flagCloth,
-    flagClothMat,
-    squadGroup,
-    squadSoldiers,
-    squadMuzzles,
-    subGroup,
-    subHull,
-    subTorpedo,
-    subTargetShip,
-    satGroup,
-    satCraft,
-
   // Universal Modular 3D Props (ICBM Silo, Radar/Laser, Drone Swarm, Bunker Gate, Power Grid)
   const siloGroup = new THREE.Group();
   siloGroup.visible = false;
@@ -2423,10 +2354,94 @@ function getUnitPaintTexture(kind: 'jet_a' | 'jet_b' | 'uniform_a' | 'uniform_b'
     gridArcs.push(arc);
   }
 
+  const created: ThreeStageWorld = {
+    scene,
+    camera,
+    hemiLight,
+    sunLight,
+    rimLight,
+    skyMesh,
+    skyMat,
+    groundMesh,
+    groundMat,
+    roadMesh,
+    roadMat,
+    ridgeGroup,
+    ridgeMat,
+    blueTankA,
+    blueTankB,
+    blueTankC,
+    redTankA,
+    chopper,
+    cargoPlane,
+    battalion,
+    bridgeRig,
+    destroyerRig,
+    urbanRig,
+    rpgShooterGroup,
+    rpgRocket,
+    tracerMesh,
+    flashMesh,
+    explosionMesh,
+    explosionMat,
+    shockRing,
+    shockRingMat,
+    smokeInst,
+    smokeMat,
+    sparksInst,
+    sparksMat,
+    volPlumeInst,
+    volPlumeOutInst,
+    trackDustInst,
+    trackDustOutInst,
+    trackDustMat,
+    waterPlumeInst,
+    waterPlumeOutInst,
+    ciwsTracerInst,
+    wreckGroup,
+    missileGroup,
+    missileBody,
+    missileFlame,
+    missileTargetBunker,
+    jetDogfightGroup,
+    jetA,
+    jetB,
+    refineryGroup,
+    trenchGroup,
+    trenchMortarTube,
+    trenchRound,
+    flagRaiseGroup,
+    flagCloth,
+    flagClothMat,
+    squadGroup,
+    squadSoldiers,
+    squadMuzzles,
+    subGroup,
+    subHull,
+    subTorpedo,
+    subTargetShip,
+    satGroup,
+    satCraft,
     satScanCone,
     satEarth,
+    siloGroup,
+    siloDoorL,
+    siloDoorR,
+    siloMissile,
+    siloExhaust,
+    radarGroup,
+    radarDish,
+    laserBeam,
+    droneSwarmInst,
+    bunkerGateGroup,
+    bunkerDoorL,
+    bunkerDoorR,
+    bunkerBeacon,
+    powerGridGroup,
+    gridArcs,
   };
-  return world;
+  world = created;
+  return created;
 }
 
 function resetStageVisibility(w: ThreeStageWorld): void {
@@ -2439,6 +2454,9 @@ function resetStageVisibility(w: ThreeStageWorld): void {
   w.chopper.root.visible = false;
   w.cargoPlane.root.visible = false;
   w.battalion.root.visible = false;
+  w.battalion.helmetInst.visible = true;
+  w.battalion.helmetOutInst.visible = true;
+  w.battalion.rifleInst.visible = true;
   w.bridgeRig.root.visible = false;
   w.destroyerRig.root.visible = false;
   w.urbanRig.root.visible = false;
@@ -3883,6 +3901,44 @@ function markBattalionDirty(rig: BattalionInstancedRig): void {
 
 
 
+function updateSmokeAndSparks(
+  w: ThreeStageWorld,
+  t: number,
+  riseProgress: number,
+  pos: { x: number; y: number; z: number },
+  colorHex: string,
+): void {
+  poseSmokeColumn(w, pos.x, pos.y, pos.z, t, riseProgress, 14, 1.05);
+  poseSparksBurst(w, pos.x, pos.y, pos.z, (t * 1.4) % 1, 22, colorHex, 4.5);
+}
+
+function triggerBlastVisual(
+  w: ThreeStageWorld,
+  expU: number,
+  x: number,
+  y: number,
+  z: number,
+  colorHex: string,
+  maxRadius: number,
+): void {
+  const p = clamp01(expU);
+  if (p < 0.75) {
+    const bp = p / 0.75;
+    w.explosionMesh.visible = true;
+    w.explosionMat.color.set(colorHex);
+    w.explosionMat.opacity = 0.92 * (1 - bp * 0.7);
+    w.explosionMesh.position.set(x, y, z);
+    w.explosionMesh.scale.setScalar((0.6 + bp * 1.6) * (maxRadius / 10));
+
+    w.shockRing.visible = true;
+    w.shockRing.position.set(x, y, z);
+    w.shockRing.lookAt(w.camera.position);
+    w.shockRing.scale.setScalar(1.0 + bp * maxRadius * 0.45);
+    w.shockRingMat.opacity = 0.95 * (1 - bp);
+  }
+  poseVolumetricPlume(w, x, y, z, p * 4.0, p, 20, Math.max(1.0, maxRadius / 8.5));
+}
+
 function renderFpsBreachAndNightSquad3D(
   w: ThreeStageWorld,
   t: number,
@@ -3890,7 +3946,7 @@ function renderFpsBreachAndNightSquad3D(
   cameraPreset: CameraPresetMode,
 ): void {
   w.squadGroup.visible = true;
-  w.urbanRig.group.visible = true;
+  w.urbanRig.root.visible = true;
   // 4 soldiers stacked in tactical urban breach formation holding rifles aimed
   const offsets: Array<[number, number, number]> = [
     [-1.4, 0, 2.2],
@@ -4086,34 +4142,28 @@ function renderTrenchMortarBarrage3D(
   cameraPreset: CameraPresetMode,
 ): void {
   w.trenchGroup.visible = true;
-  w.battalion.group.visible = true;
+  w.battalion.root.visible = true;
   // Position a small mortar crew behind sandbag line
   const crewCount = 6;
-  w.battalion.torsoInst.count = crewCount;
-  w.battalion.headInst.count = crewCount;
-  w.battalion.rifleInst.count = crewCount;
-  w.battalion.legLInst.count = crewCount;
-  w.battalion.legRInst.count = crewCount;
-  w.battalion.shadowInst.count = crewCount;
-  const dummy = new THREE.Object3D();
+  const bTheme = themes.blue;
   for (let i = 0; i < crewCount; i++) {
-    dummy.position.set(-4.5 + i * 1.8, 0, 0.4 + (i % 2) * 0.9);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    w.battalion.torsoInst.setMatrixAt(i, dummy.matrix);
-    w.battalion.headInst.setMatrixAt(i, dummy.matrix);
-    w.battalion.rifleInst.setMatrixAt(i, dummy.matrix);
-    w.battalion.legLInst.setMatrixAt(i, dummy.matrix);
-    w.battalion.legRInst.setMatrixAt(i, dummy.matrix);
-    w.battalion.shadowInst.setMatrixAt(i, dummy.matrix);
+    updateSoldierInstance(
+      w.battalion,
+      i,
+      -4.5 + i * 1.8,
+      0,
+      0.4 + (i % 2) * 0.9,
+      Math.PI,
+      0.95,
+      t * 2.4 + i * 0.7,
+      bTheme.armor,
+      bTheme.armorHighlight,
+      '#44403c',
+      0.08,
+    );
   }
-  w.battalion.torsoInst.instanceMatrix.needsUpdate = true;
-  w.battalion.headInst.instanceMatrix.needsUpdate = true;
-  w.battalion.rifleInst.instanceMatrix.needsUpdate = true;
-  w.battalion.legLInst.instanceMatrix.needsUpdate = true;
-  w.battalion.legRInst.instanceMatrix.needsUpdate = true;
-  w.battalion.shadowInst.instanceMatrix.needsUpdate = true;
+  setBattalionCount(w.battalion, crewCount);
+  markBattalionDirty(w.battalion);
 
   if (u >= 0.25 && u < 0.72) {
     const arcU = (u - 0.25) / 0.47;
@@ -4132,7 +4182,6 @@ function renderTrenchMortarBarrage3D(
     w.camera.position.set(-4.2 + u * 2.2, 3.6, 8.8 - u * 1.4);
   }
   w.camera.lookAt(1.5, 2.2, -10.0);
-  void themes;
 }
 
 function renderCityCaptureFlagRaise3D(
@@ -4144,13 +4193,13 @@ function renderCityCaptureFlagRaise3D(
   cameraPreset: CameraPresetMode,
 ): void {
   w.flagRaiseGroup.visible = true;
-  w.urbanRig.group.visible = true;
-  w.blueTankA.group.visible = true;
-  applyTankFactionTexture(w.blueTankA, themes.A, era);
-  w.blueTankA.group.position.set(-5.2, 0, 2.4);
-  w.blueTankA.group.rotation.y = 0.35;
+  w.urbanRig.root.visible = true;
+  w.blueTankA.root.visible = true;
+  applyFactionToTankRig(w.blueTankA, themes.blue, era);
+  w.blueTankA.root.position.set(-5.2, 0, 2.4);
+  w.blueTankA.root.rotation.y = 0.35;
 
-  w.flagClothMat.color.set(themes.A.primary);
+  w.flagClothMat.color.set(themes.blue.primary);
   const hoistU = clamp01(u / 0.72);
   w.flagCloth.position.y = 2.6 + hoistU * 3.8;
   w.flagCloth.rotation.y = Math.sin(t * 5.2) * 0.14;
@@ -4184,9 +4233,9 @@ function applyBattalionOutfitMode(
   themes: Record<Faction, FactionTheme>,
 ): void {
   const b = stage.battalion;
-  const milColor = new THREE.Color(themes.A.hullMain || '#4d5d44');
+  const milColor = new THREE.Color(themes.blue.armor || '#4d5d44');
   const specColor = new THREE.Color('#1e293b');
-  for (let i = 0; i < b.count; i++) {
+  for (let i = 0; i < b.torsoInst.count; i++) {
     if (mode === 'civilian') {
       b.torsoInst.setColorAt(i, CIVILIAN_JACKET_PALETTE[i % CIVILIAN_JACKET_PALETTE.length]);
     } else if (mode === 'specops') {
@@ -4294,7 +4343,7 @@ function renderUniversalArchetype3D(
     for (let i = 0; i < stage.gridArcs.length; i++) {
       const flash = Math.sin(t * 28 + i * 2.1) > 0.45;
       stage.gridArcs[i].visible = flash;
-      stage.gridArcs[i].scale.setScalar(0.8 + Math.random() * 0.9);
+      stage.gridArcs[i].scale.setScalar(0.95 + Math.abs(Math.sin(t * 23 + i * 1.7)) * 0.65);
     }
     stage.camera.position.set(10 - u * 4, 5.5, 11);
     stage.camera.lookAt(0, 5.5, -5);

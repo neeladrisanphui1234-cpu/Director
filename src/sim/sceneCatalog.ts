@@ -338,7 +338,7 @@ const ROWS: Row[] = [
   ['TANK_FENDER_CAM', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dusk', 6, 'Tank Fender Cam', 'FENDER MOUNT · MAIN GUN RECOIL', 'Battlefield 1 style camera bolted to tank side fender looking past main barrel and spinning tracks toward enemy armor hit'],
   ['MISSILE_TRACER_CAM', 'AIR_ORBITAL', 'air_orbital', 'night', 6, 'Missile Tracer Cam', 'SEEKER POV · SAM BREACH', 'supersonic missile chase cam weaving past SAM interceptor bursts straight into target impact'],
   ['JET_DOGFIGHT_3D', 'AIR_ORBITAL', 'air_orbital', 'dusk', 6, 'Jet Dogfight 3D', 'WINGTIP CHASE · FLARE BREAK', 'delta-canard fighters banking through clouds, popping glowing flares and firing air-to-air missiles'],
-  ['FPS_BREACH_3D', 'SPEC_OPS', 'spec_ops_urban', 'night', 5, 'FPS Breach 3D', 'HELMET CAM · ROOM BREACH', 'first-person shoulder/visor camera attached to 4-man tactical squad breaching urban sector'],
+  ['FPS_BREACH_3D', 'INFANTRY_SPECOPS', 'spec_ops_urban', 'night', 5, 'FPS Breach 3D', 'HELMET CAM · ROOM BREACH', 'first-person shoulder/visor camera attached to 4-man tactical squad breaching urban sector'],
   ['VIDEO_CLIP', 'MEDIA_CYBER', 'cyber_economy', 'day', 5, 'Local Video Clip', 'EXTERNAL MP4 · TIMELINE SLICE', 'attached local MP4 or WebM video clip sliced cleanly across clipStartSec..clipEndSec with visual filter'],
 ];
 
