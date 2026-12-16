@@ -127,6 +127,7 @@ export function applyPacingToShots(shots: ShotCue[], pacing: PacingPresetId): Sh
 export type MapArrowStyle = 'curved_dashed' | 'bold_solid' | 'glowing_neon' | 'hidden';
 export type FactionBadgeStyle = 'vox_pill' | 'minimal_flag' | 'military_hud' | 'off';
 export type SceneTransitionStyle =
+  | 'hard_cut'
   | 'ink_bleed'
   | 'diagonal_wipe'
   | 'zoom_punch'
@@ -147,7 +148,7 @@ export interface VoxStyleConfig {
 export const DEFAULT_VOX_STYLE: VoxStyleConfig = {
   arrowStyle: 'hidden',
   badgeStyle: 'vox_pill',
-  transitionStyle: 'crossfade',
+  transitionStyle: 'hard_cut',
   stylePreset: 'BORDERLANDS_INK',
   era: 'MODERN',
   aspectRatio: '9:16',
@@ -236,6 +237,33 @@ export interface Mp4ExportProgress {
   message: string;
 }
 
+export type TimelineEventType =
+  | 'beat_cut'
+  | 'cannon_fire'
+  | 'rifle_burst'
+  | 'missile_launch'
+  | 'intercept_blast'
+  | 'rpg_hit'
+  | 'chopper_crash'
+  | 'flag_plant'
+  | 'newspaper_slam';
+
+export interface TimelineExportEvent {
+  timeSec: number;
+  type: TimelineEventType;
+  beatIndex: number;
+  sceneId: string;
+  detail?: string;
+}
+
+export interface ExportEventsManifest {
+  version: '1.0';
+  fps: number;
+  durationSec: number;
+  totalBeats: number;
+  events: TimelineExportEvent[];
+}
+
 export interface Mp4ExportOptions {
   shots: ShotCue[];
   themes: ProductionThemes;
@@ -250,6 +278,8 @@ export interface Mp4ExportOptions {
   audioPreset?: AudioPresetId;
   era?: HistoricalEra;
   aspectRatio?: AspectRatioMode;
+  /** Optional output filename (with or without .mp4) used to auto-download `<export_name>_events.json`. */
+  exportName?: string;
   signal?: AbortSignal;
   onProgress?: (p: Mp4ExportProgress) => void;
 }
@@ -262,12 +292,12 @@ export interface Mp4ExportResult {
   videoCodec: string;
   audioCodec: string | null;
   sampleRate: number;
+  events: TimelineExportEvent[];
+  eventsManifest: ExportEventsManifest;
 }
 
 export const PRODUCTION_W = SCENE_W;
 export const PRODUCTION_H = SCENE_H;
-const TRANSITION_SEC = 0.22;
-const MATCH_CUT_SEC = 0.30;
 const INK = '#090d16';
 
 let pooledTransitionCanvas: HTMLCanvasElement | null = null;
@@ -292,30 +322,6 @@ function getPooledCanvas(
   if (!pooledTransitionCtx) return null;
   pooledTransitionCtx.clearRect(0, 0, w, h);
   return { canvas: pooledTransitionCanvas, ctx: pooledTransitionCtx };
-}
-
-let pooledOutgoingCanvas: HTMLCanvasElement | null = null;
-let pooledOutgoingCtx: CanvasRenderingContext2D | null = null;
-
-function getOutgoingCanvas(
-  w = PRODUCTION_W,
-  h = PRODUCTION_H,
-): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
-  if (typeof document === 'undefined') return null;
-  if (!pooledOutgoingCanvas) {
-    pooledOutgoingCanvas = document.createElement('canvas');
-  }
-  if (pooledOutgoingCanvas.width !== w || pooledOutgoingCanvas.height !== h) {
-    pooledOutgoingCanvas.width = w;
-    pooledOutgoingCanvas.height = h;
-    pooledOutgoingCtx = pooledOutgoingCanvas.getContext('2d');
-  }
-  if (!pooledOutgoingCtx) {
-    pooledOutgoingCtx = pooledOutgoingCanvas.getContext('2d');
-  }
-  if (!pooledOutgoingCtx) return null;
-  pooledOutgoingCtx.clearRect(0, 0, w, h);
-  return { canvas: pooledOutgoingCanvas, ctx: pooledOutgoingCtx };
 }
 
 let pooledExportCanvas: HTMLCanvasElement | null = null;
@@ -416,9 +422,6 @@ export function clearPooledExportCanvases(): void {
   if (pooledTransitionCanvas && pooledTransitionCtx) {
     pooledTransitionCtx.clearRect(0, 0, pooledTransitionCanvas.width, pooledTransitionCanvas.height);
   }
-  if (pooledOutgoingCanvas && pooledOutgoingCtx) {
-    pooledOutgoingCtx.clearRect(0, 0, pooledOutgoingCanvas.width, pooledOutgoingCanvas.height);
-  }
   if (pooledArchetypeStageCanvas && pooledArchetypeStageCtx) {
     pooledArchetypeStageCtx.clearRect(0, 0, SCENE_W, SCENE_H);
   }
@@ -455,16 +458,6 @@ function getThumbCanvas(
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
-}
-
-function easeOutCubic(v: number): number {
-  const x = clamp01(v);
-  return 1 - (1 - x) * (1 - x) * (1 - x);
-}
-
-function easeInOutCubic(v: number): number {
-  const x = clamp01(v);
-  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
 function drawRoundedRect(
@@ -642,144 +635,6 @@ function drawVoxFactionBadges(
   ctx.restore();
 }
 
-/**
- * Renders the chosen Scene Transition / Bleed-In Animation between an outgoing canvas
- * (already drawn on `ctx`) and an incoming canvas (`incomingCanvas`) at progress `p` in [0, 1].
- */
-function compositeSceneTransition(
-  ctx: CanvasRenderingContext2D,
-  incomingCanvas: HTMLCanvasElement,
-  p: number,
-  style: SceneTransitionStyle,
-  themes: ProductionThemes,
-  matchCutAnchor?: { x: number; y: number },
-  outgoingCanvas?: HTMLCanvasElement,
-  w = PRODUCTION_W,
-  h = PRODUCTION_H,
-): void {
-  const u = clamp01(p);
-  const ease = easeOutCubic(u);
-
-  ctx.save();
-  switch (style) {
-    case 'match_cut_zoom': {
-      // 0.30s Ease-in-out match-cut zoom anchored at target map pin -> 2.5D scene settle
-      const io = easeInOutCubic(u);
-      const ax = matchCutAnchor?.x ?? w * 0.5;
-      const ay = matchCutAnchor?.y ?? h * 0.46;
-
-      if (outgoingCanvas) {
-        const outScale = 1 + io * 2.4;
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, 1 - io * 1.15);
-        ctx.translate(ax, ay);
-        ctx.scale(outScale, outScale);
-        ctx.drawImage(outgoingCanvas, -ax, -ay);
-        ctx.restore();
-      }
-
-      const inScale = 0.72 + io * 0.28;
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, io * 1.25);
-      ctx.translate(w * 0.5, h * 0.5);
-      ctx.scale(inScale, inScale);
-      ctx.drawImage(incomingCanvas, -w * 0.5, -h * 0.5);
-      ctx.restore();
-      break;
-    }
-
-    case 'ink_bleed': {
-      // Smooth multi-lobe reveal without any abrupt dark INK slam over the outgoing beat
-      const lobes: Array<[number, number, number]> = [
-        [w * 0.5, h * 0.48, 1.0],
-        [w * 0.18, h * 0.22, 0.85],
-        [w * 0.84, h * 0.28, 0.82],
-        [w * 0.24, h * 0.78, 0.86],
-        [w * 0.78, h * 0.76, 0.88],
-      ];
-      const maxR = Math.hypot(w, h) * 0.68;
-
-      ctx.save();
-      ctx.globalAlpha = 0.25 + 0.75 * ease;
-      ctx.beginPath();
-      for (const [lx, ly, mult] of lobes) {
-        const r = Math.max(0, (ease * 1.12 - (1 - mult) * 0.18) * maxR);
-        ctx.moveTo(lx + r, ly);
-        ctx.arc(lx, ly, r, 0, Math.PI * 2);
-      }
-      ctx.clip();
-      ctx.drawImage(incomingCanvas, 0, 0);
-      ctx.restore();
-      break;
-    }
-
-    case 'diagonal_wipe': {
-      const slant = 340;
-      const edgeX = -slant + ease * (w + slant * 2);
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(edgeX, 0);
-      ctx.lineTo(edgeX - slant, h);
-      ctx.lineTo(0, h);
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(incomingCanvas, 0, 0);
-      ctx.restore();
-
-      ctx.strokeStyle = withAlpha(themes.blue.highlight, 0.7);
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(edgeX, -20);
-      ctx.lineTo(edgeX - slant, h + 20);
-      ctx.stroke();
-      break;
-    }
-
-    case 'zoom_punch': {
-      // Gentle smooth crossfade with subtle 1.04 -> 1.0 settle (no abrupt slam)
-      const scale = 1.04 - ease * 0.04;
-      ctx.globalAlpha = ease;
-      ctx.translate(w * 0.5, h * 0.5);
-      ctx.scale(scale, scale);
-      ctx.drawImage(incomingCanvas, -w * 0.5, -h * 0.5);
-      break;
-    }
-
-    case 'glitch_cut': {
-      // Soft clean strip dissolve without harsh flash bars
-      const bands = 12;
-      const bh = h / bands;
-      for (let i = 0; i < bands; i++) {
-        const thresh = ((i * 37) % 100) / 100;
-        const bandAlpha = clamp01((u - thresh * 0.5) / 0.45);
-        if (bandAlpha <= 0) continue;
-        ctx.globalAlpha = bandAlpha;
-        ctx.drawImage(
-          incomingCanvas,
-          0,
-          i * bh,
-          w,
-          bh + 1,
-          0,
-          i * bh,
-          w,
-          bh + 1,
-        );
-      }
-      break;
-    }
-
-    case 'crossfade':
-    default: {
-      ctx.globalAlpha = easeInOutCubic(u);
-      ctx.drawImage(incomingCanvas, 0, 0);
-      break;
-    }
-  }
-  ctx.restore();
-}
-
 /** Splits beat voiceover text into timed 3–4 word DocuCap display chunks. */
 export function activeVoCaptionChunk(voText: string, localT: number, voDuration: number): string {
   const words = voText.trim().split(/\s+/).filter(Boolean);
@@ -878,31 +733,33 @@ function applyArchetypeCameraTransform(
 ): void {
   const mode = resolveCameraMode(cameraMode);
   const u = clamp01(animT / Math.max(0.5, animDur));
-  // Subtle organic multi-harmonic handheld camera float (breathing + micro-drift, never rigid linear pan)
-  const handheldX = Math.sin(animT * 1.45) * 4.2 + Math.cos(animT * 2.75 + 0.6) * 1.8;
-  const handheldY = Math.cos(animT * 1.15) * 3.4 + Math.sin(animT * 2.35) * 1.5;
-  const handheldRoll = Math.sin(animT * 0.95 + 0.4) * 0.0042;
+  // Smooth warm-up from 0 on beat entry so cuts never trigger an immediate camera-shake jerk
+  const entryT = clamp01(animT / 0.45);
+  const entryEase = entryT * entryT * (3 - 2 * entryT);
+  // Gentle, single-octave smooth sinusoidal camera drift (zero high-frequency handheld wobble)
+  const driftX = Math.sin(animT * 0.68) * 3.0 * entryEase;
+  const driftY = Math.cos(animT * 0.54) * 2.2 * entryEase;
+  const driftRoll = Math.sin(animT * 0.44 + 0.4) * 0.002 * entryEase;
   const cx = w * 0.5;
   const cy = h * 0.45;
 
   if (!mode || mode === 'LOCKED_WIDE' || mode === 'TACTICAL_MAP') {
     if (mode !== 'TACTICAL_MAP') {
-      ctx.translate(cx + handheldX * 0.65, cy + handheldY * 0.65);
-      ctx.rotate(handheldRoll * 0.55);
+      ctx.translate(cx + driftX * 0.65, cy + driftY * 0.65);
+      ctx.rotate(driftRoll * 0.55);
       ctx.scale(1.012, 1.012);
       ctx.translate(-cx, -cy);
     }
     return;
   }
 
-  // Smooth spring ease-in / ease-out curve with subtle overshoot settle
+  // Pure smooth ease-in / ease-out curve with zero entry bounce jerk
   const smoothU = u * u * (3 - 2 * u);
-  const springU = smoothU + Math.sin(u * Math.PI) * 0.045 * (1 - u);
 
   let zoom = 1;
-  let dx = handheldX;
-  let dy = handheldY;
-  let tilt = handheldRoll;
+  let dx = driftX;
+  let dy = driftY;
+  let tilt = driftRoll;
 
   if (
     mode === 'JET_CLOSEUP' ||
@@ -910,21 +767,21 @@ function applyArchetypeCameraTransform(
     mode === 'SHELL_FOLLOW_CAM' ||
     mode === 'SOLDIER_RUN_RELOAD'
   ) {
-    zoom = 1.09 + springU * 0.11;
-    dx += Math.sin(springU * Math.PI) * 16;
+    zoom = 1.04 + smoothU * 0.1;
+    dx += Math.sin(smoothU * Math.PI) * 14 * entryEase;
   } else if (mode === 'TRENCH_POV') {
-    zoom = 1.07 + smoothU * 0.065;
-    tilt += -0.015 + Math.sin(animT * 1.8) * 0.004;
-    dy += 10;
+    zoom = 1.03 + smoothU * 0.07;
+    tilt += (-0.012 + Math.sin(animT * 0.62) * 0.002) * entryEase;
+    dy += 8 * entryEase;
   } else if (mode === 'BIRDS_EYE_OVERWATCH') {
     zoom = 1.03;
-    dy += -16 + smoothU * 24;
+    dy += (-10 + smoothU * 20) * entryEase;
   } else if (mode === 'MISSILE_TRACK') {
-    zoom = 1.06 + smoothU * 0.09;
-    dy += -smoothU * 28;
+    zoom = 1.04 + smoothU * 0.09;
+    dy += -smoothU * 26;
   } else if (mode === 'PAN_CLASH') {
-    zoom = 1.05;
-    dx += (smoothU - 0.5) * 34;
+    zoom = 1.04;
+    dx += (smoothU - 0.5) * 32 * entryEase;
   }
 
   ctx.translate(cx + dx, cy + dy);
@@ -1274,8 +1131,8 @@ function buildShotRenderOpts(
 }
 
 /**
- * Render a sequenced shot list at global time `t`, applying the selected Vox
- * bleed-in or 0.30s ease-in-out match-cut zoom transition between shots using pooled offscreen canvases.
+ * Render a sequenced shot list at global time `t` using crisp hard cuts between beats
+ * (zero alpha crossfade overlap or frame ghosting).
  * Returns the active shot index (or -1 when past the end).
  */
 export function renderShotList(
@@ -1291,9 +1148,6 @@ export function renderShotList(
   aspectRatio?: AspectRatioMode,
 ): number {
   const activeAspect = aspectRatio ?? voxStyle.aspectRatio ?? (ctx.canvas.width > ctx.canvas.height ? '16:9' : '9:16');
-  const dims = getCanvasDimensions(activeAspect);
-  const w = ctx.canvas.width || dims.width;
-  const h = ctx.canvas.height || dims.height;
 
   let start = 0;
   for (let i = 0; i < shots.length; i++) {
@@ -1322,78 +1176,6 @@ export function renderShotList(
         ...baseOpts,
         showEntryTransition: false,
       });
-
-      const useMatchCut =
-        voxStyle.transitionStyle === 'match_cut_zoom' || Boolean(shots[i].mapSpec);
-      const transSec = useMatchCut ? MATCH_CUT_SEC : TRANSITION_SEC;
-      const remain = dur - local;
-      if (remain < transSec && i + 1 < shots.length) {
-        const pooled = getPooledCanvas(w, h);
-        if (pooled) {
-          const nextShot = shots[i + 1];
-          const nextThemes = resolveShotThemes(nextShot, themes);
-          const nextDur =
-            nextShot.durationSec ??
-            resolvePacedDuration(
-              getSceneById(nextShot.sceneId).durationSec,
-              pacing,
-              nextShot.voBuffer?.duration,
-            );
-          const nextLocal = Math.max(0, transSec - remain) * 0.5;
-          drawBaseSceneWithOverlays(
-            pooled.ctx,
-            nextShot.sceneId,
-            nextLocal,
-            nextThemes,
-            buildShotRenderOpts(
-              nextShot,
-              nextLocal,
-              nextDur,
-              false,
-              pacing,
-              voxStyle,
-              nextThemes,
-              scenarioId,
-              burnInCaptions,
-              era,
-              activeAspect,
-            ),
-          );
-
-          let matchCutAnchor: { x: number; y: number } | undefined;
-          let outgoingCanvas: HTMLCanvasElement | undefined;
-          if (useMatchCut) {
-            const outPool = getOutgoingCanvas(w, h);
-            if (outPool) {
-              drawBaseSceneWithOverlays(outPool.ctx, shots[i].sceneId, local, shotThemes, baseOpts);
-              outgoingCanvas = outPool.canvas;
-            }
-            if (shots[i].mapSpec) {
-              const cam = computeVoxGlobeCamera(
-                w,
-                h,
-                shots[i].mapSpec!,
-                clamp01(local / Math.max(0.5, dur)),
-              );
-              matchCutAnchor = { x: cam.toScreen.x, y: cam.toScreen.y };
-            } else {
-              matchCutAnchor = { x: w * 0.5, y: h * 0.46 };
-            }
-          }
-
-          compositeSceneTransition(
-            ctx,
-            pooled.canvas,
-            1 - remain / transSec,
-            useMatchCut ? 'match_cut_zoom' : voxStyle.transitionStyle,
-            nextThemes,
-            matchCutAnchor,
-            outgoingCanvas,
-            w,
-            h,
-          );
-        }
-      }
       return i;
     }
     start += dur;
@@ -1553,6 +1335,174 @@ async function selectMp4AudioConfig(
   return null;
 }
 
+export function collectTimelineExportEvents(
+  shots: ShotCue[],
+  pacing: PacingPresetId = 'standard',
+  era: HistoricalEra = 'MODERN',
+): TimelineExportEvent[] {
+  const events: TimelineExportEvent[] = [];
+  const motionScale = (PACING_PRESETS[pacing] ?? PACING_PRESETS.standard).motionScale;
+  const round2 = (v: number) => Number(Math.max(0, v).toFixed(2));
+  const push = (
+    timeSec: number,
+    type: TimelineEventType,
+    beatIndex: number,
+    sceneId: string,
+    detail?: string,
+  ) => {
+    events.push({ timeSec: round2(timeSec), type, beatIndex, sceneId, detail });
+  };
+
+  let beatStart = 0;
+  for (let i = 0; i < shots.length; i++) {
+    const shot = shots[i];
+    const shotEra = shot.era ?? era;
+    const guarded =
+      !shot.mapSpec && shotEra !== 'MODERN'
+        ? applyEraGuardrails(shot.sceneId, shotEra, shot.voText ?? '')
+        : { sceneId: shot.sceneId };
+    const effectiveId = guarded.sceneId;
+    const def = getSceneById(effectiveId, shot.sceneSpec);
+    const beatDur =
+      shot.durationSec ?? resolvePacedDuration(def.durationSec, pacing, shot.voBuffer?.duration);
+
+    push(beatStart, 'beat_cut', i + 1, effectiveId, def.label);
+
+    if (isNewspaperSceneId(effectiveId)) {
+      push(beatStart + Math.min(beatDur * 0.65, 0.42), 'newspaper_slam', i + 1, effectiveId, 'Broadsheet slam & underline');
+    }
+
+    if (effectiveId === 'SIM_CHOPPER_MAYDAY') {
+      push(beatStart + beatDur * 0.18, 'missile_launch', i + 1, effectiveId, 'RPG rocket launch');
+      push(beatStart + beatDur * 0.44, 'rpg_hit', i + 1, effectiveId, 'RPG strikes helicopter fuselage');
+      push(beatStart + beatDur * 0.9, 'chopper_crash', i + 1, effectiveId, 'Helicopter crashes in valley');
+    } else if (effectiveId === 'CITY_CAPTURE_FLAG_RAISE') {
+      push(beatStart + beatDur * 0.55, 'flag_plant', i + 1, effectiveId, 'Squad plants flag on rubble mound');
+    } else if (effectiveId === 'FLAG_RAISE_OUTPOST') {
+      push(beatStart + beatDur * 0.65, 'flag_plant', i + 1, effectiveId, 'Outpost flag hoisted');
+    } else if (effectiveId === 'SURRENDER_WHITE_FLAG_RUINS') {
+      push(beatStart + beatDur * 0.45, 'flag_plant', i + 1, effectiveId, 'White truce flag raised in ruins');
+    }
+
+    // Periodic / cycle-synced combat physics events within [beatStart, beatStart + beatDur)
+    const addCycleEvents = (
+      type: TimelineEventType,
+      periodAnimSec: number,
+      offsetAnimSec: number,
+      detail: string,
+    ) => {
+      const periodReal = periodAnimSec / motionScale;
+      let tOff = offsetAnimSec / motionScale;
+      while (tOff < beatDur - 0.08) {
+        if (tOff >= 0.04) {
+          push(beatStart + tOff, type, i + 1, effectiveId, detail);
+        }
+        tOff += periodReal;
+      }
+    };
+
+    if (
+      effectiveId === 'HOWITZER_FIRING_BATTERY' ||
+      effectiveId === 'ARTILLERY_BATTERY_MARCH'
+    ) {
+      addCycleEvents('cannon_fire', 1.45, 0.08, 'Howitzer salvo fire');
+      addCycleEvents('intercept_blast', 1.45, 1.02, 'Artillery horizon shell impact');
+    } else if (
+      effectiveId === 'TANK_DUEL_DESERT' ||
+      effectiveId === 'TANK_COLUMN_ROLLOUT' ||
+      effectiveId === 'ARMORED_COLUMN_ADVANCE' ||
+      effectiveId === 'SIM_TANK_GIMBAL' ||
+      effectiveId === 'SIM_SHELL_XRAY' ||
+      effectiveId === 'SIM_TANK_CREW' ||
+      effectiveId === 'COASTAL_BATTERY_HATCH'
+    ) {
+      addCycleEvents('cannon_fire', 1.55, 0.25, 'Main cannon fire');
+    } else if (effectiveId === 'BRIDGE_CROSSING_ASSAULT') {
+      addCycleEvents('cannon_fire', 1.61, 0.12, 'Bridge approach artillery & armor fire');
+      addCycleEvents('intercept_blast', 1.61, 0.65, 'Artillery shell river splash plume');
+    } else if (
+      effectiveId === 'MORTAR_BARRAGE_GRID' ||
+      effectiveId === 'TRENCH_MORTAR_BARRAGE'
+    ) {
+      addCycleEvents('cannon_fire', 1.54, 0.08, 'Mortar tube discharge');
+      addCycleEvents('intercept_blast', 1.54, 1.12, 'Mortar impact explosion');
+    }
+
+    if (
+      effectiveId === 'URBAN_BREACH_CONVOY' ||
+      effectiveId === 'BORDER_PATROL_CLASH' ||
+      effectiveId === 'TROOP_MARCH_MOBILIZATION' ||
+      effectiveId === 'INFANTRY_BATTALION_MARCH' ||
+      effectiveId === 'CITY_CAPTURE_FLAG_RAISE' ||
+      effectiveId === 'URBAN_RUINS_OVERWATCH' ||
+      effectiveId === 'BREACH_COUNTDOWN' ||
+      effectiveId === 'SIM_SOLDIER_RELOAD' ||
+      effectiveId === 'SIM_SOLDIER_ADVANCE' ||
+      effectiveId === 'SIM_PAN_CLASH'
+    ) {
+      const riflePeriod = shotEra === 'WWI' ? 1.85 : shotEra === 'WWII' ? 1.15 : 0.84;
+      addCycleEvents('rifle_burst', riflePeriod, 0.06, 'Infantry rifle muzzle flash burst');
+    }
+
+    if (
+      effectiveId === 'SAM_DISH_LOCK' ||
+      effectiveId === 'SILO_HATCH_UNSEAL' ||
+      effectiveId === 'MLRS_POD_ELEVATE' ||
+      effectiveId === 'SUBMARINE_TORPEDO_AMBUSH' ||
+      effectiveId === 'TORPEDO_FLOOD_FIRE' ||
+      effectiveId === 'CRUISE_MISSILE_LOW_ALT' ||
+      effectiveId === 'MANPADS_SHOULDER_LOCK' ||
+      effectiveId === 'SEAD_RADAR_LOCK' ||
+      effectiveId === 'HELICOPTER_GUNSHIP_STRIKE'
+    ) {
+      push(beatStart + beatDur * 0.22, 'missile_launch', i + 1, effectiveId, 'Missile / ordnance launch');
+      if (effectiveId === 'SAM_DISH_LOCK' || effectiveId === 'SEAD_RADAR_LOCK') {
+        push(beatStart + beatDur * 0.68, 'intercept_blast', i + 1, effectiveId, 'Mid-air intercept blast');
+      }
+    } else if (effectiveId === 'ANTI_TANK_AMBUSH') {
+      addCycleEvents('missile_launch', 2.38, 0.14, 'ATGM / RPG launch');
+      addCycleEvents('rpg_hit', 2.38, 1.48, 'Anti-tank warhead impact');
+    } else if (
+      effectiveId === 'DESTROYER_CIWS_INTERCEPT' ||
+      effectiveId === 'CIWS_SPIN_UP' ||
+      effectiveId === 'EXOATMOSPHERE_INTERCEPT' ||
+      effectiveId === 'ASAT_ORBIT_ALIGN' ||
+      effectiveId === 'BOMBER_CARPET_RUN' ||
+      effectiveId === 'DRONE_SWARM_STRIKE' ||
+      effectiveId === 'RAILWAY_SUPPLY_STRIKE' ||
+      effectiveId === 'HYPERSONIC_DROP' ||
+      effectiveId === 'BUNKER_BUSTER_DROP'
+    ) {
+      push(beatStart + beatDur * 0.62, 'intercept_blast', i + 1, effectiveId, 'Target intercept / strike blast');
+    }
+
+    beatStart += beatDur;
+  }
+
+  events.sort((a, b) => a.timeSec - b.timeSec || a.beatIndex - b.beatIndex);
+  return events;
+}
+
+export function downloadExportEventsJson(
+  exportName: string,
+  manifest: ExportEventsManifest,
+): void {
+  if (typeof document === 'undefined') return;
+  const stem = exportName.replace(/\.mp4$/i, '').trim() || 'timeline_export';
+  const jsonFilename = `${stem}_events.json`;
+  const blob = new Blob([JSON.stringify(manifest, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = jsonFilename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
 /**
  * Deterministic 60fps MP4+AAC export pipeline:
  * 1) Renders SFX + tension bed + Orus VO mix offline via 48 kHz stereo OfflineAudioContext
@@ -1577,6 +1527,7 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     audioPreset,
     era,
     aspectRatio,
+    exportName,
     signal,
     onProgress,
   } = opts;
@@ -1871,6 +1822,19 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
     muxer.finalize();
 
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
+    const events = collectTimelineExportEvents(shots, pacing, activeEra);
+    const eventsManifest: ExportEventsManifest = {
+      version: '1.0',
+      fps,
+      durationSec: Number(exactDurationSec.toFixed(2)),
+      totalBeats: shots.length,
+      events,
+    };
+
+    if (exportName) {
+      downloadExportEventsJson(exportName, eventsManifest);
+    }
+
     onProgress?.({
       phase: 'finalizing',
       progress: 1,
@@ -1887,6 +1851,8 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
       videoCodec: videoCfg.codec,
       audioCodec: audioCfg ? audioCfg.encoderCodec : null,
       sampleRate,
+      events,
+      eventsManifest,
     };
   } finally {
     yielder.dispose();

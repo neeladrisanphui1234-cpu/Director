@@ -96,6 +96,15 @@ export const SCENE_IDS = [
   'STAT_BAR_DUEL', 'ESCALATION_METER', 'ARMORED_COLUMN_ADVANCE', 'NAVAL_CARRIER_STRIKE_GROUP', 'COVERT_OPS_WAR_ROOM',
   'TROOP_MARCH_MOBILIZATION', 'SUBMARINE_TORPEDO_AMBUSH', 'CYBER_GRID_BREACH',
   'HOWITZER_FIRING_BATTERY', 'MORTAR_BARRAGE_GRID',
+  // 144–162 Sustained Tactical Expansion
+  'TANK_DUEL_DESERT', 'BRIDGE_CROSSING_ASSAULT', 'TRENCH_MORTAR_BARRAGE', 'URBAN_BREACH_CONVOY', 'ANTI_TANK_AMBUSH',
+  'AMPHIBIOUS_BEACH_ASSAULT', 'DESTROYER_CIWS_INTERCEPT', 'HARBOR_BLOCKADE_MINES',
+  'HELICOPTER_GUNSHIP_STRIKE', 'BOMBER_CARPET_RUN', 'DRONE_SWARM_STRIKE', 'CRUISE_MISSILE_LOW_ALT',
+  'SATELLITE_RECON_ORBIT', 'RADAR_JAMMING_BLACKOUT', 'SPECIAL_FORCES_HALO_DROP',
+  'RAILWAY_SUPPLY_STRIKE', 'AIRPORT_EVACUATION_CHAOS', 'STOCK_MARKET_CRASH_BOARD', 'PEACE_SUMMIT_SIGNING',
+  // 163–168 Cinema City-Capture & Emotional Sustained Scenes
+  'CITY_NIGHT_CURFEW_SEARCHLIGHTS', 'FATHER_DAUGHTER_BUNKER_RADIO', 'MEDIC_RAIN_STRETCHER_CARRY',
+  'MEMORIAL_BOOTS_HELMET_FIELD', 'SURRENDER_WHITE_FLAG_RUINS', 'CITY_CAPTURE_FLAG_RAISE',
 ] as const;
 
 export type SceneId = (typeof SCENE_IDS)[number];
@@ -252,7 +261,7 @@ const ROWS: Row[] = [
   ['SIM_SOLDIER_RELOAD', 'LIVE_SIM', 'spec_ops_urban', 'dusk', 5, 'Sim: Soldier Reload', 'CLOSE-UP · TACTICAL RELOAD', 'close-up infantry soldier sprinting through smoke and slamming a fresh magazine'],
   ['SIM_DOGFIGHT_JET_GIMBAL', 'LIVE_SIM', 'air_orbital', 'day', 6, 'Sim: Dogfight Jet', 'JET GIMBAL · FLARES & MISSILES', 'jet gimbal locked onto supersonic air-to-air dogfight with missiles and decoy flares'],
   ['SIM_TROOPS_SAM_CHAOS', 'LIVE_SIM', 'armor_mountain', 'dusk', 6, 'Sim: Troops & SAM', 'AIR DEFENSE · ARMORED PUSH', 'deployable infantry and tanks advancing under live SAM interceptor fire'],
-  ['SIM_CHOPPER_MAYDAY', 'LIVE_SIM', 'air_orbital', 'night', 5, 'Sim: Chopper Mayday', 'COCKPIT CUTAWAY · MAYDAY', 'helicopter cockpit emergency cutaway with alarms, sparks, and crash descent'],
+  ['SIM_CHOPPER_MAYDAY', 'AIR_ORBITAL', 'air_orbital', 'dusk', 6, 'Chopper Mayday Crash', 'RPG HIT · MAYDAY CRASH', 'attack helicopter flying across a dusk valley struck by RPG rocket, blackout flicker, and spinning nose-down crash trailing smoke'],
   ['SIM_SHIP_SINKING', 'LIVE_SIM', 'naval_chokepoint', 'storm', 5, 'Sim: Ship Sinking', 'HULL BREACH · FLOODING', 'warship hull breach cutaway as seawater floods compartments under klaxons'],
   ['SIM_MEDIC_EVAC', 'LIVE_SIM', 'industry_civilian', 'dawn', 5, 'Sim: Medic Evac', 'TRAUMA TRIAGE · DUSTOFF', 'combat medic performing CPR under red smoke flares before dustoff evacuation'],
   ['SIM_TANK_CREW', 'LIVE_SIM', 'armor_mountain', 'night', 5, 'Sim: Tank Crew', '120MM BREECH · INTERIOR', 'interior tank crew cutaway slamming a 120mm shell and bracing for armor breach'],
@@ -296,6 +305,35 @@ const ROWS: Row[] = [
   ['CYBER_GRID_BREACH', 'MEDIA_CYBER', 'cyber_economy', 'night', 6, 'Cyber Grid Breach', 'FIBER NETWORK · CASCADING INTRUSION', 'tactical city power and telecom grid under cascading red packet breach and firewall shatter bursts'],
   ['HOWITZER_FIRING_BATTERY', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dusk', 6, 'Howitzer Firing Battery', 'SPG SALVO · RECOIL & ARCING SHELLS', 'self-propelled howitzers firing staggered artillery bursts with chassis recoil, muzzle smoke rings, glowing shells, and distant ridge explosions'],
   ['MORTAR_BARRAGE_GRID', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dusk', 6, 'Mortar Barrage Grid', 'TACTICAL GRID · TERRAIN SHELLING', 'zoomed-out tactical grid barrage showing mortar positions firing arcing shells into boxed target sectors with terrain blasts and smoke plumes'],
+
+  // 144–162 Sustained Tactical Expansion
+  ['TANK_DUEL_DESERT', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dusk', 6, 'Tank Duel Desert', 'ARMOR CLASH · DESERT DUNES', 'faction tanks trading main-gun rounds across desert dunes with muzzle flashes, shell tracers, and armor sparks'],
+  ['BRIDGE_CROSSING_ASSAULT', 'ARMOR_MOUNTAIN', 'armor_mountain', 'day', 6, 'Bridge Crossing Assault', 'RIVER SPAN · ARMOR PUSH', 'IFVs and armor storming across a steel river bridge under artillery water geysers'],
+  ['TRENCH_MORTAR_BARRAGE', 'ARMOR_MOUNTAIN', 'armor_mountain', 'dusk', 6, 'Trench Mortar Barrage', 'FORTIFIED PIT · HIGH-ARC SALVO', 'zoomed-out trench line with mortar teams firing high-arcing rounds and dirt impact plumes'],
+  ['URBAN_BREACH_CONVOY', 'INFANTRY_SPECOPS', 'spec_ops_urban', 'dusk', 6, 'Urban Breach Convoy', 'CITY CANYON · SMOKE & BREACH', 'urban street IFVs and infantry breach squad advancing behind smoke grenades and muzzle flashes'],
+  ['ANTI_TANK_AMBUSH', 'INFANTRY_SPECOPS', 'armor_mountain', 'dusk', 6, 'Anti-Tank Ambush', 'RIDGE OVERWATCH · ATGM STRIKE', 'ridge infantry team firing a guided anti-tank missile down into an enemy tank column'],
+  ['AMPHIBIOUS_BEACH_ASSAULT', 'NAVAL', 'naval_chokepoint', 'dawn', 6, 'Amphibious Beach Assault', 'BEACHHEAD · LANDING CRAFT', 'landing craft hitting a defended beach through surf, hedgehogs, and bunker fire'],
+  ['DESTROYER_CIWS_INTERCEPT', 'NAVAL', 'naval_chokepoint', 'dusk', 6, 'Destroyer CIWS Intercept', 'CLOSE-IN DEFENSE · SEA SKIM', 'destroyer rotary CIWS turret intercepting incoming anti-ship missiles over dark waves'],
+  ['HARBOR_BLOCKADE_MINES', 'NAVAL', 'naval_chokepoint', 'storm', 6, 'Harbor Blockade Mines', 'STRAIT CORDON · CONTACT MINES', 'tethered naval contact mines drifting beneath patrolling blockade warships outside port'],
+  ['HELICOPTER_GUNSHIP_STRIKE', 'AIR_ORBITAL', 'air_orbital', 'dusk', 6, 'Helicopter Gunship Strike', 'LOW LEVEL · ROCKET SALVO', 'attack gunships sweeping over mountain ridges firing rocket salvos onto an armored convoy'],
+  ['BOMBER_CARPET_RUN', 'AIR_ORBITAL', 'air_orbital', 'storm', 6, 'Bomber Carpet Run', 'HEAVY WEDGE · CARPET STRIKE', 'three-ship heavy bomber formation releasing walking bomb strings across an enemy depot'],
+  ['DRONE_SWARM_STRIKE', 'AIR_ORBITAL', 'air_orbital', 'dusk', 6, 'Drone Swarm Strike', 'LOITERING SWARM · TERMINAL DIVE', 'coordinated swarm of delta kamikaze drones diving steeply onto enemy armor below'],
+  ['CRUISE_MISSILE_LOW_ALT', 'AIR_ORBITAL', 'air_orbital', 'dawn', 6, 'Cruise Missile Low Alt', 'TERRAIN HUGGING · MACH CRUISE', 'low-altitude cruise missile skimming rugged canyon ridges at supersonic speed'],
+  ['SATELLITE_RECON_ORBIT', 'AIR_ORBITAL', 'air_orbital', 'night', 6, 'Satellite Recon Orbit', 'LOW EARTH ORBIT · SAR LOCK', 'reconnaissance satellite sweeping a cyan scan beam across Earth limb to lock a ground target'],
+  ['RADAR_JAMMING_BLACKOUT', 'MEDIA_CYBER', 'cyber_economy', 'night', 6, 'Radar Jamming Blackout', 'EW SPECTRUM · SIGNAL SHATTER', 'command air-defense radar overwhelmed by jagged red electronic warfare jamming waves and blackout static'],
+  ['SPECIAL_FORCES_HALO_DROP', 'INFANTRY_SPECOPS', 'spec_ops_urban', 'night', 6, 'Special Forces HALO Drop', 'HIGH ALTITUDE · STEALTH CHUTES', 'special operations team freefalling through night clouds before popping stealth parafoils'],
+  ['RAILWAY_SUPPLY_STRIKE', 'INDUSTRY_SCRAMBLE', 'armor_mountain', 'dusk', 6, 'Railway Supply Strike', 'LOGISTICS RAIL · PRECISION HIT', 'strike jet hitting an armored military supply freight train on an elevated mountain rail line'],
+  ['AIRPORT_EVACUATION_CHAOS', 'MEDICAL_CIVILIAN', 'industry_civilian', 'dusk', 6, 'Airport Evacuation Chaos', 'RUNWAY RAMP · EMERGENCY AIRLIFT', 'civilians rushing toward a lowered military transport ramp as terminal beacons flash'],
+  ['STOCK_MARKET_CRASH_BOARD', 'CYBER_ECONOMY', 'cyber_economy', 'night', 6, 'Stock Market Crash Board', 'EXCHANGE FLOOR · LIMIT DOWN', 'financial exchange ticker board plunging down in crimson candlesticks and circuit-breaker alerts'],
+  ['PEACE_SUMMIT_SIGNING', 'AFTERMATH_CEASEFIRE', 'aftermath_map', 'dawn', 6, 'Peace Summit Signing', 'SUMMIT ROTUNDA · TREATY SEAL', 'opposing leaders signing a treaty beneath national flags as a crimson wax seal stamps the accord'],
+
+  // 163–168 Cinema City-Capture & Emotional Sustained Scenes
+  ['CITY_NIGHT_CURFEW_SEARCHLIGHTS', 'BORDER_MOBILIZATION', 'spec_ops_urban', 'night', 6, 'City Night Curfew Searchlights', 'OCCUPIED AVENUE · PATROL SWEEP', 'rain-slicked occupied city avenue at night under sweeping patrol searchlights and checkpoint barrier'],
+  ['FATHER_DAUGHTER_BUNKER_RADIO', 'MEDICAL_CIVILIAN', 'industry_civilian', 'night', 6, 'Father Daughter Bunker Radio', 'BASEMENT SHELTER · SHORTWAVE DIAL', 'parent and child silhouettes huddled beneath a warm tungsten bulb beside a glowing shortwave radio'],
+  ['MEDIC_RAIN_STRETCHER_CARRY', 'MEDICAL_CIVILIAN', 'armor_mountain', 'dusk', 6, 'Medic Rain Stretcher Carry', 'CRIMSON FLARE · DUSK EVACUATION', 'two medics carrying a wounded soldier on a stretcher through rain under a falling red signal flare'],
+  ['MEMORIAL_BOOTS_HELMET_FIELD', 'AFTERMATH_CEASEFIRE', 'aftermath_map', 'dawn', 6, 'Memorial Boots Helmet Field', 'DAWN MIST · SOLDIERS CROSS', 'golden dawn sunrise rays over rifle-and-helmet memorial markers in an empty scarred field'],
+  ['SURRENDER_WHITE_FLAG_RUINS', 'AFTERMATH_CEASEFIRE', 'aftermath_map', 'storm', 6, 'Surrender White Flag Ruins', 'CITY FALL · WHITE TRUCE FLAG', 'exhausted defenders emerging through cold smoke carrying a white truce flag past halted tanks'],
+  ['CITY_CAPTURE_FLAG_RAISE', 'BORDER_MOBILIZATION', 'spec_ops_urban', 'dusk', 6, 'City Capture Flag Raise', 'RUINS SECURED · VICTORY COLORS', 'ruined smoking city blocks with three soldiers hoisting Faction A flag on a rubble mound while armor holds the street'],
 ];
 
 export const SCENE_CATALOG: SceneDef[] = ROWS.map(
@@ -803,6 +841,31 @@ const DIRECT_TACTICAL_PRESET_IDS = new Set<string>([
   'CYBER_GRID_BREACH',
   'HOWITZER_FIRING_BATTERY',
   'MORTAR_BARRAGE_GRID',
+  'TANK_DUEL_DESERT',
+  'BRIDGE_CROSSING_ASSAULT',
+  'TRENCH_MORTAR_BARRAGE',
+  'URBAN_BREACH_CONVOY',
+  'ANTI_TANK_AMBUSH',
+  'AMPHIBIOUS_BEACH_ASSAULT',
+  'DESTROYER_CIWS_INTERCEPT',
+  'HARBOR_BLOCKADE_MINES',
+  'HELICOPTER_GUNSHIP_STRIKE',
+  'BOMBER_CARPET_RUN',
+  'DRONE_SWARM_STRIKE',
+  'CRUISE_MISSILE_LOW_ALT',
+  'SATELLITE_RECON_ORBIT',
+  'RADAR_JAMMING_BLACKOUT',
+  'SPECIAL_FORCES_HALO_DROP',
+  'RAILWAY_SUPPLY_STRIKE',
+  'AIRPORT_EVACUATION_CHAOS',
+  'STOCK_MARKET_CRASH_BOARD',
+  'PEACE_SUMMIT_SIGNING',
+  'CITY_NIGHT_CURFEW_SEARCHLIGHTS',
+  'FATHER_DAUGHTER_BUNKER_RADIO',
+  'MEDIC_RAIN_STRETCHER_CARRY',
+  'MEMORIAL_BOOTS_HELMET_FIELD',
+  'SURRENDER_WHITE_FLAG_RUINS',
+  'CITY_CAPTURE_FLAG_RAISE',
 ]);
 
 function isDirectPresetSceneId(normId: string): boolean {
@@ -891,6 +954,18 @@ const WWI_REMAP_MAP: Partial<Record<SceneId, { target: SceneId; reason: string }
   SIM_NIGHT_VISION: { target: 'NIGHT_CURFEW_BLACKOUT', reason: 'NVG optics blocked in WWI -> night blackout patrol' },
   SIM_DRONE_SWARM: { target: 'DOGFIGHT_FLARES', reason: 'Drone swarm blocked in WWI -> biplane dogfight' },
   SIM_NUKE_BUNKER: { target: 'COMMAND_BUNKER_SEAL', reason: 'Nuclear launch bunker blocked in WWI -> command dugout' },
+  // 20-Scene Sustained Expansion WWI Guardrails
+  URBAN_BREACH_CONVOY: { target: 'BORDER_PATROL_CLASH', reason: 'Modern 8x8 IFV urban convoy blocked in WWI -> infantry skirmish' },
+  DESTROYER_CIWS_INTERCEPT: { target: 'COASTAL_BATTERY_HATCH', reason: 'CIWS missile intercept blocked in WWI -> coastal artillery' },
+  HELICOPTER_GUNSHIP_STRIKE: { target: 'DOGFIGHT_FLARES', reason: 'Helicopter gunship blocked in WWI -> biplane air attack' },
+  BOMBER_CARPET_RUN: { target: 'DOGFIGHT_FLARES', reason: 'Heavy bomber wing blocked in WWI -> biplane aerial raid' },
+  DRONE_SWARM_STRIKE: { target: 'DOGFIGHT_FLARES', reason: 'Kamikaze drone swarm blocked in WWI -> biplane dogfight' },
+  CRUISE_MISSILE_LOW_ALT: { target: 'HOWITZER_FIRING_BATTERY', reason: 'Cruise missile blocked in WWI -> heavy siege howitzer' },
+  SATELLITE_RECON_ORBIT: { target: 'DOGFIGHT_FLARES', reason: 'Recon satellite blocked in WWI -> aerial recon biplane' },
+  RADAR_JAMMING_BLACKOUT: { target: 'RED_PHONE_HOTLINE', reason: 'Electronic radar jamming blocked in WWI -> field telegraph blackout' },
+  SPECIAL_FORCES_HALO_DROP: { target: 'BORDER_PATROL_CLASH', reason: 'HALO parafoil drop blocked in WWI -> night trench raid' },
+  AIRPORT_EVACUATION_CHAOS: { target: 'REFUGEE_HIGHWAY_EXODUS', reason: 'Widebody jet evacuation blocked in WWI -> civilian exodus' },
+  STOCK_MARKET_CRASH_BOARD: { target: 'NEWSPAPER_TARIFFS', reason: 'Electronic trading board blocked in WWI -> financial broadsheet' },
 };
 
 const WWII_REMAP_MAP: Partial<Record<SceneId, { target: SceneId; reason: string }>> = {
@@ -902,9 +977,9 @@ const WWII_REMAP_MAP: Partial<Record<SceneId, { target: SceneId; reason: string 
   UNDERGROUND_MISSILE_TUNNEL: { target: 'SILO_HATCH_UNSEAL', reason: 'Modern TEL tunnel blocked in WWII -> V-2 rocket pad' },
   MISSILE_PARADE_ERECT: { target: 'SILO_HATCH_UNSEAL', reason: 'Modern TEL missile blocked in WWII -> V-2 launch pad' },
   SUB_VLS_HATCH_OPEN: { target: 'TORPEDO_FLOOD_FIRE', reason: 'Submarine VLS ICBM blocked in WWII -> torpedo salvo' },
-  HYPERSONIC_DROP: { target: 'FIGHTER_WING_FLYPAST', reason: 'Hypersonic glide blocked in WWII -> heavy bomber raid' },
-  BUNKER_BUSTER_DROP: { target: 'FIGHTER_WING_FLYPAST', reason: 'Precision bunker-buster blocked in WWII -> heavy bomber raid' },
-  LASER_PAINT_TANK: { target: 'TANK_COLUMN_ROLLOUT', reason: 'Laser designation blocked in WWII -> armored tank rollout' },
+  HYPERSONIC_DROP: { target: 'BOMBER_CARPET_RUN', reason: 'Hypersonic glide blocked in WWII -> heavy bomber raid' },
+  BUNKER_BUSTER_DROP: { target: 'BOMBER_CARPET_RUN', reason: 'Precision bunker-buster blocked in WWII -> heavy bomber raid' },
+  LASER_PAINT_TANK: { target: 'TANK_DUEL_DESERT', reason: 'Laser designation blocked in WWII -> desert armor duel' },
   AUTOLOADER_CHAMBER: { target: 'TANK_COLUMN_ROLLOUT', reason: 'Autoloader blocked in WWII -> WWII tank column' },
   MECH_IFV_CONVOY: { target: 'TANK_COLUMN_ROLLOUT', reason: 'Modern 8x8 IFV blocked in WWII -> WWII armor column' },
   // Drones, Stealth Jets, Helicopters, Satellites -> Prop Fighters / Paratroopers / Battleships
@@ -912,7 +987,7 @@ const WWII_REMAP_MAP: Partial<Record<SceneId, { target: SceneId; reason: string 
   FPV_DRONE_COCKPIT: { target: 'DOGFIGHT_FLARES', reason: 'FPV drone blocked in WWII -> prop fighter dogfight' },
   USV_DRONE_BOAT_RUN: { target: 'TORPEDO_FLOOD_FIRE', reason: 'USV drone boat blocked in WWII -> torpedo attack' },
   AIS_TRANSPONDER_DARK: { target: 'TANKER_BLOCKADE_HALT', reason: 'AIS transponder blocked in WWII -> maritime blockade' },
-  STEALTH_BAY_OPEN: { target: 'FIGHTER_WING_FLYPAST', reason: 'Stealth bomber blocked in WWII -> heavy bomber raid' },
+  STEALTH_BAY_OPEN: { target: 'BOMBER_CARPET_RUN', reason: 'Stealth bomber blocked in WWII -> heavy bomber raid' },
   AWACS_SWEEP: { target: 'FIGHTER_WING_FLYPAST', reason: 'AWACS jet blocked in WWII -> prop air patrol' },
   AIRSPACE_INTERCEPT_ESCORT: { target: 'DOGFIGHT_FLARES', reason: 'Jet intercept blocked in WWII -> prop fighter dogfight' },
   ASAT_ORBIT_ALIGN: { target: 'DOGFIGHT_FLARES', reason: 'Orbital ASAT blocked in WWII -> high-altitude prop dogfight' },
@@ -922,7 +997,7 @@ const WWII_REMAP_MAP: Partial<Record<SceneId, { target: SceneId; reason: string 
   DIPLOMATIC_EMBASSY_EVAC: { target: 'REFUGEE_HIGHWAY_EXODUS', reason: 'Helo evacuation blocked in WWII -> highway exodus' },
   CUTSCENE_EVAC_LAST_SEAT: { target: 'FIELD_HOSPITAL_TENT', reason: 'Chopper dustoff blocked in WWII -> forward field hospital' },
   HALO_NIGHT_DROP: { target: 'PARATROOPER_PARADE_LOAD', reason: 'HALO night drop blocked in WWII -> paratrooper jump' },
-  DOOMSDAY_PLANE_SCRAMBLE: { target: 'FIGHTER_WING_FLYPAST', reason: 'Doomsday jet blocked in WWII -> heavy bomber wing' },
+  DOOMSDAY_PLANE_SCRAMBLE: { target: 'BOMBER_CARPET_RUN', reason: 'Doomsday jet blocked in WWII -> heavy bomber wing' },
   TUNNEL_THERMAL_SWEEP: { target: 'BREACH_COUNTDOWN', reason: 'FLIR thermal sweep blocked in WWII -> bunker breach' },
   // Cyber, Modern Intel, DEFCON, Modern TV -> Enigma / Codebreaker War Room / Rotary / Newspaper
   CYBER_GRID_BREACH: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Cyber grid blocked in WWII -> Enigma codebreaker war room' },
@@ -953,10 +1028,19 @@ const WWII_REMAP_MAP: Partial<Record<SceneId, { target: SceneId; reason: string 
   SIM_MEDIC_EVAC: { target: 'FIELD_HOSPITAL_TENT', reason: 'Dustoff chopper evac blocked in WWII -> field hospital tent' },
   SIM_TANK_CREW: { target: 'TANK_COLUMN_ROLLOUT', reason: '120mm tank sim blocked in WWII -> WWII tank column' },
   SIM_SOLDIER_ADVANCE: { target: 'TROOP_MARCH_MOBILIZATION', reason: 'Modern squad sim blocked in WWII -> WWII infantry advance' },
-  SIM_SATELLITE_STRIKE: { target: 'FIGHTER_WING_FLYPAST', reason: 'Orbital strike blocked in WWII -> heavy bomber raid' },
+  SIM_SATELLITE_STRIKE: { target: 'BOMBER_CARPET_RUN', reason: 'Orbital strike blocked in WWII -> heavy bomber raid' },
   SIM_NIGHT_VISION: { target: 'NIGHT_CURFEW_BLACKOUT', reason: 'NVG optics blocked in WWII -> blackout searchlight patrol' },
   SIM_DRONE_SWARM: { target: 'DOGFIGHT_FLARES', reason: 'FPV drone swarm blocked in WWII -> prop fighter dogfight' },
   SIM_NUKE_BUNKER: { target: 'SILO_HATCH_UNSEAL', reason: 'Modern ICBM bunker blocked in WWII -> V-2 rocket pad' },
+  // 20-Scene Sustained Expansion WWII Guardrails
+  URBAN_BREACH_CONVOY: { target: 'URBAN_RUINS_OVERWATCH', reason: 'Modern 8x8 IFV breach convoy blocked in WWII -> urban ruins advance' },
+  DESTROYER_CIWS_INTERCEPT: { target: 'SAM_DISH_LOCK', reason: 'Phalanx CIWS blocked in WWII -> Flak 88 AA defense' },
+  HELICOPTER_GUNSHIP_STRIKE: { target: 'FIGHTER_WING_FLYPAST', reason: 'Attack helicopter blocked in WWII -> prop close air support' },
+  DRONE_SWARM_STRIKE: { target: 'DOGFIGHT_FLARES', reason: 'Kamikaze drone swarm blocked in WWII -> prop dive attack' },
+  CRUISE_MISSILE_LOW_ALT: { target: 'SILO_HATCH_UNSEAL', reason: 'Modern cruise missile blocked in WWII -> V-2 rocket launch' },
+  SATELLITE_RECON_ORBIT: { target: 'GENERAL_MAP_PIN_STRIKE', reason: 'Recon satellite blocked in WWII -> photo-recon map strike' },
+  RADAR_JAMMING_BLACKOUT: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Digital radar jamming blocked in WWII -> Enigma war room' },
+  SPECIAL_FORCES_HALO_DROP: { target: 'PARATROOPER_PARADE_LOAD', reason: 'HALO parafoil drop blocked in WWII -> airborne paratroopers' },
 };
 
 export function isSceneAllowedInEra(sceneId: string, era: HistoricalEra = 'MODERN'): boolean {
@@ -1165,8 +1249,60 @@ export function inferSemanticCatalogSceneId(
   if (!combined) return null;
 
   let candidate: SceneId | null = null;
-  if (/\b(mortar|mortars|artillery\s+barrage|barrage|shelling)\b/i.test(combined)) {
+  if (/\b(city\s+capture|capture.*flag|hoist.*flag|plant.*flag|rubble\s+mound|flag\s+raise)\b/i.test(combined)) {
+    candidate = 'CITY_CAPTURE_FLAG_RAISE';
+  } else if (/\b(curfew\s+searchlight|occupied\s+city|rain[- ]slicked\s+avenue|patrol\s+searchlight)\b/i.test(combined)) {
+    candidate = 'CITY_NIGHT_CURFEW_SEARCHLIGHTS';
+  } else if (/\b(bunker\s+radio|shortwave\s+radio|father\s+and\s+daughter|basement\s+shelter)\b/i.test(combined)) {
+    candidate = 'FATHER_DAUGHTER_BUNKER_RADIO';
+  } else if (/\b(stretcher|medic\s+rain|medics\s+carry|signal\s+flare\s+rain)\b/i.test(combined)) {
+    candidate = 'MEDIC_RAIN_STRETCHER_CARRY';
+  } else if (/\b(boots\s+and\s+helmet|helmet\s+memorial|memorial\s+field|rifle[- ]and[- ]helmet)\b/i.test(combined)) {
+    candidate = 'MEMORIAL_BOOTS_HELMET_FIELD';
+  } else if (/\b(white\s+flag|surrender\s+ruins|truce\s+flag|city\s+falls?|lower\s+barrels)\b/i.test(combined)) {
+    candidate = 'SURRENDER_WHITE_FLAG_RUINS';
+  } else if (/\b(trench\s+mortar)\b/i.test(combined)) {
+    candidate = 'TRENCH_MORTAR_BARRAGE';
+  } else if (/\b(mortar|mortars|artillery\s+barrage|barrage|shelling)\b/i.test(combined)) {
     candidate = 'MORTAR_BARRAGE_GRID';
+  } else if (/\b(tank\s+duel|desert\s+tanks?|armor\s+duel)\b/i.test(combined)) {
+    candidate = 'TANK_DUEL_DESERT';
+  } else if (/\b(bridge\s+crossing|river\s+assault)\b/i.test(combined)) {
+    candidate = 'BRIDGE_CROSSING_ASSAULT';
+  } else if (/\b(urban\s+breach|city\s+breach|smoke\s+grenade)\b/i.test(combined)) {
+    candidate = 'URBAN_BREACH_CONVOY';
+  } else if (/\b(anti[- ]tank|atgm|rpg\s+ambush|tank\s+ambush)\b/i.test(combined)) {
+    candidate = 'ANTI_TANK_AMBUSH';
+  } else if (/\b(amphibious|beachhead|d[- ]day|landing\s+craft)\b/i.test(combined)) {
+    candidate = 'AMPHIBIOUS_BEACH_ASSAULT';
+  } else if (/\b(ciws|phalanx|sea[- ]skimming|destroyer\s+intercept)\b/i.test(combined)) {
+    candidate = 'DESTROYER_CIWS_INTERCEPT';
+  } else if (/\b(naval\s+mines|harbor\s+blockade|contact\s+mines)\b/i.test(combined)) {
+    candidate = 'HARBOR_BLOCKADE_MINES';
+  } else if (/\b(gunship|attack\s+helicopter|rocket\s+salvo)\b/i.test(combined)) {
+    candidate = 'HELICOPTER_GUNSHIP_STRIKE';
+  } else if (/\b(carpet\s+bomb|bomber\s+run|heavy\s+bombers)\b/i.test(combined)) {
+    candidate = 'BOMBER_CARPET_RUN';
+  } else if (/\b(drone\s+swarm|kamikaze\s+drones|loitering\s+swarm)\b/i.test(combined)) {
+    candidate = 'DRONE_SWARM_STRIKE';
+  } else if (/\b(cruise\s+missile|low[- ]altitude\s+missile)\b/i.test(combined)) {
+    candidate = 'CRUISE_MISSILE_LOW_ALT';
+  } else if (/\b(recon\s+satellite|spy\s+satellite|sar\s+beam)\b/i.test(combined)) {
+    candidate = 'SATELLITE_RECON_ORBIT';
+  } else if (/\b(radar\s+jam|electronic\s+warfare|ew\s+jam)\b/i.test(combined)) {
+    candidate = 'RADAR_JAMMING_BLACKOUT';
+  } else if (/\b(halo\s+drop|parachute\s+drop|parafoil)\b/i.test(combined)) {
+    candidate = 'SPECIAL_FORCES_HALO_DROP';
+  } else if (/\b(oil\s+refinery|burning\s+tanks)\b/i.test(combined)) {
+    candidate = 'OIL_REFINERY_INFERNO';
+  } else if (/\b(supply\s+train|railway\s+strike|freight\s+train)\b/i.test(combined)) {
+    candidate = 'RAILWAY_SUPPLY_STRIKE';
+  } else if (/\b(airport\s+evacuation|runway\s+evac)\b/i.test(combined)) {
+    candidate = 'AIRPORT_EVACUATION_CHAOS';
+  } else if (/\b(stock\s+market|market\s+crash|wall\s+street|candlestick)\b/i.test(combined)) {
+    candidate = 'STOCK_MARKET_CRASH_BOARD';
+  } else if (/\b(peace\s+summit|treaty\s+signing|wax\s+seal)\b/i.test(combined)) {
+    candidate = 'PEACE_SUMMIT_SIGNING';
   } else if (/\b(artillery|howitzer|howitzers|shells|spg|field\s+gun)\b/i.test(combined) && !/\bfactory\b/i.test(combined)) {
     candidate = 'HOWITZER_FIRING_BATTERY';
   } else if (/\b(warhead|launch\s+rail|subterranean|missile\s+silo|silo\s+hatch|icbm)\b/i.test(combined)) {
@@ -1237,7 +1373,7 @@ export function resolveOrComposeBeatScene(input: {
   );
 
   // Preserve valid catalog sceneId (applying Era Guardrails first when era !== 'MODERN')
-  if (normId && BY_ID.has(normId as SceneId) && !hasExplicitSpec) {
+  if (normId && BY_ID.has(normId as SceneId) && (!hasExplicitSpec || isDirectPresetSceneId(normId))) {
     const guarded = applyEraGuardrails(normId, era, input.narration ?? '');
     const exact = BY_ID.get(guarded.sceneId) ?? BY_ID.get(normId as SceneId)!;
     return {
@@ -1292,7 +1428,7 @@ export function resolveOrComposeBeatScene(input: {
 export function getSceneById(id: string, narrationOrSpec?: string | SceneSpec): SceneDef {
   const normId = id.trim().toUpperCase().replace(/[\s-]+/g, '_');
   const existing = BY_ID.get(id as SceneId) ?? BY_ID.get(normId as SceneId);
-  if (existing && typeof narrationOrSpec !== 'object') {
+  if (existing && (typeof narrationOrSpec !== 'object' || isDirectPresetSceneId(normId))) {
     // Always honor explicit valid sceneIds rather than overriding them via keyword mismatch
     return existing;
   }

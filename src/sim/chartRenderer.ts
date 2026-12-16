@@ -198,32 +198,77 @@ export function renderAnimatedChartBeat(
   const inkStroke = isNeon ? '#00f5ff' : '#090d16';
 
   ctx.save();
-  // 1. Tactical Motion-Graphics Background
+  // 1. Tactical Motion-Graphics Background + Dual-Tier Depth Grid
   const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
   bgGrad.addColorStop(0, bgTop);
   bgGrad.addColorStop(1, bgBot);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle moving grid lines
-  const gridShift = (t * 24) % 64;
-  ctx.strokeStyle = isNeon
-    ? 'rgba(0, 245, 255, 0.08)'
+  // Ambient radial bloom behind tactical console card
+  const ambBloom = ctx.createRadialGradient(w * 0.5, h * 0.48, 40, w * 0.5, h * 0.48, Math.max(w, h) * 0.58);
+  ambBloom.addColorStop(0, withAlpha(isFlir ? accentGold : accentBlue, 0.14));
+  ambBloom.addColorStop(0.55, withAlpha(accentRed, 0.05));
+  ambBloom.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = ambBloom;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle moving minor (32px) + major (128px) grid lines with intersection crosshairs
+  const gridShift32 = (t * 18) % 32;
+  const gridShift128 = (t * 18) % 128;
+  const minorCol = isNeon
+    ? 'rgba(0, 245, 255, 0.045)'
     : isFlir
-      ? 'rgba(255, 176, 32, 0.07)'
-      : 'rgba(148, 163, 184, 0.07)';
-  ctx.lineWidth = 1.5;
-  for (let gx = -64 + gridShift; gx < w + 64; gx += 64) {
+      ? 'rgba(255, 176, 32, 0.045)'
+      : 'rgba(148, 163, 184, 0.045)';
+  const majorCol = isNeon
+    ? 'rgba(0, 245, 255, 0.11)'
+    : isFlir
+      ? 'rgba(255, 176, 32, 0.10)'
+      : 'rgba(148, 163, 184, 0.10)';
+
+  ctx.strokeStyle = minorCol;
+  ctx.lineWidth = 1;
+  for (let gx = -32 + gridShift32; gx < w + 32; gx += 32) {
     ctx.beginPath();
     ctx.moveTo(gx, 0);
     ctx.lineTo(gx, h);
     ctx.stroke();
   }
-  for (let gy = 0; gy < h; gy += 64) {
+  for (let gy = 0; gy < h; gy += 32) {
     ctx.beginPath();
     ctx.moveTo(0, gy);
     ctx.lineTo(w, gy);
     ctx.stroke();
+  }
+
+  ctx.strokeStyle = majorCol;
+  ctx.lineWidth = 1.5;
+  for (let gx = -128 + gridShift128; gx < w + 128; gx += 128) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, h);
+    ctx.stroke();
+  }
+  for (let gy = 0; gy < h; gy += 128) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(w, gy);
+    ctx.stroke();
+  }
+
+  // Crosshair ticks on major intersections
+  ctx.strokeStyle = withAlpha(isFlir ? accentGold : accentBlue, 0.22);
+  ctx.lineWidth = 1.5;
+  for (let gx = -128 + gridShift128; gx < w + 128; gx += 128) {
+    for (let gy = 128; gy < h; gy += 128) {
+      ctx.beginPath();
+      ctx.moveTo(gx - 6, gy);
+      ctx.lineTo(gx + 6, gy);
+      ctx.moveTo(gx, gy - 6);
+      ctx.lineTo(gx, gy + 6);
+      ctx.stroke();
+    }
   }
 
   const enterP = easeOutCubic(t / 0.38);
@@ -240,21 +285,63 @@ export function renderAnimatedChartBeat(
 
   ctx.save();
   ctx.globalAlpha = enterP;
-  ctx.shadowColor = 'rgba(0,0,0,0.62)';
-  ctx.shadowBlur = 36;
-  ctx.shadowOffsetY = 18;
-  ctx.fillStyle = cardBg;
+  ctx.shadowColor = 'rgba(0,0,0,0.68)';
+  ctx.shadowBlur = 42;
+  ctx.shadowOffsetY = 20;
+  ctx.fillStyle = withAlpha(cardBg, 0.9);
   ctx.beginPath();
   ctx.roundRect(cardX, cardY, cardW, cardH, 20);
   ctx.fill();
   ctx.restore();
 
-  // Borderlands bold ink frame + top accent bar
+  // Glassmorphic interior bevel (top specular sheen + bottom edge shade + inner inset rim)
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 20);
+  ctx.clip();
+  const cardSheen = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH * 0.32);
+  cardSheen.addColorStop(0, 'rgba(255,255,255,0.09)');
+  cardSheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = cardSheen;
+  ctx.fillRect(cardX, cardY, cardW, cardH * 0.32);
+
+  const cardBotShade = ctx.createLinearGradient(cardX, cardY + cardH - 80, cardX, cardY + cardH);
+  cardBotShade.addColorStop(0, 'rgba(0,0,0,0)');
+  cardBotShade.addColorStop(1, 'rgba(0,0,0,0.34)');
+  ctx.fillStyle = cardBotShade;
+  ctx.fillRect(cardX, cardY + cardH - 80, cardW, 80);
+  ctx.restore();
+
+  // Borderlands bold ink frame + inner specular bevel + corner reticle brackets
   ctx.strokeStyle = inkStroke;
   ctx.lineWidth = isNeon ? 3.5 : 5;
   ctx.beginPath();
   ctx.roundRect(cardX, cardY, cardW, cardH, 20);
   ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(cardX + 3, cardY + 3, cardW - 6, cardH - 6, 17);
+  ctx.stroke();
+
+  // Corner framing reticle brackets
+  const brk = 24;
+  ctx.strokeStyle = withAlpha(accentGold, 0.72);
+  ctx.lineWidth = 3;
+  const corners = [
+    [cardX + 12, cardY + 12, 1, 1],
+    [cardX + cardW - 12, cardY + 12, -1, 1],
+    [cardX + 12, cardY + cardH - 12, 1, -1],
+    [cardX + cardW - 12, cardY + cardH - 12, -1, -1],
+  ];
+  for (const [cx, cy, dx, dy] of corners) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + dy * brk);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx + dx * brk, cy);
+    ctx.stroke();
+  }
 
   ctx.fillStyle = accentGold;
   ctx.beginPath();
@@ -299,15 +386,26 @@ export function renderAnimatedChartBeat(
     ctx.arc(gCx, gCy, radius, Math.PI, Math.PI * 2);
     ctx.stroke();
 
-    // Segmented DEFCON / Escalation gradient arc
+    // Segmented DEFCON / Escalation gradient arc + additive outer glow aura
+    const arcEnd = Math.PI + Math.PI * (currentLevel / 100);
     const arcGrad = ctx.createLinearGradient(gCx - radius, gCy, gCx + radius, gCy);
     arcGrad.addColorStop(0, '#22c55e');
     arcGrad.addColorStop(0.5, '#f59e0b');
     arcGrad.addColorStop(1, accentRed);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = withAlpha(currentLevel > 70 ? accentRed : accentGold, 0.32);
+    ctx.lineWidth = isLandscape ? 54 : 62;
+    ctx.beginPath();
+    ctx.arc(gCx, gCy, radius, Math.PI, arcEnd);
+    ctx.stroke();
+    ctx.restore();
+
     ctx.strokeStyle = arcGrad;
     ctx.lineWidth = isLandscape ? 36 : 42;
     ctx.beginPath();
-    ctx.arc(gCx, gCy, radius, Math.PI, Math.PI + Math.PI * (currentLevel / 100));
+    ctx.arc(gCx, gCy, radius, Math.PI, arcEnd);
     ctx.stroke();
 
     // Tick marks along outer arc
@@ -321,8 +419,22 @@ export function renderAnimatedChartBeat(
       ctx.stroke();
     }
 
-    // Sweeping gauge needle
-    const needleAng = Math.PI + Math.PI * (currentLevel / 100);
+    // Sweeping gauge needle + additive luminous needle tip
+    const needleAng = arcEnd;
+    const tipX = gCx + Math.cos(needleAng) * (radius - 26);
+    const tipY = gCy + Math.sin(needleAng) * (radius - 26);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const tipGlow = ctx.createRadialGradient(tipX, tipY, 2, tipX, tipY, 34);
+    tipGlow.addColorStop(0, 'rgba(255,255,255,0.85)');
+    tipGlow.addColorStop(0.35, withAlpha(currentLevel > 70 ? accentRed : accentGold, 0.55));
+    tipGlow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = tipGlow;
+    ctx.beginPath();
+    ctx.arc(tipX, tipY, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     ctx.save();
     ctx.translate(gCx, gCy);
     ctx.rotate(needleAng);
@@ -404,10 +516,23 @@ export function renderAnimatedChartBeat(
       ctx.beginPath();
       ctx.roundRect(rightX, by + 14, barMaxW, 24, 6);
       ctx.fill();
+      const subFillW = Math.max(12, barMaxW * fillFrac);
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.roundRect(rightX, by + 14, Math.max(12, barMaxW * fillFrac), 24, 6);
+      ctx.roundRect(rightX, by + 14, subFillW, 24, 6);
       ctx.fill();
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const capG = ctx.createRadialGradient(rightX + subFillW, by + 26, 1, rightX + subFillW, by + 26, 20);
+      capG.addColorStop(0, 'rgba(255,255,255,0.7)');
+      capG.addColorStop(0.4, withAlpha(col, 0.45));
+      capG.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = capG;
+      ctx.beginPath();
+      ctx.arc(rightX + subFillW, by + 26, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     });
   } else if (spec.kind === 'timeline_rise') {
     const items = spec.items ?? [
@@ -457,6 +582,18 @@ export function renderAnimatedChartBeat(
     ctx.closePath();
     ctx.fill();
 
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = withAlpha(accentGold, 0.35);
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    pts.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.stroke();
+    ctx.restore();
+
     ctx.strokeStyle = accentGold;
     ctx.lineWidth = 8;
     ctx.beginPath();
@@ -467,6 +604,18 @@ export function renderAnimatedChartBeat(
     ctx.stroke();
 
     pts.forEach((pt) => {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const ptGlow = ctx.createRadialGradient(pt.x, pt.y, 2, pt.x, pt.y, 28);
+      ptGlow.addColorStop(0, withAlpha(accentGold, 0.75));
+      ptGlow.addColorStop(0.5, withAlpha(accentRed, 0.35));
+      ptGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = ptGlow;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
       ctx.fillStyle = accentRed;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, 12, 0, Math.PI * 2);
@@ -567,12 +716,29 @@ export function renderAnimatedChartBeat(
       ctx.fillRect(itemX, trackY + 3, fillW, 8);
       ctx.restore();
 
-      // Bold ink bar outline + leading spark cap
+      // Bold ink bar outline + additive luminous leading edge & specular bloom
       ctx.strokeStyle = '#090d16';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.roundRect(itemX, trackY, fillW, barH, 10);
       ctx.stroke();
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const leadX = itemX + fillW - 2;
+      const leadGlow = ctx.createRadialGradient(leadX, trackY + barH * 0.5, 2, leadX, trackY + barH * 0.5, barH * 0.72);
+      leadGlow.addColorStop(0, 'rgba(255,255,255,0.75)');
+      leadGlow.addColorStop(0.35, withAlpha(accentGold, 0.52));
+      leadGlow.addColorStop(0.7, withAlpha(barCol, 0.24));
+      leadGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = leadGlow;
+      ctx.beginPath();
+      ctx.arc(leadX, trackY + barH * 0.5, barH * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(itemX + 6, trackY + 2, Math.max(0, fillW - 12), 4);
+      ctx.restore();
     });
   }
 

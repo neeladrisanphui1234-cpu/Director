@@ -30,6 +30,7 @@ const slotCache = new Map<string, LiveSimSlot>();
 let useCounter = 0;
 
 export function isLiveSimScene(sceneId: SceneId): boolean {
+  if (sceneId === 'SIM_CHOPPER_MAYDAY') return false;
   return sceneId.startsWith('SIM_') || isForgeSceneId(sceneId);
 }
 

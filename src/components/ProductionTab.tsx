@@ -75,6 +75,8 @@ import {
   applyPacingToShots,
   clearPooledExportCanvases,
   exportProductionMp4,
+  collectTimelineExportEvents,
+  downloadExportEventsJson,
   renderProductionScene,
   renderSceneThumbnail,
   renderShotList,
@@ -148,6 +150,7 @@ const BADGE_OPTIONS: Array<{ id: FactionBadgeStyle; label: string }> = [
 ];
 
 const TRANSITION_OPTIONS: Array<{ id: SceneTransitionStyle; label: string }> = [
+  { id: 'hard_cut', label: 'Hard Cut (Clean)' },
   { id: 'crossfade', label: 'Clean Crossfade' },
   { id: 'match_cut_zoom', label: 'Match-Cut Zoom (0.3s)' },
   { id: 'ink_bleed', label: 'Ink Bleed' },
@@ -1435,6 +1438,12 @@ export function ProductionTab({
     const exportSilent = silentExportRef.current;
     setStatus(exportSilent ? 'Starting 60fps Silent Video-Only MP4 export…' : 'Starting 60fps MP4+AAC export…');
 
+    const ratioTag = aspectRatioRef.current === '16:9' ? '_16x9' : '';
+    const filename =
+      mode === 'sequence' && pacedShots.length
+        ? `${theaterId}_${pacing}_${pacedShots.length}beats_60fps${ratioTag}.mp4`
+        : `${String(def.index).padStart(2, '0')}_${sceneId}${ratioTag}.mp4`;
+
     try {
       const res = await exportProductionMp4({
         shots: activeShots,
@@ -1448,6 +1457,7 @@ export function ProductionTab({
         audioPreset,
         era: eraRef.current,
         aspectRatio: aspectRatioRef.current,
+        exportName: filename,
         signal: ctrl.signal,
         onProgress: (p) => {
           setExportProgress(p.progress);
@@ -1458,17 +1468,12 @@ export function ProductionTab({
       if (lastMp4UrlRef.current) {
         URL.revokeObjectURL(lastMp4UrlRef.current);
       }
-      const ratioTag = aspectRatioRef.current === '16:9' ? '_16x9' : '';
-      const filename =
-        mode === 'sequence' && pacedShots.length
-          ? `${theaterId}_${pacing}_${pacedShots.length}beats_60fps${ratioTag}.mp4`
-          : `${String(def.index).padStart(2, '0')}_${sceneId}${ratioTag}.mp4`;
       const url = triggerBrowserDownload(res.blob, filename);
       lastMp4UrlRef.current = url;
       setLastDownload({ url, filename });
 
       setStatus(
-        `MP4 ready · ${res.durationSec}s @ ${res.fps}fps · ${res.videoCodec}${
+        `MP4 + events JSON ready · ${res.durationSec}s @ ${res.fps}fps · ${res.videoCodec}${
           res.audioCodec ? ` + ${res.audioCodec}` : ' (silent)'
         } · ${(res.blob.size / (1024 * 1024)).toFixed(2)} MB`,
       );
@@ -1621,7 +1626,21 @@ export function ProductionTab({
             totalFrames: res.totalFrames,
             durationSec: res.durationSec,
             recordedAt: new Date().toISOString(),
-            sfx_cues: [],
+            sfx_cues: res.events.map((ev) => ({
+              t: ev.timeSec,
+              type:
+                ev.type === 'cannon_fire'
+                  ? 'cannon_fire'
+                  : ev.type === 'rifle_burst'
+                    ? 'gun_burst'
+                    : ev.type === 'missile_launch'
+                      ? 'jet_missile'
+                      : ev.type === 'chopper_crash'
+                        ? 'chopper_mayday'
+                        : ev.type === 'intercept_blast' || ev.type === 'rpg_hit'
+                          ? 'explosion'
+                          : 'breech_slam',
+            })),
             telemetry_025s: [],
             frames: [],
           },
@@ -1643,10 +1662,26 @@ export function ProductionTab({
         }
       }
 
+      if (!batchCancelledRef.current && completed > 0) {
+        const ratioTag = aspectRatioRef.current === '16:9' ? '_16x9' : '';
+        const batchName = `${theaterId}_${pacing}_${queue.length}beats_batch${ratioTag}`;
+        const batchEvents = collectTimelineExportEvents(queue, pacingRef.current, eraRef.current);
+        const totalDur = Number(
+          queue.reduce((acc, q) => acc + (q.durationSec ?? resolvePacedDuration(getSceneById(q.sceneId).durationSec, pacingRef.current, q.voBuffer?.duration)), 0).toFixed(2),
+        );
+        downloadExportEventsJson(batchName, {
+          version: '1.0',
+          fps: 60,
+          durationSec: totalDur,
+          totalBeats: queue.length,
+          events: batchEvents,
+        });
+      }
+
       setStatus(
         batchCancelledRef.current
           ? `Batch Grid cancelled after ${completed}/${queue.length} beats.`
-          : `Batch Grid complete: ${completed}/${queue.length} beat clips added to Vault.`,
+          : `Batch Grid complete: ${completed}/${queue.length} beat clips added to Vault + events JSON downloaded.`,
       );
     } catch (err) {
       setStatus(
@@ -1717,6 +1752,9 @@ export function ProductionTab({
         });
         setStatus(`Scene ${i + 1} / ${queue.length} — ${item.label}`);
 
+        const ratioTag = aspectRatioRef.current === '16:9' ? '_16x9' : '';
+        const filename = `${String(item.index).padStart(2, '0')}_${item.id}${ratioTag}.mp4`;
+
         const res = await exportProductionMp4({
           shots: [{ sceneId: item.id, durationSec: clipDur }],
           themes: themesRef.current,
@@ -1730,6 +1768,7 @@ export function ProductionTab({
           audioPreset,
           era: eraRef.current,
           aspectRatio: aspectRatioRef.current,
+          exportName: filename,
           signal: ctrl.signal,
           onProgress: (p) => {
             setBatch((prev) => ({
@@ -1740,8 +1779,6 @@ export function ProductionTab({
           },
         });
 
-        const ratioTag = aspectRatioRef.current === '16:9' ? '_16x9' : '';
-        const filename = `${String(item.index).padStart(2, '0')}_${item.id}${ratioTag}.mp4`;
         const url = triggerBrowserDownload(res.blob, filename);
         completed += 1;
 

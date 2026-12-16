@@ -76,6 +76,7 @@ interface S {
   c: C;
   t: number;
   u: number;
+  duration: number;
   b: FactionTheme;
   r: FactionTheme;
   p: SceneParams;
@@ -83,6 +84,18 @@ interface S {
   narration?: string;
   cameraMode?: string;
   era: HistoricalEra;
+}
+
+/**
+ * Smooth, damped sine-decay impact impulse triggered only by explosions or cannon blasts.
+ * Decays cleanly to exact 0 within 0.25s with zero per-frame random jitter.
+ */
+function dampedImpactOffset(dtSec: number, amp: number, axis: 'x' | 'y' = 'x'): number {
+  if (dtSec <= 0 || dtSec >= 0.25) return 0;
+  const p = dtSec / 0.25;
+  const env = (1 - p) * (1 - p) * Math.exp(-p * 2.2);
+  const cycles = axis === 'x' ? 3.0 : 2.5;
+  return Math.sin(p * Math.PI * cycles) * amp * env;
 }
 
 function sideOf(s: S, th: FactionTheme): Faction {
@@ -119,13 +132,13 @@ function styleInk(preset: StylePreset = _activeStyle): string {
 function styleLwScale(preset: StylePreset = _activeStyle): number {
   switch (preset) {
     case 'WAR_DOC_MUTED':
-      return 0.78;
+      return 0.82;
     case 'BLOOD_DRAGON_NEON':
       return 0.94;
     case 'FLIR_RECON':
-      return 0.85;
+      return 0.86;
     default:
-      return 1.14;
+      return 1.0;
   }
 }
 
@@ -374,11 +387,16 @@ function backdrop(s: S, horizon = 0.62) {
 }
 
 function glowAt(c: C, x: number, y: number, r: number, color: string, a = 0.6) {
+  if (r <= 0 || a <= 0.005) return;
+  c.save();
+  c.globalCompositeOperation = 'lighter';
   const g = c.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, withAlpha(color, a));
+  g.addColorStop(0, withAlpha(color, Math.min(1, a)));
+  g.addColorStop(0.42, withAlpha(color, Math.min(0.7, a * 0.45)));
   g.addColorStop(1, withAlpha(color, 0));
   c.fillStyle = g;
   c.fillRect(x - r, y - r, r * 2, r * 2);
+  c.restore();
 }
 
 function contactShadow(c: C, x: number, y: number, rx: number, ry: number, a = 0.45) {
@@ -396,30 +414,38 @@ function contactShadow(c: C, x: number, y: number, rx: number, ry: number, a = 0
 }
 
 function muzzleFlash(c: C, x: number, y: number, ang: number, k: number, t: number, color = '#ffbe55') {
-  const flick = 0.82 + 0.32 * Math.sin(t * 75);
+  const flick = 0.88 + 0.18 * Math.sin(t * 36);
   c.save();
   c.translate(x, y);
   c.rotate(ang);
   c.scale(k * flick, k * flick);
-  glowAt(c, 16, 0, 74, color, 0.72);
-  c.fillStyle = color;
+  glowAt(c, 18, 0, 88, color, 0.78);
+  glowAt(c, 12, 0, 42, '#fff9d6', 0.62);
+  c.globalCompositeOperation = 'lighter';
+  c.fillStyle = withAlpha(color, 0.92);
   c.beginPath();
-  c.moveTo(0, -5);
-  c.lineTo(44, -14);
-  c.lineTo(28, -4);
-  c.lineTo(64, 0);
-  c.lineTo(28, 4);
-  c.lineTo(44, 14);
-  c.lineTo(0, 5);
+  c.moveTo(0, -5.5);
+  c.lineTo(46, -15);
+  c.lineTo(29, -4.5);
+  c.lineTo(68, 0);
+  c.lineTo(29, 4.5);
+  c.lineTo(46, 15);
+  c.lineTo(0, 5.5);
   c.closePath();
   c.fill();
   c.fillStyle = '#fff9d6';
   c.beginPath();
-  c.moveTo(0, -3);
-  c.lineTo(36, 0);
-  c.lineTo(0, 3);
+  c.moveTo(0, -3.2);
+  c.lineTo(38, 0);
+  c.lineTo(0, 3.2);
   c.closePath();
   c.fill();
+  // Subtle concentric muzzle shockwave ring
+  c.strokeStyle = withAlpha('#fff7d6', 0.42);
+  c.lineWidth = 2.2;
+  c.beginPath();
+  c.ellipse(16, 0, 8, 22, 0, 0, Math.PI * 2);
+  c.stroke();
   c.restore();
 }
 
@@ -462,18 +488,50 @@ function clouds(s: S, y: number, n = 5, alpha = 0.18) {
 }
 
 function mountains(s: S, base: number, rawColor: string, amp: number, seed: number, snow = false) {
-  const { c, p, stylePreset } = s;
+  const { c, t, p, stylePreset } = s;
   const L = LIGHTS[p.light];
-  const color =
-    stylePreset === 'BLOOD_DRAGON_NEON'
-      ? '#120630'
-      : stylePreset === 'WAR_DOC_MUTED'
-        ? '#353e48'
-        : stylePreset === 'FLIR_RECON'
-          ? '#16202e'
-          : rawColor;
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
+  const color = isNeon
+    ? '#120630'
+    : stylePreset === 'WAR_DOC_MUTED'
+      ? '#353e48'
+      : isFlir
+        ? '#16202e'
+        : rawColor;
 
-  // Distant parallax hazy silhouette ridge
+  // Plane 2: Distant smoking city / airfield / industrial port silhouettes with warm amber horizon glow
+  if (!isFlir) {
+    c.save();
+    const cityY = base - amp * 0.24;
+    const silCol = isNeon ? 'rgba(20, 8, 48, 0.72)' : withAlpha(shadeHex(color, -0.45), 0.56);
+    c.fillStyle = silCol;
+    for (let i = 0; i < 11; i++) {
+      const bx = 42 + i * 96;
+      const bw = 28 + ((i * 29) % 34);
+      const bh = 22 + ((i * 41) % 44);
+      c.fillRect(bx, cityY - bh, bw, bh + 30);
+      if (i % 3 === 0) {
+        // Distant radar spire / hangar dome silhouette
+        c.fillRect(bx + bw * 0.4, cityY - bh - 18, 4, 18);
+      }
+      if (i % 4 === 1) {
+        glowAt(c, bx + bw * 0.5, cityY - bh * 0.5, 42, isNeon ? '#ff2a85' : '#f59e0b', 0.22);
+      }
+    }
+    // Gentle distant smoke columns rising behind mountain valleys
+    for (let sm = 0; sm < 3; sm++) {
+      const sx = 210 + sm * 330;
+      const f = (t * 0.16 + sm * 0.34) % 1;
+      c.fillStyle = isNeon ? `rgba(147,51,234,${0.18 * (1 - f)})` : `rgba(28,32,40,${0.22 * (1 - f)})`;
+      c.beginPath();
+      c.arc(sx + f * 38, cityY - 18 - f * 96, 14 + f * 24, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  // Plane 3A: Distant parallax hazy mountain ridge
   c.beginPath();
   c.moveTo(0, base);
   for (let x = 0; x <= SCENE_W + 100; x += 100) {
@@ -482,18 +540,31 @@ function mountains(s: S, base: number, rawColor: string, amp: number, seed: numb
   }
   c.lineTo(SCENE_W + 100, base);
   c.closePath();
-  c.fillStyle =
-    stylePreset === 'BLOOD_DRAGON_NEON'
-      ? 'rgba(26, 7, 66, 0.72)'
-      : withAlpha(shadeHex(color, 0.22), 0.45);
+  c.fillStyle = isNeon
+    ? 'rgba(26, 7, 66, 0.72)'
+    : withAlpha(shadeHex(color, 0.22), 0.48);
   c.fill();
-  if (stylePreset === 'BLOOD_DRAGON_NEON') {
+  if (isNeon) {
     c.strokeStyle = 'rgba(0, 245, 255, 0.5)';
     c.lineWidth = 2;
     c.stroke();
   }
 
-  // Primary foreground mountain range with crisp ink & cel-shaded ridge facets
+  // Soft horizontal mist band separating far ridge from foreground ridge
+  const midMist = c.createLinearGradient(0, base - amp * 0.85, 0, base - amp * 0.12);
+  midMist.addColorStop(0, 'rgba(255,255,255,0)');
+  midMist.addColorStop(
+    0.55,
+    withAlpha(
+      isNeon ? '#c084fc' : isFlir ? '#64748b' : L.glow,
+      p.light === 'night' ? 0.1 : 0.22,
+    ),
+  );
+  midMist.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = midMist;
+  c.fillRect(0, base - amp * 0.85, SCENE_W, amp * 0.73);
+
+  // Plane 3B: Primary foreground mountain range with crisp 2.5–3px ink & cel-shaded ridge facets
   c.beginPath();
   c.moveTo(0, base);
   const pts: number[][] = [];
@@ -505,23 +576,23 @@ function mountains(s: S, base: number, rawColor: string, amp: number, seed: numb
   c.lineTo(SCENE_W + 84, base);
   c.closePath();
   const mg = c.createLinearGradient(0, base - amp, 0, base);
-  if (stylePreset === 'BLOOD_DRAGON_NEON') {
+  if (isNeon) {
     mg.addColorStop(0, '#1e0b48');
     mg.addColorStop(0.65, '#11062b');
     mg.addColorStop(1, '#08021a');
   } else {
-    mg.addColorStop(0, shadeHex(color, 0.14));
+    mg.addColorStop(0, shadeHex(color, 0.16));
     mg.addColorStop(0.6, color);
-    mg.addColorStop(1, shadeHex(color, -0.28));
+    mg.addColorStop(1, shadeHex(color, -0.3));
   }
   c.fillStyle = mg;
   c.fill();
-  c.strokeStyle = stylePreset === 'BLOOD_DRAGON_NEON' ? '#ff2a85' : styleInk(stylePreset);
-  c.lineWidth = stylePreset === 'BLOOD_DRAGON_NEON' ? 3 : 3.2 * styleLwScale(stylePreset);
+  c.strokeStyle = isNeon ? '#ff2a85' : styleInk(stylePreset);
+  c.lineWidth = isNeon ? 3 : 3.2 * styleLwScale(stylePreset);
   c.lineJoin = 'round';
   c.stroke();
 
-  if (stylePreset === 'BLOOD_DRAGON_NEON') {
+  if (isNeon) {
     // Synthwave wireframe triangulation ribs
     c.strokeStyle = 'rgba(0, 245, 255, 0.48)';
     c.lineWidth = 1.6;
@@ -537,12 +608,12 @@ function mountains(s: S, base: number, rawColor: string, amp: number, seed: numb
     return;
   }
 
-  // Faceted cel shadow slopes & rim highlights on peaks
+  // Faceted cel shadow slopes & backlit rim highlights on peaks
   for (let i = 1; i < pts.length - 1; i++) {
     const [px, py] = pts[i];
     const [nx, ny] = pts[i + 1];
     if (py < pts[i - 1][1] && py <= ny) {
-      c.fillStyle = stylePreset === 'WAR_DOC_MUTED' ? 'rgba(10,14,20,0.2)' : 'rgba(6,10,18,0.28)';
+      c.fillStyle = stylePreset === 'WAR_DOC_MUTED' ? 'rgba(10,14,20,0.22)' : 'rgba(6,10,18,0.3)';
       c.beginPath();
       c.moveTo(px, py);
       c.lineTo(nx, ny);
@@ -551,8 +622,8 @@ function mountains(s: S, base: number, rawColor: string, amp: number, seed: numb
       c.closePath();
       c.fill();
 
-      c.strokeStyle = stylePreset === 'FLIR_RECON' ? 'rgba(255,176,32,0.52)' : withAlpha(L.glow, 0.36);
-      c.lineWidth = 2.2;
+      c.strokeStyle = isFlir ? 'rgba(255,176,32,0.52)' : withAlpha(L.glow, 0.42);
+      c.lineWidth = 2.4;
       c.beginPath();
       c.moveTo(pts[i - 1][0], pts[i - 1][1]);
       c.lineTo(px, py);
@@ -560,7 +631,7 @@ function mountains(s: S, base: number, rawColor: string, amp: number, seed: numb
     }
   }
 
-  if (snow && stylePreset !== 'FLIR_RECON') {
+  if (snow && !isFlir) {
     pts.forEach(([x, y], i) => {
       if (i === 0 || i === pts.length - 1) return;
       c.fillStyle = stylePreset === 'WAR_DOC_MUTED' ? 'rgba(218,225,232,0.72)' : 'rgba(244,250,255,0.88)';
@@ -584,43 +655,73 @@ function mountains(s: S, base: number, rawColor: string, amp: number, seed: numb
     });
   }
 
-  // Foot-of-mountain atmospheric mist fade
-  const mist = c.createLinearGradient(0, base - 70, 0, base + 12);
+  // Foot-of-mountain horizontal atmospheric mist band
+  const mist = c.createLinearGradient(0, base - 76, 0, base + 18);
   mist.addColorStop(0, 'rgba(255,255,255,0)');
-  mist.addColorStop(1, withAlpha(stylePreset === 'FLIR_RECON' ? '#64748b' : L.glow, p.light === 'night' ? 0.08 : 0.18));
+  mist.addColorStop(0.7, withAlpha(isFlir ? '#64748b' : L.glow, p.light === 'night' ? 0.1 : 0.22));
+  mist.addColorStop(1, 'rgba(255,255,255,0)');
   c.fillStyle = mist;
-  c.fillRect(0, base - 70, SCENE_W, 82);
+  c.fillRect(0, base - 76, SCENE_W, 94);
 }
 
 function sea(s: S, y: number, rawTop: string, rawBot: string, amp = 8) {
   const { c, t, p, stylePreset } = s;
   const L = LIGHTS[p.light];
-  const top =
-    stylePreset === 'BLOOD_DRAGON_NEON'
-      ? '#160738'
-      : stylePreset === 'WAR_DOC_MUTED'
-        ? '#2d3d4a'
-        : stylePreset === 'FLIR_RECON'
-          ? '#0b131e'
-          : rawTop;
-  const bot =
-    stylePreset === 'BLOOD_DRAGON_NEON'
-      ? '#060214'
-      : stylePreset === 'WAR_DOC_MUTED'
-        ? '#121921'
-        : stylePreset === 'FLIR_RECON'
-          ? '#04070c'
-          : rawBot;
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
+  const top = isNeon
+    ? '#160738'
+    : stylePreset === 'WAR_DOC_MUTED'
+      ? '#2d3d4a'
+      : isFlir
+        ? '#0b131e'
+        : rawTop;
+  const bot = isNeon
+    ? '#060214'
+    : stylePreset === 'WAR_DOC_MUTED'
+      ? '#121921'
+      : isFlir
+        ? '#04070c'
+        : rawBot;
+
+  // Plane 2: Distant port cranes / headland docks / escort silhouettes on the far horizon (`y`)
+  if (p.light !== 'deep' && !isFlir) {
+    c.save();
+    const portCol = isNeon ? 'rgba(22, 9, 54, 0.8)' : 'rgba(14, 22, 34, 0.56)';
+    c.fillStyle = portCol;
+    c.strokeStyle = portCol;
+    for (const px of [95, 220, 845, 965]) {
+      const h = px % 2 === 0 ? 44 : 32;
+      c.fillRect(px - 22, y - h * 0.45, 44, h * 0.45 + 2);
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(px - 8, y - h * 0.45);
+      c.lineTo(px - 2, y - h);
+      c.lineTo(px + 22, y - h + 8);
+      c.stroke();
+      glowAt(c, px, y - h * 0.3, 36, isNeon ? '#ff2a85' : '#f59e0b', 0.2);
+    }
+    // Distant drifting smoke plume on far horizon
+    for (let sm = 0; sm < 2; sm++) {
+      const sx = sm === 0 ? 155 : 915;
+      const sf = (t * 0.18 + sm * 0.45) % 1;
+      c.fillStyle = `rgba(30, 36, 46, ${0.24 * (1 - sf)})`;
+      c.beginPath();
+      c.arc(sx + sf * 44, y - 16 - sf * 74, 12 + sf * 22, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+  }
 
   const g = c.createLinearGradient(0, y, 0, SCENE_H);
-  g.addColorStop(0, shadeHex(top, 0.14));
+  g.addColorStop(0, shadeHex(top, 0.16));
   g.addColorStop(0.24, top);
   g.addColorStop(0.68, bot);
   g.addColorStop(1, shadeHex(bot, -0.35));
   c.fillStyle = g;
   c.fillRect(0, y, SCENE_W, SCENE_H - y);
 
-  if (stylePreset === 'BLOOD_DRAGON_NEON') {
+  if (isNeon) {
     c.strokeStyle = 'rgba(0, 245, 255, 0.25)';
     c.lineWidth = 1.6;
     for (let i = -8; i <= 8; i++) {
@@ -637,24 +738,34 @@ function sea(s: S, y: number, rawTop: string, rawBot: string, amp = 8) {
     c.stroke();
   }
 
-  // Horizon water glint band
-  const sheen = c.createLinearGradient(0, y, 0, y + 90);
+  // Horizon water glint & soft horizontal sea mist band
+  const sheen = c.createLinearGradient(0, y - 14, 0, y + 96);
+  sheen.addColorStop(0, 'rgba(255,255,255,0)');
   sheen.addColorStop(
-    0,
+    0.2,
     withAlpha(
-      stylePreset === 'BLOOD_DRAGON_NEON' ? '#00f5ff' : stylePreset === 'FLIR_RECON' ? '#ffb020' : L.glow,
-      p.light === 'night' ? 0.18 : 0.34,
+      isNeon ? '#00f5ff' : isFlir ? '#ffb020' : L.glow,
+      p.light === 'night' ? 0.2 : 0.36,
     ),
   );
   sheen.addColorStop(1, 'rgba(255,255,255,0)');
   c.fillStyle = sheen;
-  c.fillRect(0, y, SCENE_W, 90);
+  c.fillRect(0, y - 14, SCENE_W, 110);
 
-  // Dark swell troughs + bright animated wave crests
+  // Plane 3 & 4: Layered waves separated by soft mist bands + trailing surface wake foam streaks
   for (let k = 0; k < 7; k++) {
     const wy = y + 24 + k * 48;
     const wAmp = amp * (0.65 + k * 0.12);
-    c.strokeStyle = 'rgba(4,12,24,0.34)';
+    if (k === 2 || k === 4) {
+      const seaMist = c.createLinearGradient(0, wy - 14, 0, wy + 16);
+      seaMist.addColorStop(0, 'rgba(255,255,255,0)');
+      seaMist.addColorStop(0.5, withAlpha(isNeon ? '#00f5ff' : '#cbd5e1', 0.11));
+      seaMist.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = seaMist;
+      c.fillRect(0, wy - 14, SCENE_W, 30);
+    }
+
+    c.strokeStyle = 'rgba(4,12,24,0.36)';
     c.lineWidth = 3.2;
     c.beginPath();
     for (let x = 0; x <= SCENE_W; x += 28) {
@@ -664,13 +775,12 @@ function sea(s: S, y: number, rawTop: string, rawBot: string, amp = 8) {
     }
     c.stroke();
 
-    c.strokeStyle =
-      stylePreset === 'BLOOD_DRAGON_NEON'
-        ? withAlpha(k % 2 === 0 ? '#00f5ff' : '#ff2a85', 0.34)
-        : stylePreset === 'FLIR_RECON'
-          ? 'rgba(148,163,184,0.22)'
-          : withAlpha('#e6f4ff', 0.16 + (k % 2) * 0.12);
-    c.lineWidth = 2.2;
+    c.strokeStyle = isNeon
+      ? withAlpha(k % 2 === 0 ? '#00f5ff' : '#ff2a85', 0.34)
+      : isFlir
+        ? 'rgba(148,163,184,0.22)'
+        : withAlpha('#e6f4ff', 0.18 + (k % 2) * 0.12);
+    c.lineWidth = 2.4;
     c.beginPath();
     for (let x = 0; x <= SCENE_W; x += 24) {
       const yy = wy + Math.sin(x * 0.02 + t * (1.6 + k * 0.12) + k) * wAmp;
@@ -679,15 +789,15 @@ function sea(s: S, y: number, rawTop: string, rawBot: string, amp = 8) {
     }
     c.stroke();
 
-    // Sparkling specular crest glints
+    // Wake foam ribbons & sparkling specular crest glints
     for (let gIdx = 0; gIdx < 5; gIdx++) {
       const gx = ((gIdx * 237 + k * 93 + t * (18 + k * 6)) % (SCENE_W - 60)) + 30;
       const gy = wy + Math.sin(gx * 0.02 + t * 1.6 + k) * wAmp;
       c.fillStyle = withAlpha(
-        stylePreset === 'BLOOD_DRAGON_NEON' ? '#00f5ff' : stylePreset === 'FLIR_RECON' ? '#ffb020' : L.glow,
-        0.25 + 0.2 * Math.sin(t * 4 + gIdx + k),
+        isNeon ? '#00f5ff' : isFlir ? '#ffb020' : '#f1f5f9',
+        0.24 + 0.18 * Math.sin(t * 4 + gIdx + k),
       );
-      c.fillRect(gx, gy - 1.5, 22 + k * 4, 2.5);
+      c.fillRect(gx, gy - 1.5, 24 + k * 5, 2.8);
     }
   }
 }
@@ -790,19 +900,22 @@ function explosionLightSpill25D(
   intensity = 0.72,
 ) {
   if (intensity <= 0.01) return;
-  glowAt(c, ex, ey, radius, color, intensity * 0.82);
-  glowAt(c, ex, ey, radius * 0.36, '#fff7d6', intensity * 0.9);
+  glowAt(c, ex, ey, radius * 1.15, color, intensity * 0.85);
+  glowAt(c, ex, ey, radius * 0.42, '#fff7d6', intensity * 0.94);
   if (groundY > 0 && groundY < SCENE_H) {
-    const spillRx = radius * 1.45;
-    const spillRy = Math.max(24, radius * 0.24);
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    const spillRx = radius * 1.55;
+    const spillRy = Math.max(26, radius * 0.26);
     const rg = c.createRadialGradient(ex, groundY, 4, ex, groundY, spillRx);
-    rg.addColorStop(0, withAlpha(color, Math.min(0.62, intensity * 0.68)));
-    rg.addColorStop(0.45, withAlpha('#ff8c38', intensity * 0.26));
+    rg.addColorStop(0, withAlpha(color, Math.min(0.68, intensity * 0.72)));
+    rg.addColorStop(0.45, withAlpha('#ff8c38', intensity * 0.3));
     rg.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = rg;
     c.beginPath();
     c.ellipse(ex, groundY, spillRx, spillRy, 0, 0, Math.PI * 2);
     c.fill();
+    c.restore();
   }
 }
 
@@ -825,15 +938,29 @@ function parallaxMidground25D(
   const midShift = ((t * 38 * shiftDir) % 420) - 210;
   const L = LIGHTS[p.light];
 
-  // Layer (a) 0.2x far atmospheric horizon ridge silhouette + haze band
+  // Plane 2: Distant smoking city / airfield / port silhouettes with warm amber horizon glow
   c.save();
+  if (!isFlir) {
+    c.fillStyle = isNeon ? 'rgba(20, 8, 48, 0.78)' : 'rgba(16, 22, 34, 0.54)';
+    for (let i = 0; i < 9; i++) {
+      const bx = 55 + i * 116 + farShift * 0.15;
+      const bw = 38 + ((i * 23) % 34);
+      const bh = 34 + ((i * 37) % 52);
+      c.fillRect(bx, horizonY - bh - 12, bw, bh + 18);
+      if (i % 3 === 1) {
+        glowAt(c, bx + bw * 0.5, horizonY - bh * 0.45, 48, isNeon ? '#ff2a85' : '#f59e0b', 0.25);
+      }
+    }
+  }
+
+  // Layer (a) 0.2x far atmospheric horizon ridge silhouette + soft horizontal mist band
   c.fillStyle = isNeon
     ? 'rgba(28, 10, 62, 0.72)'
     : isFlir
       ? 'rgba(18, 26, 36, 0.72)'
       : isWarDoc
         ? withAlpha('#485260', 0.48)
-        : withAlpha(opts.isArctic ? '#6f859f' : shadeHex(L.bot, -0.35), 0.38);
+        : withAlpha(opts.isArctic ? '#6f859f' : shadeHex(L.bot, -0.35), 0.42);
   c.beginPath();
   c.moveTo(-220, horizonY);
   for (let x = -220; x <= SCENE_W + 240; x += 120) {
@@ -849,6 +976,14 @@ function parallaxMidground25D(
     c.stroke();
   }
 
+  // Soft horizontal mist band separating distant silhouette from midground ridge
+  const bandMist = c.createLinearGradient(0, horizonY - 96, 0, horizonY - 12);
+  bandMist.addColorStop(0, 'rgba(255,255,255,0)');
+  bandMist.addColorStop(0.5, withAlpha(isNeon ? '#c084fc' : isFlir ? '#64748b' : L.glow, p.light === 'night' ? 0.1 : 0.22));
+  bandMist.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = bandMist;
+  c.fillRect(0, horizonY - 96, SCENE_W, 84);
+
   // Layer (b) 0.6x midground ridge silhouette + distant SAM launchers / radar towers & smoke plumes
   const midCol = isNeon
     ? '#12052c'
@@ -859,7 +994,7 @@ function parallaxMidground25D(
         : opts.isArctic
           ? '#4d6076'
           : shadeHex(L.ground, -0.26);
-  c.fillStyle = withAlpha(midCol, isNeon || isFlir ? 0.88 : 0.72);
+  c.fillStyle = withAlpha(midCol, isNeon || isFlir ? 0.88 : 0.74);
   c.beginPath();
   c.moveTo(-240, horizonY + 12);
   for (let x = -240; x <= SCENE_W + 260; x += 90) {
@@ -895,6 +1030,7 @@ function parallaxMidground25D(
   const plumes = (opts.smokePlumes ?? 3) + (isWarDoc ? 2 : 0);
   for (let i = 0; i < plumes; i++) {
     const px = 190 + i * (isWarDoc ? 225 : 310) + midShift * 0.18;
+    glowAt(c, px, horizonY - 12, 46, isNeon ? '#ff2a85' : '#f97316', 0.24);
     for (let k = 0; k < 5; k++) {
       const f = (t * 0.22 + i * 0.29 + k * 0.2) % 1;
       c.fillStyle = isNeon
@@ -918,6 +1054,21 @@ function isStrayTracerSuppressedVariant(variant: string): boolean {
     variant === 'SAM_DISH_LOCK' ||
     variant === 'DOGFIGHT_FLARES' ||
     variant === 'SILO_HATCH_UNSEAL' ||
+    variant === 'SATELLITE_RECON_ORBIT' ||
+    variant === 'RADAR_JAMMING_BLACKOUT' ||
+    variant === 'STOCK_MARKET_CRASH_BOARD' ||
+    variant === 'PEACE_SUMMIT_SIGNING' ||
+    variant === 'BOMBER_CARPET_RUN' ||
+    variant === 'CRUISE_MISSILE_LOW_ALT' ||
+    variant === 'DESTROYER_CIWS_INTERCEPT' ||
+    variant === 'HARBOR_BLOCKADE_MINES' ||
+    variant === 'CITY_NIGHT_CURFEW_SEARCHLIGHTS' ||
+    variant === 'FATHER_DAUGHTER_BUNKER_RADIO' ||
+    variant === 'MEDIC_RAIN_STRETCHER_CARRY' ||
+    variant === 'MEMORIAL_BOOTS_HELMET_FIELD' ||
+    variant === 'SURRENDER_WHITE_FLAG_RUINS' ||
+    variant === 'CITY_CAPTURE_FLAG_RAISE' ||
+    variant === 'SIM_CHOPPER_MAYDAY' ||
     variant.startsWith('LIFE_')
   );
 }
@@ -1065,6 +1216,15 @@ function isQuietOrInteriorVariant(variant: string): boolean {
     variant === 'COVERT_OPS_WAR_ROOM' ||
     variant === 'SUBMARINE_TORPEDO_AMBUSH' ||
     variant === 'CYBER_GRID_BREACH' ||
+    variant === 'SATELLITE_RECON_ORBIT' ||
+    variant === 'RADAR_JAMMING_BLACKOUT' ||
+    variant === 'STOCK_MARKET_CRASH_BOARD' ||
+    variant === 'PEACE_SUMMIT_SIGNING' ||
+    variant === 'AIRPORT_EVACUATION_CHAOS' ||
+    variant === 'CITY_NIGHT_CURFEW_SEARCHLIGHTS' ||
+    variant === 'FATHER_DAUGHTER_BUNKER_RADIO' ||
+    variant === 'MEMORIAL_BOOTS_HELMET_FIELD' ||
+    variant === 'SURRENDER_WHITE_FLAG_RUINS' ||
     variant === 'AWACS_SWEEP' ||
     variant === 'SAM_DISH_LOCK' ||
     variant === 'DOGFIGHT_FLARES' ||
@@ -1087,7 +1247,7 @@ function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = 
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
   const flicker = 0.85 + 0.25 * Math.sin(t * 28);
-  const tremor = Math.sin(t * 52 + x * 0.05) * 0.7;
+  const tremor = Math.sin(t * 1.6 + x * 0.03) * 1.4;
 
   // Historical Era: WWI Biplane or WWII Prop Fighter (spinning propeller blur, zero jet afterburners)
   if (era === 'WWI') {
@@ -1505,7 +1665,7 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
   const hw = resolveCountryHardware(rawTh);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
-  const vibe = isNeon ? Math.sin(t * 5.2 + x * 0.05) * 2.4 : Math.sin(t * 28 + x * 0.1) * 0.9;
+  const vibe = isNeon ? Math.sin(t * 2.2 + x * 0.04) * 1.8 : Math.sin(t * 2.4 + x * 0.04) * 1.0;
   const wheelAng = t * 8.5;
 
   // Historical Era: WWI Mark V Rhomboid Tank (heavy rocking mud crawl + slower cleats + sponson fire)
@@ -1543,13 +1703,20 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
       c.lineTo(tx - 6, 36);
       c.stroke();
     }
-    // Inner riveted rhomboid hull plates
+    // Inner riveted rhomboid hull plates + 2-tone cel shadow/highlight bevel
     poly(
       c,
       [[-70, 8], [-58, -16], [-28, -32], [36, -32], [72, -12], [62, 20], [-56, 22]],
       th.armor,
-      3.4 * styleLwScale(),
+      3 * styleLwScale(),
     );
+    poly(c, [[-64, 4], [64, 4], [60, 20], [-54, 21]], 'rgba(0,0,0,0.26)', 0);
+    c.strokeStyle = 'rgba(255,255,255,0.48)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(-26, -30);
+    c.lineTo(35, -30);
+    c.stroke();
     // Unditching beam / exhaust pipe on top deck
     rrect(c, -24, -48, 56, 7, 2, '#5c4632', 2.4);
 
@@ -1562,7 +1729,7 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
       muzzleFlash(c, 52, 0, 0, 0.56, t + x, '#ffad42');
     }
     c.restore();
-    poly(c, [[-12, -24], [24, -24], [30, -4], [24, 12], [-12, 12]], th.armorHighlight, 3);
+    poly(c, [[-12, -24], [24, -24], [30, -4], [24, 12], [-12, 12]], th.armorHighlight, 2.8);
     c.fillStyle = th.primary;
     c.fillRect(-52, -10, 32, 14);
     if (!isFlir) drawCountryRoundel(c, hw, -36, -3, 4.4);
@@ -1589,11 +1756,11 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
     c.rotate(hullPitch);
 
     // WWII exposed track frame & larger spoked roadwheels
-    rrect(c, -84, 5, 168, 35, 16, '#1b2028', 3.4);
+    rrect(c, -84, 5, 168, 35, 16, '#1b2028', 3.0);
     for (let i = -64; i <= 64; i += 25) {
       c.beginPath();
       c.arc(i, 23, 12, 0, Math.PI * 2);
-      fs(c, '#374151', 2.2);
+      fs(c, '#374151', 2.4);
       c.strokeStyle = '#6b7280';
       c.lineWidth = 1.6;
       c.beginPath();
@@ -1601,8 +1768,15 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
       c.lineTo(i - Math.cos(ww2WheelAng) * 8, 23 - Math.sin(ww2WheelAng) * 8);
       c.stroke();
     }
-    // Tall welded WWII hull + sloped glacis + spare track stowage
-    poly(c, [[-82, 6], [-72, -21], [54, -21], [86, 2], [78, 12], [-78, 12]], th.armor, 3.4);
+    // Tall welded WWII hull + sloped glacis + 2-tone cel shadow/highlight bevel
+    poly(c, [[-82, 6], [-72, -21], [54, -21], [86, 2], [78, 12], [-78, 12]], th.armor, 3.0);
+    poly(c, [[-78, 1], [82, 1], [77, 11], [-77, 11]], 'rgba(0,0,0,0.24)', 0);
+    c.strokeStyle = 'rgba(255,255,255,0.52)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(-70, -19.5);
+    c.lineTo(52, -19.5);
+    c.stroke();
     c.fillStyle = th.primary;
     c.fillRect(-66, -15, 36, 7);
 
@@ -1867,13 +2041,19 @@ function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
 
   if (era === 'WWI') {
     // WWI Dreadnought Battleship: plumb/ram bow, twin lattice cage masts, tall coal funnels with smoke, twin gun turrets
-    poly(c, [[-178, -20], [164, -20], [186, -34], [176, 8], [140, 22], [-156, 22]], th.armor, 3.8);
-    poly(c, [[-162, 12], [150, 12], [140, 22], [-156, 22]], isFlir ? '#1e293b' : '#4b1f24', 2.4);
+    poly(c, [[-178, -20], [164, -20], [186, -34], [176, 8], [140, 22], [-156, 22]], th.armor, 3.0);
+    poly(c, [[-162, 12], [150, 12], [140, 22], [-156, 22]], isFlir ? '#1e293b' : '#4b1f24', 2.5);
+    c.strokeStyle = 'rgba(255,255,255,0.45)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(-174, -18.5);
+    c.lineTo(162, -18.5);
+    c.stroke();
     // Fore & aft twin main battery turrets
     for (const [tx, dir] of [[86, 1], [-108, -1]] as const) {
       rrect(c, tx - 22, -36, 44, 16, 5, th.armorHighlight, 2.8);
       c.strokeStyle = styleInk();
-      c.lineWidth = 4;
+      c.lineWidth = 3.2;
       c.beginPath();
       c.moveTo(tx + dir * 22, -31);
       c.lineTo(tx + dir * 68, -36);
@@ -1897,7 +2077,7 @@ function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
     // Iconic Dreadnought tripod / lattice cage masts
     for (const mx of [-52, 50]) {
       c.strokeStyle = styleInk();
-      c.lineWidth = 3.2;
+      c.lineWidth = 3.0;
       c.beginPath();
       c.moveTo(mx - 12, -20);
       c.lineTo(mx, -124);
@@ -1906,7 +2086,7 @@ function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
       c.lineTo(mx + 16, -98);
       c.stroke();
     }
-    rrect(c, 32, -68, 34, 48, 3, th.armorHighlight, 3);
+    rrect(c, 32, -68, 34, 48, 3, th.armorHighlight, 2.8);
     c.restore();
     drawMastFlag(c, rawTh, x + (flip ? -1 : 1) * 50 * k, y + bob - 118 * k, k, t, flip, sideOf(s, rawTh));
     return;
@@ -1914,13 +2094,19 @@ function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
 
   if (era === 'WWII') {
     // WWII Battleship: long raked bow, heavy triple main turrets fore & aft, tiered conning tower, twin funnels
-    poly(c, [[-182, -22], [156, -22], [208, -48], [186, -4], [140, 22], [-162, 22]], th.armor, 3.8);
-    poly(c, [[-166, 12], [154, 12], [140, 22], [-162, 22]], isFlir ? '#1e293b' : '#4b1f24', 2.4);
+    poly(c, [[-182, -22], [156, -22], [208, -48], [186, -4], [140, 22], [-162, 22]], th.armor, 3.0);
+    poly(c, [[-166, 12], [154, 12], [140, 22], [-162, 22]], isFlir ? '#1e293b' : '#4b1f24', 2.5);
+    c.strokeStyle = 'rgba(255,255,255,0.48)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(-176, -20.5);
+    c.lineTo(154, -20.5);
+    c.stroke();
     // Superfiring A & B bow turrets + X stern turret
     for (const [tx, ty, dir] of [[104, -22, 1], [64, -36, 1], [-116, -22, -1]] as const) {
       rrect(c, tx - 20, ty - 15, 40, 15, 4, th.armorHighlight, 2.6);
       c.strokeStyle = styleInk();
-      c.lineWidth = 3.6;
+      c.lineWidth = 3.2;
       c.beginPath();
       c.moveTo(tx + dir * 18, ty - 10);
       c.lineTo(tx + dir * 68, ty - 16);
@@ -1929,12 +2115,12 @@ function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
       c.stroke();
     }
     // Tiered armored pagoda/bridge superstructure + twin raked funnels
-    poly(c, [[-68, -22], [-50, -84], [38, -84], [54, -22]], th.armorHighlight, 3.2);
+    poly(c, [[-68, -22], [-50, -84], [38, -84], [54, -22]], th.armorHighlight, 2.9);
     rrect(c, -4, -112, 34, 28, 3, th.armor, 2.8);
     rrect(c, -46, -98, 20, 44, 3, '#334155', 2.6);
     if (!isFlir) drawCountryRoundel(c, hw, -115, -6, 5.5);
     c.strokeStyle = styleInk();
-    c.lineWidth = 3.4;
+    c.lineWidth = 3.0;
     c.beginPath();
     c.moveTo(14, -112);
     c.lineTo(14, -138);
@@ -1947,8 +2133,9 @@ function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
   if (isCarrier) {
     // INS Vikrant (STOBAR ski-jump ramp) OR USS Ford (flush EMALS deck)
     const bowY = isSkiCarrier ? -46 : -26;
-    poly(c, [[-184, -24], [150, -24], [212, bowY], [186, -4], [140, 22], [-164, 22]], th.armor, 3.8);
-    poly(c, [[-170, 12], [154, 12], [140, 22], [-164, 22]], isNeon ? '#1a0b38' : isFlir ? '#1e293b' : '#4b1f24', 2.4);
+    poly(c, [[-184, -24], [150, -24], [212, bowY], [186, -4], [140, 22], [-164, 22]], th.armor, 3.0);
+    poly(c, [[-174, -6], [184, -6], [160, 12], [-168, 12]], 'rgba(0,0,0,0.22)', 0);
+    poly(c, [[-170, 12], [154, 12], [140, 22], [-164, 22]], isNeon ? '#1a0b38' : isFlir ? '#1e293b' : '#4b1f24', 2.5);
     // Flight deck top line + yellow catapult stripe
     c.strokeStyle = '#facc15';
     c.lineWidth = 3;
@@ -1959,22 +2146,23 @@ function ship(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
     c.stroke();
     // Carrier Island (aft-shifted on Ford, mid-aft on Vikrant)
     const ix = isSkiCarrier ? -36 : -88;
-    poly(c, [[ix - 38, -24], [ix - 28, -86], [ix + 34, -86], [ix + 48, -24]], th.armorHighlight, 3.2);
-    rrect(c, ix - 16, -74, 34, 14, 3, th.visor, 2);
+    poly(c, [[ix - 38, -24], [ix - 28, -86], [ix + 34, -86], [ix + 48, -24]], th.armorHighlight, 3.0);
+    rrect(c, ix - 16, -74, 34, 14, 3, th.visor, 2.2);
     c.strokeStyle = styleInk();
-    c.lineWidth = 3.5;
+    c.lineWidth = 3.0;
     c.beginPath();
     c.moveTo(ix + 6, -86);
     c.lineTo(ix + 6, -120);
     c.stroke();
     if (!isNeon && !isFlir) drawCountryRoundel(c, hw, 84, -10, 6.2);
   } else {
-    poly(c, [[-174, -22], [156, -22], [202, -52], [182, -6], [130, 22], [-156, 22]], th.armor, 3.8);
-    poly(c, [[-160, 12], [146, 12], [130, 22], [-156, 22]], isNeon ? '#1a0b38' : isFlir ? '#1e293b' : '#4b1f24', 2.4);
+    poly(c, [[-174, -22], [156, -22], [202, -52], [182, -6], [130, 22], [-156, 22]], th.armor, 3.0);
+    poly(c, [[-166, -4], [176, -4], [156, 12], [-160, 12]], 'rgba(0,0,0,0.22)', 0);
+    poly(c, [[-160, 12], [146, 12], [130, 22], [-156, 22]], isNeon ? '#1a0b38' : isFlir ? '#1e293b' : '#4b1f24', 2.5);
     c.fillStyle = th.primary;
     c.fillRect(-162, -9, 312, 6);
 
-    rrect(c, 82, -34, 34, 14, 4, th.armorHighlight, 2.5);
+    rrect(c, 82, -34, 34, 14, 4, th.armorHighlight, 2.6);
     c.strokeStyle = isNeon ? th.visor : styleInk();
     c.lineWidth = (isNeon ? 3.5 : 4.5) * styleLwScale();
     c.beginPath();
@@ -2337,23 +2525,30 @@ function soldier(s: S, rawTh: FactionTheme, x: number, y: number, k: number, ph:
     c.stroke();
   }
 
-  // Articulated 2-segment front arm & era-accurate firearm + firing cadence
+  // Articulated 2-segment front arm & era-accurate firearm + 2-frame amber muzzle flash & recoil kick
   if (carry === 'rifle') {
-    const shotCycle = isWWI
-      ? (t * 0.52 + ph * 0.23) % 1
-      : isWWII
-        ? (t * 0.86 + ph * 0.31) % 1
-        : (t * 1.35 + ph * 0.19) % 1;
-    const isFiring = isWWI
-      ? shotCycle < 0.14
-      : isWWII
-        ? (shotCycle < 0.09 || (shotCycle > 0.16 && shotCycle < 0.24))
-        : (shotCycle < 0.07 || (shotCycle > 0.11 && shotCycle < 0.17) || (shotCycle > 0.21 && shotCycle < 0.27));
-    const recoilRot = isFiring ? (isWWI ? -0.14 : -0.07) : 0;
-    const aimBob = Math.sin(t * (isWWI ? 2.8 : 4.5) + ph) * 0.035 + recoilRot;
+    const cycleDur = isWWI ? 1.85 : isWWII ? 1.15 : 0.84;
+    const localShotT = ((t + ph * 0.37) % cycleDur);
+    // Single shot (WWI) vs 2-round burst (WWII) vs 3-round burst (MODERN)
+    const burstOffsets = isWWI ? [0.06] : isWWII ? [0.06, 0.24] : [0.06, 0.20, 0.34];
+    let isFlash = false;
+    let recoilKick = 0;
+    for (const off of burstOffsets) {
+      const dtShot = localShotT - off;
+      if (dtShot >= 0 && dtShot < 0.038) {
+        isFlash = true;
+      }
+      if (dtShot >= 0 && dtShot < 0.14) {
+        const decay = Math.exp(-dtShot * 24) * Math.sin(Math.min(1, dtShot / 0.03) * Math.PI * 0.5);
+        recoilKick = Math.max(recoilKick, decay);
+      }
+    }
+    const recoilRot = recoilKick * (isWWI ? -0.18 : -0.11);
+    const recoilPushX = -recoilKick * (isWWI ? 4.5 : 3.2);
+    const aimBob = Math.sin(t * (isWWI ? 2.8 : 4.5) + ph) * 0.032 + recoilRot;
 
     c.save();
-    c.translate(4, -64);
+    c.translate(4 + recoilPushX, -64);
     c.rotate(aimBob);
     drawArticulatedLimb25D(c, -6, -4, 14, 5, 26, -1, 5.5, isFlir ? '#f1f5f9' : shadeHex(bodyCol, 0.05), ink);
 
@@ -2363,16 +2558,16 @@ function soldier(s: S, rawTh: FactionTheme, x: number, y: number, k: number, ph:
       rrect(c, 36, -3.6, 20, 3.2, 1, '#1e293b', 1.5);
       // Fixed steel bayonet blade
       poly(c, [[52, 0.5], [70, 0.5], [72, 2.5], [52, 3]], '#cbd5e1', 1.3);
-      if (isFiring) {
-        muzzleFlash(c, 58, -2, 0, 0.42, t + ph, '#ffcf66');
+      if (isFlash) {
+        muzzleFlash(c, 58, -2, 0, 0.48, t + ph, '#ffbe44');
       }
     } else if (isWWII) {
       // WWII M1 Garand / Kar98k wooden stock rifle or MP40/PPSh barrel
       poly(c, [[-22, -3.5], [-6, -5], [32, -4], [32, 2], [-21, 5.5]], '#7c4d2b', 2);
       rrect(c, 30, -3.5, 19, 3.4, 1, '#1f2937', 1.6);
       rrect(c, 8, -7, 8, 3, 1, '#334155', 1.4);
-      if (isFiring) {
-        muzzleFlash(c, 50, -2, 0, 0.36, t + ph, '#ffbe55');
+      if (isFlash) {
+        muzzleFlash(c, 51, -2, 0, 0.44, t + ph, '#ffbe44');
       }
     } else {
       // MODERN tactical M-LOK carbine (or neon plasma rifle)
@@ -2391,6 +2586,9 @@ function soldier(s: S, rawTh: FactionTheme, x: number, y: number, k: number, ph:
       rrect(c, 2, -11.5, 12, 6, 1.5, '#1e293b', 1.6);
       c.fillStyle = isNeon ? th.primary : '#38bdf8';
       c.fillRect(10, -10, 2.5, 3);
+      if (isFlash) {
+        muzzleFlash(c, 58, -1.6, 0, 0.42, t + ph, isNeon ? th.primary : '#ffbe44');
+      }
     }
     c.restore();
   } else {
@@ -2729,11 +2927,30 @@ function skyline(s: S, base: number, litChance: number, tint: string) {
 }
 
 function ring(c: C, x: number, y: number, r: number, color: string, a: number, lw = 3) {
-  c.strokeStyle = withAlpha(color, Math.max(0, a));
+  const effA = Math.max(0, Math.min(1, a));
+  if (effA <= 0.005 || r <= 1) return;
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  // Primary outer additive shockwave ring
+  c.strokeStyle = withAlpha(color, effA);
   c.lineWidth = lw;
   c.beginPath();
   c.arc(x, y, r, 0, Math.PI * 2);
   c.stroke();
+  // Inner secondary concentric pressure ring + crisp specular core wave
+  if (r > 12) {
+    c.strokeStyle = withAlpha('#fff7d6', effA * 0.55);
+    c.lineWidth = Math.max(1.2, lw * 0.55);
+    c.beginPath();
+    c.arc(x, y, r * 0.72, 0, Math.PI * 2);
+    c.stroke();
+    c.strokeStyle = withAlpha(color, effA * 0.35);
+    c.lineWidth = Math.max(1, lw * 0.4);
+    c.beginPath();
+    c.arc(x, y, r * 0.46, 0, Math.PI * 2);
+    c.stroke();
+  }
+  c.restore();
 }
 
 function brackets(c: C, x: number, y: number, r: number, color: string, lw = 4) {
@@ -2891,10 +3108,10 @@ function airOrbital(s: S) {
       clouds(s, 1180, 5, 0.2);
       const open = ease(clamp01(u * 1.55));
       const drop = clamp01((u - 0.35) / 0.65);
-      const shake = open > 0.25 && open < 0.7 ? Math.sin(t * 70) * 3.5 : 0;
+      const shake = 0;
 
       c.save();
-      c.translate(CX + shake, CY - 20 + Math.sin(t * 2.2) * 5);
+      c.translate(CX, CY - 20 + Math.sin(t * 1.8) * 5);
 
       // Wingtip condensation trails
       for (const d of [-1, 1]) {
@@ -2999,10 +3216,7 @@ function airOrbital(s: S) {
       const jx = 300 + launch * 640;
       const lift = Math.max(0, u - 0.56) * 2.3 * 125;
       const climbAngle = Math.max(0, u - 0.56) * -0.26;
-      const shake = u < 0.78 ? Math.sin(t * 82) * (3.6 + launch * 4.2) : Math.sin(t * 36) * 1.4;
-
       c.save();
-      c.translate(shake * 0.65, shake);
 
       // Carrier hull side & overhanging flight deck with perspective markings
       poly(c, [[40, deckY + 52], [1040, deckY + 52], [1000, deckY + 120], [80, deckY + 120]], '#252c38', 4);
@@ -3066,10 +3280,10 @@ function airOrbital(s: S) {
       const ay = 985 + Math.cos(t * 1.4 * bankSpeed) * 26;
       const bx = 720 - Math.sin(t * 1.1 * bankSpeed) * (s.era === 'WWI' ? 28 : 42);
       const by = 665 + Math.sin(t * 1.5 * bankSpeed) * 24;
-      const flybyShake = Math.sin(t * (isHistAir ? 26 : 48)) * (isHistAir ? 1.4 : 2.2);
+      const flybyDrift = Math.sin(t * 1.4) * 2.5;
 
       c.save();
-      c.translate(flybyShake, -flybyShake * 0.6);
+      c.translate(flybyDrift, -flybyDrift * 0.6);
 
       if (isHistAir) {
         // Era Air Combat: Biplanes (WWI) or Prop Fighters (WWII) with nose/wing MG tracer bursts & smoke ribbon (NO IR flares)
@@ -3156,7 +3370,9 @@ function airOrbital(s: S) {
     }
     case 'HYPERSONIC_DROP': {
       const impact = clamp01((u - 0.74) * 3.85);
-      const impactShake = impact > 0 && impact < 0.9 ? Math.sin(t * 98) * (11 * (1 - impact)) : 0;
+      const blastAge = (u - 0.74) * s.duration;
+      const impactShakeX = dampedImpactOffset(blastAge, 11, 'x');
+      const impactShakeY = dampedImpactOffset(blastAge, 8, 'y');
 
       // High-stratosphere Earth limb curvature & target ridge below
       c.beginPath();
@@ -3187,10 +3403,9 @@ function airOrbital(s: S) {
       const gx = lerp(355, tx - 14, k);
       const gy = lerp(485, ty - 28, k);
       const ang = Math.atan2(ty - 28 - 485, tx - 14 - 355);
-      const machShake = impact > 0 ? impactShake : Math.sin(t * 88) * (2.5 + k * 4.5);
 
       c.save();
-      c.translate(machShake, machShake * 0.5);
+      c.translate(impactShakeX, impactShakeY);
       if (impact < 0.25) {
         // Ionized orange-white hypersonic plasma trail & shock rings
         for (let i = 0; i < 16; i++) {
@@ -3352,10 +3567,12 @@ function airOrbital(s: S) {
     case 'SEAD_RADAR_LOCK': {
       const m = clamp01((u - 0.16) * 1.32);
       const impact = clamp01((u - 0.82) * 5.5);
-      const shake = impact > 0 && impact < 0.9 ? Math.sin(t * 95) * (9 * (1 - impact)) : 0;
+      const blastAge = (u - 0.82) * s.duration;
+      const shakeX = dampedImpactOffset(blastAge, 9, 'x');
+      const shakeY = dampedImpactOffset(blastAge, 6, 'y');
 
       c.save();
-      c.translate(shake, shake * 0.65);
+      c.translate(shakeX, shakeY);
       clouds(s, 360, 4, 0.14);
       parallaxMidground25D(s, 1290, { samSilhouettes: true, smokePlumes: 3, shiftDir: -1 });
       mountains(s, 1340, shadeHex(r.shadow, -0.42), 290, 1.3);
@@ -3428,9 +3645,11 @@ function airOrbital(s: S) {
     default: {
       // ASAT_ORBIT_ALIGN — 4-layer orbital depth, debris drift, RCS thrust & terminal kinetic flash
       const hitPhase = clamp01((u - 0.78) * 4.5);
-      const shake = hitPhase > 0 && hitPhase < 0.95 ? Math.sin(t * 92) * (10 * (1 - hitPhase)) : 0;
+      const blastAge = (u - 0.78) * s.duration;
+      const shakeX = dampedImpactOffset(blastAge, 10, 'x');
+      const shakeY = dampedImpactOffset(blastAge, 6, 'y');
       c.save();
-      c.translate(shake, -shake * 0.5);
+      c.translate(shakeX, shakeY);
 
       glowAt(c, CX, 1580, 960, '#38bdf8', 0.44);
       c.beginPath();
@@ -3617,10 +3836,12 @@ function naval(s: S) {
       if (u < 0.56) {
         const cu = u / 0.56;
         const fireP = clamp01((cu - 0.58) / 0.42);
-        const launchShake = fireP > 0 && fireP < 0.45 ? Math.sin(t * 95) * (1 - fireP / 0.45) * 9 : 0;
+        const launchAge = (u - 0.56 * 0.58) * s.duration;
+        const launchShakeX = dampedImpactOffset(launchAge, 8, 'x');
+        const launchShakeY = dampedImpactOffset(launchAge, 5, 'y');
 
         c.save();
-        c.translate(launchShake, launchShake * 0.6);
+        c.translate(launchShakeX, launchShakeY);
         const bg = c.createLinearGradient(0, 0, 0, SCENE_H);
         bg.addColorStop(0, '#0a1019');
         bg.addColorStop(0.5, '#151e2c');
@@ -3696,10 +3917,12 @@ function naval(s: S) {
         // Cut 2: Underwater torpedo chase view slamming into Red surface warship hull keel
         const cu = (u - 0.56) / 0.44;
         const hitP = clamp01((cu - 0.62) / 0.38);
-        const shake = hitP > 0 && hitP < 0.85 ? Math.sin(t * 96) * (10 * (1 - hitP)) : 0;
+        const blastAge = (u - (0.56 + 0.44 * 0.62)) * s.duration;
+        const shakeX = dampedImpactOffset(blastAge, 10, 'x');
+        const shakeY = dampedImpactOffset(blastAge, 6.5, 'y');
 
         c.save();
-        c.translate(shake, shake * 0.65);
+        c.translate(shakeX, shakeY);
         backdrop(s, 0.36);
         clouds(s, 290, 3, 0.14);
         sea(s, 690, '#135c84', '#021220', 7);
@@ -3763,10 +3986,8 @@ function naval(s: S) {
       mountains(s, 1265, '#464d59', 360, 2.2);
 
       const open = ease(clamp01(u * 1.6));
-      const machShake = open > 0.05 && open < 0.95 ? Math.sin(t * 62) * 3 : 0;
 
       c.save();
-      c.translate(machShake, machShake * 0.5);
       // Reinforced concrete coastal cliff casemate
       poly(c, [[165, 1265], [225, 810], [775, 810], [835, 1265]], '#3e4450', 4.5);
       // Armored bay recess
@@ -3815,10 +4036,8 @@ function naval(s: S) {
       sea(s, 1220, '#27678a', '#081f32', 6);
 
       const firing = u > 0.38;
-      const recoilShake = firing ? Math.sin(t * 95) * 4.5 : 0;
 
       c.save();
-      c.translate(recoilShake, recoilShake * 0.7);
       // Destroyer deck & rear superstructure silhouette
       poly(c, [[40, 1185], [1040, 1185], [1040, 1275], [40, 1275]], b.armor, 4.5);
       c.strokeStyle = 'rgba(255,255,255,0.42)';
@@ -4176,10 +4395,8 @@ function armor(s: S) {
   switch (p.variant) {
     case 'AUTOLOADER_CHAMBER': {
       const ram = ease(clamp01(u * 1.45));
-      const lockClank = ram > 0.9 && u < 0.85 ? Math.sin(t * 110) * 5 * (1 - (u - 0.62) * 3) : 0;
 
       c.save();
-      c.translate(lockClank, lockClank * 0.5);
       // Dark armored turret interior cabin
       const bg = c.createRadialGradient(CX, 900, 120, CX, 900, 740);
       bg.addColorStop(0, '#232a36');
@@ -4295,12 +4512,13 @@ function armor(s: S) {
 
       const elev = ease(clamp01(u / 0.44));
       const fireP = clamp01((u - 0.44) / 0.56);
-      const recoilKick = fireP > 0 ? Math.sin(fireP * Math.PI * 8) * 5 * (1 - fireP * 0.6) : 0;
-      const machShake = elev > 0.04 && elev < 0.96 ? Math.sin(t * 68) * 2.4 : recoilKick;
+      const salvoAge = (u - 0.44) * s.duration;
+      const salvoShakeX = dampedImpactOffset(salvoAge, 5, 'x');
+      const salvoShakeY = dampedImpactOffset(salvoAge, 4, 'y');
       const podAng = -elev * 0.88;
 
       c.save();
-      c.translate(CX + machShake * 0.5, 1175 + Math.abs(recoilKick) * 0.8);
+      c.translate(CX + salvoShakeX, 1175 + salvoShakeY);
       c.scale(1.9, 1.9);
       contactShadow(c, 0, 44, 168, 12, 0.5);
 
@@ -4389,10 +4607,12 @@ function armor(s: S) {
     }
     case 'FROZEN_RIDGE_AMBUSH': {
       const blastPhase = clamp01((u - 0.42) * 2.2);
-      const impactShake = blastPhase > 0.1 && blastPhase < 0.85 ? Math.sin(t * 88) * (7.5 * (1 - blastPhase)) : 0;
+      const blastAge = (u - 0.42) * s.duration;
+      const impactShakeX = dampedImpactOffset(blastAge, 7.5, 'x');
+      const impactShakeY = dampedImpactOffset(blastAge, 5, 'y');
 
       c.save();
-      c.translate(impactShake, impactShake * 0.6);
+      c.translate(impactShakeX, impactShakeY);
       backdrop(s, 0.56);
       clouds(s, 360, 4, 0.22);
       // 4-Layer 2.5D Parallax: (a) 0.2x far alpine silhouettes, (b) 0.6x midground ridges + SAM & smoke plumes
@@ -4581,10 +4801,20 @@ function armor(s: S) {
         { launchU: 0.50, hitU: 0.88, railOffset: 24, spreadX: 34, intercept: true },
       ];
       let activeFirePulse = 0;
+      let blastImpulseX = 0;
+      let blastImpulseY = 0;
       for (const m of salvoSchedule) {
         const dtLaunch = u - m.launchU;
         if (dtLaunch >= 0 && dtLaunch < 0.18) {
           activeFirePulse = Math.max(activeFirePulse, 1 - dtLaunch / 0.18);
+        }
+        const launchAge = dtLaunch * s.duration;
+        blastImpulseX += dampedImpactOffset(launchAge, 5.5, 'x');
+        blastImpulseY += dampedImpactOffset(launchAge, 3.5, 'y');
+        if (m.intercept) {
+          const hitAge = (u - m.hitU) * s.duration;
+          blastImpulseX += dampedImpactOffset(hitAge, 8.5, 'x');
+          blastImpulseY += dampedImpactOffset(hitAge, 5.5, 'y');
         }
       }
       const peakIntercept = Math.max(
@@ -4592,15 +4822,9 @@ function armor(s: S) {
         clamp01((u - 0.72) * 5.2),
         clamp01((u - 0.86) * 5.5),
       );
-      const fireShake =
-        peakIntercept > 0
-          ? Math.sin(t * 104) * (9 * (1 - peakIntercept * 0.75))
-          : activeFirePulse > 0
-            ? Math.sin(t * 92) * (6.5 * activeFirePulse)
-            : 0;
 
       c.save();
-      c.translate(fireShake, fireShake * 0.5);
+      c.translate(blastImpulseX, blastImpulseY);
       backdrop(s, 0.58);
       clouds(s, 360, 4, 0.16);
       parallaxMidground25D(s, 1205, { samSilhouettes: true, smokePlumes: 3, shiftDir: 1 });
@@ -4842,8 +5066,9 @@ function armor(s: S) {
       clouds(s, 290, 3, 0.16);
       const by = 220 + ease(clamp01(u * 1.15)) * 870;
       const impact = clamp01((by - 980) / 110);
-      const shakeX = impact > 0 ? Math.sin(t * 105) * impact * 10 : 0;
-      const shakeY = impact > 0 ? Math.cos(t * 120) * impact * 8 : 0;
+      const blastAge = (u - 0.68) * s.duration;
+      const shakeX = dampedImpactOffset(blastAge, 10, 'x');
+      const shakeY = dampedImpactOffset(blastAge, 8, 'y');
 
       c.save();
       c.translate(shakeX, shakeY);
@@ -5787,11 +6012,8 @@ function cyber(s: S) {
 
       const cut = u > 0.55;
       const cutAge = cut ? (u - 0.55) / 0.45 : 0;
-      const joltX = cut && cutAge < 0.16 ? Math.sin(t * 95) * 9 * (1 - cutAge / 0.16) : 0;
-      const joltY = cut && cutAge < 0.16 ? Math.cos(t * 82) * 7 * (1 - cutAge / 0.16) : 0;
 
       c.save();
-      c.translate(joltX, joltY);
 
       // Armored trans-oceanic fiber-optic trunk cable with cast shadow on seabed
       const drawCableSeg = (x1: number, x2: number, sag: number) => {
@@ -5924,8 +6146,6 @@ function cyber(s: S) {
       c.fillRect(0, 0, SCENE_W, SCENE_H);
 
       const crashPhase = clamp01((u - 0.45) / 0.55);
-      const shakeX = crashPhase > 0.1 ? Math.sin(t * 72) * 5 * (1 - crashPhase * 0.7) : 0;
-      const shakeY = crashPhase > 0.1 ? Math.cos(t * 64) * 4 * (1 - crashPhase * 0.7) : 0;
 
       // Ambient crimson crash wash spilling across glass panel
       if (crashPhase > 0) {
@@ -5933,7 +6153,6 @@ function cyber(s: S) {
       }
 
       c.save();
-      c.translate(shakeX, shakeY);
 
       // Framed glass financial terminal board
       rrect(c, 74, 470, 932, 720, 16, 'rgba(13,22,38,0.92)', 4.5);
@@ -6200,10 +6419,8 @@ function cyber(s: S) {
 function marching(s: S) {
   const { c, t, u, b, r, p } = s;
   const isArmor = p.variant !== 'INFANTRY_BATTALION_MARCH';
-  const vibeY = isArmor ? Math.sin(t * 28) * 1.8 : 0;
 
   c.save();
-  c.translate(0, vibeY);
   backdrop(s, 0.62);
   clouds(s, 330, 5, 0.18);
   parallaxMidground25D(s, 1015, { samSilhouettes: false, smokePlumes: 3, shiftDir: -1 });
@@ -6274,11 +6491,8 @@ function borderFlag(s: S) {
   const { c, t, u, b, r, p } = s;
   const isSilo = p.variant === 'SILO_HATCH_UNSEAL';
   const open = ease(clamp01(u * 1.45));
-  const rumbleX = isSilo && open > 0.05 ? Math.sin(t * 46) * 3.5 * open : 0;
-  const rumbleY = isSilo && open > 0.05 ? Math.cos(t * 52) * 2.5 * open : 0;
 
   c.save();
-  c.translate(rumbleX, rumbleY);
 
   backdrop(s, 0.62);
   clouds(s, 340, 4, 0.16);
@@ -6501,10 +6715,8 @@ function borderFlag(s: S) {
 function warRoom(s: S) {
   const { c, t, u, b, r } = s;
   const close = ease(clamp01(u * 1.38));
-  const slam = u > 0.72 && u < 0.86 ? Math.sin(t * 90) * 7 * (1 - (u - 0.72) / 0.14) : 0;
 
   c.save();
-  c.translate(slam, slam * 0.5);
 
   // Heavy concrete bunker bulkhead frame
   c.fillStyle = '#0e131b';
@@ -6807,10 +7019,8 @@ function industry(s: S) {
     default: {
       // GRID_ARC_FLASH
       const flash = u > 0.34 ? Math.max(0, 1 - Math.abs(u - 0.44) * 7.5) : 0;
-      const jolt = flash > 0.15 ? Math.sin(t * 95) * 7 * flash : 0;
 
       c.save();
-      c.translate(jolt, jolt * 0.6);
 
       clouds(s, 360, 5, 0.16);
       skyline(s, 1480, u > 0.48 ? 0.0 : 0.55, '#131a29');
@@ -7324,6 +7534,7 @@ function resolveCinemaProfile(
   if (
     v.startsWith('LIFE_') ||
     v === 'CUTSCENE_HOME_FRONT_WAIT' ||
+    v === 'FATHER_DAUGHTER_BUNKER_RADIO' ||
     sceneSpec?.environment === 'domestic'
   ) {
     return 'shinkai_slice';
@@ -7357,6 +7568,7 @@ function resolveCinemaProfile(
     v === 'CLEANROOM_POWER_TRIP' ||
     v === 'CYBER_GRID_BREACH' ||
     v === 'CYBER_OPS_WALL' ||
+    v === 'CITY_NIGHT_CURFEW_SEARCHLIGHTS' ||
     sceneSpec?.fx?.includes('radar_sweep')
   ) {
     return 'patlabor_eva';
@@ -7408,6 +7620,13 @@ function isNonCombatEditorialVariant(variant: string): boolean {
     variant.startsWith('STAT_BAR') ||
     variant.startsWith('ESCALATION_') ||
     variant.startsWith('CEASEFIRE_') ||
+    variant === 'STOCK_MARKET_CRASH_BOARD' ||
+    variant === 'PEACE_SUMMIT_SIGNING' ||
+    variant === 'AIRPORT_EVACUATION_CHAOS' ||
+    variant === 'CITY_NIGHT_CURFEW_SEARCHLIGHTS' ||
+    variant === 'FATHER_DAUGHTER_BUNKER_RADIO' ||
+    variant === 'MEMORIAL_BOOTS_HELMET_FIELD' ||
+    variant === 'SURRENDER_WHITE_FLAG_RUINS' ||
     variant === 'CUTSCENE_HOME_FRONT_WAIT' ||
     variant === 'CUTSCENE_EMPTY_OUTPOST_DAWN'
   );
@@ -7415,7 +7634,7 @@ function isNonCombatEditorialVariant(variant: string): boolean {
 
 function computeKineticCameraMotion(
   s: S,
-  kind: ArchetypeKind,
+  _kind: ArchetypeKind,
   profile: CinemaProfileKind,
   rawU: number,
   duration: number,
@@ -7437,95 +7656,81 @@ function computeKineticCameraMotion(
   }
 
   const v = s.p.variant;
-  const hasExplicitAction =
-    kind === 'armor_mountain' ||
-    kind === 'air_orbital' ||
-    kind === 'spec_ops_urban' ||
-    kind === 'naval_chokepoint' ||
-    v === 'ARTILLERY_BATTERY_MARCH' ||
-    v === 'HOWITZER_FIRING_BATTERY' ||
-    v === 'MORTAR_BARRAGE_GRID' ||
-    v === 'SAM_DISH_LOCK' ||
-    v === 'TROOP_MARCH_MOBILIZATION' ||
-    v === 'ARMORED_COLUMN_ADVANCE' ||
-    v === 'SILO_HATCH_UNSEAL' ||
-    v === 'CYBER_GRID_BREACH' ||
-    v === 'CUTSCENE_FALLEN_BROTHER' ||
-    v === 'CUTSCENE_EVAC_LAST_SEAT' ||
-    Boolean(
-      sceneSpec?.fx?.some((f) =>
-        f === 'explosion' || f === 'shockwave' || f === 'tracers' || f === 'flares',
-      ),
-    );
+  const hasExplosionSpec = Boolean(
+    sceneSpec?.fx?.some((f) => f === 'explosion' || f === 'shockwave'),
+  );
 
-  // Beat-synchronized kinetic cue timings in normalized [0..1] progress
-  let triggers: Array<{ u: number; dirX: number; dirY: number; amp: number; flash: boolean; originY: number }> = [];
+  // Impact impulse triggers strictly on real explosion / cannon-blast moments
+  let triggers: Array<{ u: number; dirX: number; dirY: number; amp: number; originY: number }> = [];
   if (v === 'SUBMARINE_TORPEDO_AMBUSH') {
+    triggers = [{ u: 0.78, dirX: 1, dirY: -0.65, amp: 14, originY: 640 }];
+  } else if (v === 'TORPEDO_FLOOD_FIRE') {
+    triggers = [{ u: 0.83, dirX: 1, dirY: -0.5, amp: 14, originY: 740 }];
+  } else if (v === 'HYPERSONIC_DROP') {
+    triggers = [{ u: 0.74, dirX: 1, dirY: 0.6, amp: 16, originY: 1200 }];
+  } else if (v === 'SEAD_RADAR_LOCK') {
+    triggers = [{ u: 0.82, dirX: 1, dirY: 0.4, amp: 14, originY: 1180 }];
+  } else if (v === 'ASAT_ORBIT_ALIGN' || v === 'EXOATMOSPHERE_INTERCEPT') {
+    triggers = [{ u: v === 'EXOATMOSPHERE_INTERCEPT' ? 0.64 : 0.78, dirX: 1, dirY: -0.35, amp: 14, originY: 760 }];
+  } else if (v === 'BUNKER_BUSTER_DROP') {
+    triggers = [{ u: 0.68, dirX: 0.4, dirY: 1, amp: 15, originY: 1060 }];
+  } else if (v === 'FROZEN_RIDGE_AMBUSH') {
+    triggers = [{ u: 0.42, dirX: -1, dirY: 0.35, amp: 12, originY: 1200 }];
+  } else if (v === 'SIM_CHOPPER_MAYDAY') {
     triggers = [
-      { u: 0.27, dirX: -1, dirY: -0.35, amp: 16, flash: false, originY: 1020 },
-      { u: 0.78, dirX: 1, dirY: -0.65, amp: 24, flash: true, originY: 640 },
+      { u: 0.44, dirX: -1, dirY: -0.6, amp: 15, originY: 700 },
+      { u: 0.90, dirX: 0.6, dirY: 1, amp: 16, originY: 1120 },
     ];
-  } else if (v === 'CYBER_GRID_BREACH' || profile === 'patlabor_eva') {
-    triggers = [
-      { u: 0.24, dirX: 1, dirY: -0.25, amp: 13, flash: true, originY: 760 },
-      { u: 0.56, dirX: -1, dirY: 0.3, amp: 15, flash: true, originY: 900 },
-    ];
-  } else if (v === 'SILO_HATCH_UNSEAL') {
-    triggers = [
-      { u: 0.22, dirX: 0.5, dirY: 0.8, amp: 14, flash: false, originY: 1040 },
-      { u: 0.62, dirX: -0.6, dirY: -1, amp: 24, flash: true, originY: 980 },
-    ];
-  } else if (profile === 'top_gun_86') {
-    triggers = [
-      { u: 0.26, dirX: 1, dirY: -0.45, amp: 20, flash: true, originY: 740 },
-      { u: 0.64, dirX: -1, dirY: 0.4, amp: 24, flash: true, originY: 780 },
-    ];
-  } else if (hasExplicitAction) {
-    triggers = [
-      { u: 0.31, dirX: 1, dirY: -0.3, amp: 19, flash: true, originY: 960 },
-      { u: 0.69, dirX: -1, dirY: -0.45, amp: 22, flash: true, originY: 920 },
-    ];
+  } else if (v === 'CITY_CAPTURE_FLAG_RAISE') {
+    triggers = [{ u: 0.56, dirX: 0.2, dirY: 1, amp: 8, originY: 1080 }];
+  } else if (
+    v === 'TANK_DUEL_DESERT' ||
+    v === 'BRIDGE_CROSSING_ASSAULT' ||
+    v === 'ANTI_TANK_AMBUSH' ||
+    v === 'AMPHIBIOUS_BEACH_ASSAULT' ||
+    v === 'HELICOPTER_GUNSHIP_STRIKE' ||
+    v === 'BOMBER_CARPET_RUN' ||
+    v === 'DRONE_SWARM_STRIKE' ||
+    v === 'CRUISE_MISSILE_LOW_ALT' ||
+    v === 'RAILWAY_SUPPLY_STRIKE' ||
+    v === 'OIL_REFINERY_INFERNO' ||
+    hasExplosionSpec
+  ) {
+    triggers = [{ u: 0.58, dirX: 1, dirY: -0.35, amp: 12, originY: 940 }];
   }
 
   let dx = 0;
   let dy = 0;
   let rot = 0;
   let zoomAdd = 0;
-  let flashAlpha = 0;
-  let inkInvertAlpha = 0;
-  let streakBoost = profile === 'top_gun_86' ? 0.62 : 0;
+  let streakBoost = profile === 'top_gun_86' ? 0.55 : 0;
   let impactOriginY = 860;
 
   const safeDur = Math.max(1.2, duration);
   for (const trig of triggers) {
     const dtSec = (rawU - trig.u) * safeDur;
-    if (dtSec >= 0 && dtSec < 0.42) {
-      const spring = Math.exp(-dtSec * 12.5) * Math.cos(dtSec * 24);
-      dx += trig.dirX * trig.amp * spring;
-      dy += trig.dirY * (trig.amp * 0.55) * spring;
-      rot += trig.dirX * 0.0085 * Math.exp(-dtSec * 11) * Math.sin(dtSec * 19);
-      zoomAdd += 0.026 * Math.exp(-dtSec * 9.5);
-      streakBoost = Math.max(streakBoost, Math.exp(-dtSec * 5.2));
+    if (dtSec > 0 && dtSec < 0.25) {
+      const pNorm = dtSec / 0.25;
+      const env = (1 - pNorm) * (1 - pNorm) * Math.exp(-pNorm * 2.2);
+      const waveX = Math.sin(pNorm * Math.PI * 3.0) * env;
+      const waveY = Math.sin(pNorm * Math.PI * 2.5) * env;
+      dx += trig.dirX * trig.amp * waveX;
+      dy += trig.dirY * (trig.amp * 0.6) * waveY;
+      rot += trig.dirX * 0.004 * waveX;
+      zoomAdd += 0.015 * env * Math.sin(pNorm * Math.PI);
+      streakBoost = Math.max(streakBoost, env);
       impactOriginY = trig.originY;
     }
-    // Smooth recoil & kinetic motion only (zero harsh contrast-flash strobes)
   }
-
-  const flashColor =
-    profile === 'patlabor_eva'
-      ? '#67e8f9'
-      : profile === 'crimson_tide'
-        ? '#fca5a5'
-        : '#fffbeb';
 
   return {
     dx,
     dy,
     rot,
     zoomAdd,
-    flashAlpha,
-    flashColor,
-    inkInvertAlpha,
+    flashAlpha: 0,
+    flashColor: '#fffbeb',
+    inkInvertAlpha: 0,
     streakBoost,
     impactOriginY,
   };
@@ -7790,6 +7995,184 @@ function drawCinematicRimAndMood25D(
   c.restore();
 }
 
+/**
+ * Ambient lighting + dust mote + rim glow pass for interior war rooms, bunkers, diplomatic & domestic scenes.
+ * Adds volumetric overhead light cones, subtle drifting dust motes, and console rim bounce without touching captions.
+ */
+function drawInteriorAtmosphere25D(s: S, profile: CinemaProfileKind): void {
+  const { c, t, stylePreset } = s;
+  if (stylePreset === 'FLIR_RECON') return;
+  const v = s.p.variant;
+  const isWarm =
+    profile === 'shinkai_slice' ||
+    v === 'PEACE_SUMMIT_SIGNING' ||
+    v === 'UN_COUNCIL_VETO' ||
+    v === 'RED_PHONE_HOTLINE';
+  const col = isWarm ? '#fde68a' : stylePreset === 'BLOOD_DRAGON_NEON' ? '#00f5ff' : '#7dd3fc';
+
+  c.save();
+  // Soft volumetric cone from upper frame center-top onto characters/desks
+  c.globalCompositeOperation = 'lighter';
+  const cone = c.createLinearGradient(CX, 260, CX, 1180);
+  cone.addColorStop(0, withAlpha(col, 0.14));
+  cone.addColorStop(0.55, withAlpha(col, 0.05));
+  cone.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = cone;
+  c.beginPath();
+  c.moveTo(CX - 110, 260);
+  c.lineTo(CX + 110, 260);
+  c.lineTo(CX + 380, 1180);
+  c.lineTo(CX - 380, 1180);
+  c.closePath();
+  c.fill();
+
+  // Monitor / radio / console rim-light upward glow reflecting onto characters & desk front
+  const deskGlow = c.createRadialGradient(CX, 1120, 20, CX, 1120, 380);
+  deskGlow.addColorStop(0, withAlpha(isWarm ? '#f59e0b' : col, 0.16));
+  deskGlow.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = deskGlow;
+  c.fillRect(140, 780, SCENE_W - 280, 420);
+
+  // Subtle slow drifting interior dust motes inside beam
+  c.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < 16; i++) {
+    const mx = 140 + ((i * 191 + t * (8 + (i % 4) * 2.5)) % 800);
+    const my = 390 + ((i * 107 + Math.sin(t * 0.85 + i) * 24) % 720);
+    const alpha = 0.14 + 0.14 * (0.5 + 0.5 * Math.sin(t * 1.9 + i * 1.2));
+    c.fillStyle = withAlpha(col, alpha);
+    c.beginPath();
+    c.arc(mx, my, 1.3 + (i % 3) * 0.7, 0, Math.PI * 2);
+    c.fill();
+  }
+  c.restore();
+}
+
+/**
+ * Plane 5: Dark foreground framing silhouettes along the extreme bottom edge (y = 0.90 to 1.0, i.e., 1728..1920),
+ * safely clear of both Shorts caption zones (y=0.15 and y=0.67).
+ */
+function drawForegroundFrame25D(s: S, kind: ArchetypeKind, isInterior: boolean): void {
+  const { c, t, stylePreset } = s;
+  const v = s.p.variant;
+  if (
+    v.startsWith('NEWSPAPER_') ||
+    v.startsWith('STAT_BAR') ||
+    v.startsWith('ESCALATION_') ||
+    v === 'STOCK_MARKET_CRASH_BOARD' ||
+    v === 'CYBER_GRID_BREACH' ||
+    v === 'SATELLITE_RECON_ORBIT' ||
+    v === 'EXOATMOSPHERE_INTERCEPT'
+  ) {
+    return;
+  }
+
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const darkCol = isNeon ? '#050112' : '#070a10';
+  const rimCol = isNeon ? '#00f5ff' : stylePreset === 'FLIR_RECON' ? '#ffb020' : 'rgba(148,163,184,0.34)';
+
+  c.save();
+  // Subtle lower depth shadow anchor gradient along y = 1728..1920
+  const footGrad = c.createLinearGradient(0, 1728, 0, SCENE_H);
+  footGrad.addColorStop(0, 'rgba(4,6,12,0)');
+  footGrad.addColorStop(0.55, 'rgba(4,6,12,0.52)');
+  footGrad.addColorStop(1, 'rgba(3,5,10,0.88)');
+  c.fillStyle = footGrad;
+  c.fillRect(0, 1728, SCENE_W, SCENE_H - 1728);
+
+  if (isInterior) {
+    // Dark foreground desk / console / window-sill silhouettes with glowing indicator rim
+    poly(c, [[0, 1765], [270, 1805], [340, 1920], [0, 1920]], darkCol, 3);
+    poly(c, [[SCENE_W, 1765], [SCENE_W - 270, 1805], [SCENE_W - 340, 1920], [SCENE_W, 1920]], darkCol, 3);
+    c.strokeStyle = rimCol;
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(0, 1766);
+    c.lineTo(270, 1806);
+    c.moveTo(SCENE_W, 1766);
+    c.lineTo(SCENE_W - 270, 1806);
+    c.stroke();
+    // Subtle backlit desk console LED ticks on lower edge
+    for (const bx of [82, 130, 178, SCENE_W - 178, SCENE_W - 130, SCENE_W - 82]) {
+      const lit = Math.sin(t * 2.5 + bx) > 0;
+      c.fillStyle = lit ? (isNeon ? '#00f5ff' : '#38bdf8') : '#ef4444';
+      c.fillRect(bx - 10, 1848, 20, 5);
+    }
+    c.restore();
+    return;
+  }
+
+  if (kind === 'air_orbital' || v === 'FIGHTER_WING_FLYPAST' || v === 'DOGFIGHT_FLARES' || v === 'BOMBER_CARPET_RUN') {
+    // Swept foreground stealth wingtip / canopy corner framing silhouettes + nav beacons
+    poly(c, [[0, 1738], [245, 1825], [295, 1920], [0, 1920]], darkCol, 3);
+    poly(c, [[SCENE_W, 1738], [SCENE_W - 245, 1825], [SCENE_W - 295, 1920], [SCENE_W, 1920]], darkCol, 3);
+    c.strokeStyle = rimCol;
+    c.lineWidth = 2.2;
+    c.beginPath();
+    c.moveTo(0, 1739);
+    c.lineTo(245, 1826);
+    c.moveTo(SCENE_W, 1739);
+    c.lineTo(SCENE_W - 245, 1826);
+    c.stroke();
+    if (Math.sin(t * 5.2) > -0.2) {
+      glowAt(c, 232, 1826, 26, '#ef4444', 0.72);
+      glowAt(c, SCENE_W - 232, 1826, 26, '#22c55e', 0.72);
+    }
+    c.restore();
+    return;
+  }
+
+  if (kind === 'naval_chokepoint' || v === 'AMPHIBIOUS_BEACH_ASSAULT' || v === 'HARBOR_BLOCKADE_MINES' || v === 'BRIDGE_CROSSING_ASSAULT') {
+    // Dark foreground harbor buoys, timber pilings & foreground dark swell crest
+    poly(
+      c,
+      [[0, 1820], [190, 1790], [380, 1835], [580, 1805], [780, 1838], [940, 1796], [SCENE_W, 1822], [SCENE_W, 1920], [0, 1920]],
+      darkCol,
+      0,
+    );
+    // Left channel buoy silhouette + blinking beacon
+    poly(c, [[88, 1860], [108, 1758], [134, 1758], [154, 1860]], darkCol, 2.5);
+    c.strokeStyle = rimCol;
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(108, 1758);
+    c.lineTo(134, 1758);
+    c.stroke();
+    if (Math.sin(t * 3.8) > 0.1) glowAt(c, 121, 1754, 34, '#f59e0b', 0.8);
+    // Right wooden piling silhouette
+    rrect(c, SCENE_W - 148, 1752, 34, 168, 4, darkCol, 2.5);
+    rrect(c, SCENE_W - 196, 1785, 28, 135, 4, darkCol, 2.5);
+    c.restore();
+    return;
+  }
+
+  // Outdoor ground / armor / border / march / spec-ops: Dark craggy rock silhouettes + barbed wire coils along y=0.90..1.0
+  poly(c, [[0, 1732], [115, 1762], [235, 1828], [320, 1920], [0, 1920]], darkCol, 3);
+  poly(c, [[SCENE_W, 1740], [SCENE_W - 135, 1768], [SCENE_W - 255, 1835], [SCENE_W - 335, 1920], [SCENE_W, 1920]], darkCol, 3);
+  c.strokeStyle = rimCol;
+  c.lineWidth = 2;
+  c.beginPath();
+  c.moveTo(0, 1734);
+  c.lineTo(115, 1763);
+  c.lineTo(235, 1829);
+  c.moveTo(SCENE_W, 1742);
+  c.lineTo(SCENE_W - 135, 1769);
+  c.lineTo(SCENE_W - 255, 1836);
+  c.stroke();
+
+  // Foreground fence stakes & barbed-wire coils spanning extreme bottom margin
+  c.strokeStyle = isNeon ? '#ff2a85' : '#11161f';
+  c.lineWidth = 3.2;
+  for (let wx = 190; wx <= SCENE_W - 190; wx += 42) {
+    c.beginPath();
+    c.arc(wx, 1858, 22, 0, Math.PI * 2);
+    c.stroke();
+  }
+  for (const sx of [210, 430, 650, 870]) {
+    rrect(c, sx - 5, 1812, 10, 108, 2, darkCol, 2);
+  }
+  c.restore();
+}
+
 export function drawArchetype(
   kind: ArchetypeKind,
   c: CanvasRenderingContext2D,
@@ -7813,6 +8196,7 @@ export function drawArchetype(
       c,
       t: effT,
       u,
+      duration: Math.max(0.5, duration),
       b: themes.blue,
       r: themes.red,
       p,
@@ -7838,34 +8222,43 @@ export function drawArchetype(
     c.textBaseline = 'alphabetic';
     c.textAlign = 'left';
 
-    const hhFloatX = Math.sin(effT * 1.45) * 4.5 + Math.cos(effT * 2.7) * 1.8;
-    const hhFloatY = Math.cos(effT * 1.15) * 3.5 + Math.sin(effT * 2.3) * 1.4;
-    const hhFloatRot = Math.sin(effT * 0.9) * 0.0038;
+    const entryWarmup = ease(clamp01(t / 0.45));
+    const hhFloatX = Math.sin(effT * 0.62) * 2.4 * entryWarmup;
+    const hhFloatY = Math.cos(effT * 0.50) * 1.8 * entryWarmup;
+    const hhFloatRot = Math.sin(effT * 0.42) * 0.0016 * entryWarmup;
+    const kDx = kinetic.dx * entryWarmup;
+    const kDy = kinetic.dy * entryWarmup;
+    const kRot = kinetic.rot * entryWarmup;
+    const kZoom = kinetic.zoomAdd * entryWarmup;
 
     const renderSceneBody = () => {
+      const dedicated = PASS3[p.variant];
+      if (dedicated) {
+        dedicated(s);
+        return;
+      }
       if (opts.sceneSpec) {
         drawCustomSceneSpec25D(s, opts.sceneSpec);
         return;
       }
-      const drawer = PASS3[p.variant] ?? ARCHETYPE_DRAWERS[kind];
-      drawer(s);
+      ARCHETYPE_DRAWERS[kind](s);
     };
 
     if (isBeatOne) {
       const pushK = clamp01(t / 1.8);
-      const zoom = 1.028 + springEase(pushK) * 0.062 + kinetic.zoomAdd;
+      const zoom = 1.028 + ease(pushK) * 0.062 + kZoom;
       c.save();
-      c.translate(CX + hhFloatX + kinetic.dx, CY + hhFloatY + kinetic.dy);
-      c.rotate(hhFloatRot + kinetic.rot);
+      c.translate(CX + hhFloatX + kDx, CY + hhFloatY + kDy);
+      c.rotate(hhFloatRot + kRot);
       c.scale(zoom, zoom);
       c.translate(-CX, -CY);
       renderSceneBody();
       c.restore();
     } else {
-      const zoom = 1.028 + kinetic.zoomAdd;
+      const zoom = 1.028 + kZoom;
       c.save();
-      c.translate(CX + hhFloatX + kinetic.dx, CY + hhFloatY + kinetic.dy);
-      c.rotate(hhFloatRot + kinetic.rot);
+      c.translate(CX + hhFloatX + kDx, CY + hhFloatY + kDy);
+      c.rotate(hhFloatRot + kRot);
       c.scale(zoom, zoom);
       c.translate(-CX, -CY);
       renderSceneBody();
@@ -7873,7 +8266,8 @@ export function drawArchetype(
     }
 
     // Layer (d) 1.3x foreground 2.5D dust/embers/tracers for action archetypes
-    if (!isQuietOrInteriorVariant(p.variant)) {
+    const isInterior = isQuietOrInteriorVariant(p.variant);
+    if (!isInterior) {
       const isCombatHeavy =
         kind === 'armor_mountain' ||
         kind === 'air_orbital' ||
@@ -7882,7 +8276,18 @@ export function drawArchetype(
         p.variant === 'CUTSCENE_FALLEN_BROTHER' ||
         p.variant === 'CUTSCENE_EVAC_LAST_SEAT';
       foregroundChaos25D(s, isCombatHeavy ? 0.74 : 0.45, p.light === 'thermal' || p.light === 'night');
+    } else if (
+      cinemaProfile === 'crimson_tide' ||
+      cinemaProfile === 'shinkai_slice' ||
+      p.variant.startsWith('WAR_ROOM') ||
+      p.variant.startsWith('PEACE_SUMMIT') ||
+      p.variant.startsWith('UN_COUNCIL')
+    ) {
+      drawInteriorAtmosphere25D(s, cinemaProfile);
     }
+
+    // Plane 5: Dark foreground framing silhouettes (y = 0.90..1.0) safely clear of caption zones
+    drawForegroundFrame25D(s, kind, isInterior && kind !== 'naval_chokepoint' && kind !== 'air_orbital');
 
     // Movie & anime cinematography polish layer (rim-lighting, speed lines, tactical geometry, impact frames)
     drawCinematicRimAndMood25D(s, cinemaProfile);
@@ -8058,12 +8463,23 @@ function ground(s: S, y: number, k = 0) {
     }
     poly(c, [[40, y + 18], [40, y - 38], [68, y - 22], [95, y - 48], [116, y + 18]], '#262320', 2);
     poly(c, [[945, y + 18], [958, y - 44], [990, y - 28], [1022, y - 54], [1044, y + 18]], '#262320', 2);
+  } else {
+    // Modern Plane 4 tactical revetment berm stones & low scrub bevels
+    for (let bx = 65; bx < SCENE_W; bx += 235) {
+      poly(
+        c,
+        [[bx - 22, y + 48], [bx - 10, y + 36], [bx + 14, y + 38], [bx + 24, y + 48]],
+        shadeHex(base, -0.24),
+        2.2,
+      );
+    }
   }
 }
 
 function roadBand(s: S, y: number, h: number) {
   const { c, t, stylePreset, era } = s;
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
   const eraSpeed = era === 'WWI' ? 68 : era === 'WWII' ? 105 : 145;
   c.fillStyle = 'rgba(20,18,16,0.38)';
   c.fillRect(0, y - 10, SCENE_W, h + 20);
@@ -8094,6 +8510,12 @@ function roadBand(s: S, y: number, h: number) {
     for (let px = -72 - off; px < SCENE_W + 72; px += 72) {
       c.fillRect(px, y + 22, 26, h - 44);
     }
+    // Plane 4: Stacked sandbags along WWI road parapet
+    const sbOff = (t * eraSpeed) % 64;
+    for (let sx = -64 - sbOff; sx < SCENE_W + 64; sx += 64) {
+      rrect(c, sx, y - 15, 56, 14, 5, '#786346', 2.4);
+      rrect(c, sx + 12, y - 24, 44, 11, 4, '#8a7354', 2);
+    }
   } else if (era === 'WWII' && !isNeon) {
     // Worn cobblestone/stone slab military road
     const off = (t * eraSpeed) % 90;
@@ -8105,11 +8527,18 @@ function roadBand(s: S, y: number, h: number) {
       c.lineTo(sx - 18, y + h - 18);
       c.stroke();
     }
+    // Plane 4: Stone curbing & wooden roadside posts
+    const pOff = (t * eraSpeed) % 140;
+    c.fillStyle = '#47463e';
+    c.fillRect(0, y - 8, SCENE_W, 8);
+    for (let px = -140 - pOff; px < SCENE_W + 140; px += 140) {
+      rrect(c, px, y - 28, 10, 26, 2, '#5c4b37', 2.2);
+    }
   } else {
     c.fillStyle = isNeon ? '#00f5ff' : 'rgba(235,240,248,0.34)';
     c.fillRect(0, y + 6, SCENE_W, 3);
     c.fillRect(0, y + h - 9, SCENE_W, 3);
-    c.strokeStyle = isNeon ? '#ff2a85' : stylePreset === 'FLIR_RECON' ? 'rgba(255,176,32,0.55)' : 'rgba(255,214,102,0.65)';
+    c.strokeStyle = isNeon ? '#ff2a85' : isFlir ? 'rgba(255,176,32,0.55)' : 'rgba(255,214,102,0.65)';
     c.lineWidth = 4.5;
     c.setLineDash([42, 30]);
     c.lineDashOffset = t * eraSpeed;
@@ -8118,6 +8547,27 @@ function roadBand(s: S, y: number, h: number) {
     c.lineTo(SCENE_W, y + h / 2);
     c.stroke();
     c.setLineDash([]);
+
+    // Plane 4: Steel highway guardrail + concrete Jersey barriers along upper shoulder
+    const gOff = (t * eraSpeed) % 160;
+    for (let gx = -160 - gOff; gx < SCENE_W + 160; gx += 160) {
+      rrect(c, gx + 4, y - 24, 9, 22, 2, '#334155', 2);
+    }
+    rrect(c, -4, y - 22, SCENE_W + 8, 9, 2, isNeon ? '#1e0a42' : '#7c8798', 2.4);
+    c.fillStyle = isNeon ? 'rgba(0,245,255,0.6)' : 'rgba(255,255,255,0.35)';
+    c.fillRect(0, y - 20, SCENE_W, 2.5);
+    // Concrete Jersey barrier blocks along foreground lower shoulder edge
+    const jbOff = (t * eraSpeed) % 240;
+    for (let jx = -240 - jbOff; jx < SCENE_W + 240; jx += 240) {
+      poly(
+        c,
+        [[jx, y + h + 6], [jx + 94, y + h + 6], [jx + 86, y + h - 12], [jx + 8, y + h - 12]],
+        isNeon ? '#1e0a42' : '#647082',
+        2.5,
+      );
+      c.fillStyle = isNeon ? '#ff2a85' : '#f59e0b';
+      c.fillRect(jx + 16, y + h - 10, 14, 4);
+    }
   }
 }
 
@@ -8207,7 +8657,7 @@ function truck(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip:
   const th = styleTheme(s, rawTh);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
-  const vibe = Math.sin(t * 26 + x * 0.05) * 0.9;
+  const vibe = Math.sin(t * 2.4 + x * 0.04) * 1.0;
   const wheelA = t * 9.5;
   c.save();
   c.translate(x, y);
@@ -8293,7 +8743,7 @@ function truck(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip:
 
 function ifv(s: S, th: FactionTheme, x: number, y: number, k: number, flip = false) {
   const { c, t } = s;
-  const vibe = Math.sin(t * 30 + x * 0.08) * 0.85;
+  const vibe = Math.sin(t * 2.6 + x * 0.05) * 1.0;
   const wheelA = t * 10;
   c.save();
   c.translate(x, y);
@@ -8715,18 +9165,17 @@ function renderArtilleryOrBarrageScene(s: S, forceGridMode: boolean): void {
   // Road / Ridge Firing Howitzer Battery (staggered bursts, recoil, muzzle flash, smoke rings, arcing shells & horizon plumes)
   const gunRate = s.era === 'WWI' ? 0.56 : 0.74;
   const moveSpeed = s.era === 'WWI' ? 130 : s.era === 'WWII' ? 215 : 290;
-  let burstShake = 0;
+  let burstX = 0;
+  let burstY = 0;
   for (let i = 0; i < 3; i++) {
     const cyc = (t * gunRate + i * 0.34) % 1;
-    if (cyc < 0.16) {
-      burstShake = Math.max(burstShake, (1 - cyc / 0.16) * 5.5);
-    }
+    const blastAge = cyc / gunRate;
+    burstX += dampedImpactOffset(blastAge, 5.5, 'x');
+    burstY += dampedImpactOffset(blastAge, 4.0, 'y');
   }
-  const vibeY = Math.sin(t * 26) * 1.6 + Math.sin(t * 96) * burstShake * 0.6;
-  const vibeX = Math.cos(t * 88) * burstShake;
 
   c.save();
-  c.translate(vibeX, vibeY);
+  c.translate(burstX, burstY);
   marchBase(s, 1000);
 
   // Distant horizon impact plumes on far right ridge
@@ -8841,9 +9290,7 @@ const PASS3: Record<string, (s: S) => void> = {
   // ─── 43–52 marches ───
   MECH_IFV_CONVOY(s) {
     const { c, t, u, b } = s;
-    const vibeY = Math.sin(t * 28) * 1.6;
     c.save();
-    c.translate(0, vibeY);
     marchBase(s, 1000);
     // Distant ridge escort silhouettes
     for (let i = 0; i < 2; i++) {
@@ -9184,9 +9631,7 @@ const PASS3: Record<string, (s: S) => void> = {
   },
   RAIL_ARMOR_DEPLOYMENT(s) {
     const { c, t, u, b } = s;
-    const clack = Math.sin(t * 24) * 1.4;
     c.save();
-    c.translate(0, clack);
     backdrop(s, 0.62);
     clouds(s, 340, 4, 0.16);
     mountains(s, 1050, '#505c6c', 220, 7.1, true);
@@ -9241,9 +9686,7 @@ const PASS3: Record<string, (s: S) => void> = {
   },
   LOGISTICS_FUEL_CONVOY(s) {
     const { c, t, u, b } = s;
-    const vibeY = Math.sin(t * 24) * 1.4;
     c.save();
-    c.translate(0, vibeY);
     marchBase(s, 1000);
     for (let i = 0; i < 3; i++) {
       const k = 0.85 + i * 0.28;
@@ -9345,11 +9788,7 @@ const PASS3: Record<string, (s: S) => void> = {
   },
   BORDER_PATROL_CLASH(s) {
     const { c, t, b, r } = s;
-    // Subtle firefight camera micro-shake
-    const jx = Math.sin(t * 68) * 2.4;
-    const jy = Math.cos(t * 59) * 1.8;
     c.save();
-    c.translate(jx, jy);
     borderBase(s);
 
     // Blue & Red patrol squads with exact tracked muzzle positions
@@ -9523,10 +9962,12 @@ const PASS3: Record<string, (s: S) => void> = {
     const { c, t, u, b } = s;
     const e = ease(clamp01(u / 0.52));
     const launchP = clamp01((u - 0.54) / 0.46);
-    const launchShake = launchP > 0 ? Math.sin(t * 92) * (6 * (1 - launchP * 0.6)) : 0;
+    const launchAge = (u - 0.54) * s.duration;
+    const launchX = dampedImpactOffset(launchAge, 5.5, 'x');
+    const launchY = dampedImpactOffset(launchAge, 4.5, 'y');
 
     c.save();
-    c.translate(launchShake * 0.5, Math.abs(launchShake) * 0.6);
+    c.translate(launchX, launchY);
     backdrop(s, 0.62);
     clouds(s, 340, 4, 0.16);
     skyline(s, 1135, 0.36, '#232c40');
@@ -9730,11 +10171,8 @@ const PASS3: Record<string, (s: S) => void> = {
             ? 0.04
             : ease((cycle - 0.78) / 0.22) * 0.45;
     const hit = cycle >= 0.45 && cycle < 0.68 ? Math.pow(1 - (cycle - 0.45) / 0.23, 1.8) : 0;
-    const shakeX = hit > 0 ? Math.sin(t * 95) * hit * 11 : 0;
-    const shakeY = hit > 0 ? Math.cos(t * 115) * hit * 9 : 0;
 
     c.save();
-    c.translate(shakeX, shakeY);
     warBase(s);
 
     // Rear internal faction-b commanders debating across the war room
@@ -10278,8 +10716,8 @@ const PASS3: Record<string, (s: S) => void> = {
 
     // Commander's uniformed forearm & tense hand hovering over the receiver, picking up at u > 0.7
     const hoverBob = ringing ? Math.sin(t * 7) * 6 : 0;
-    const hoverShake = ringing ? Math.cos(t * 28) * 2.5 : 0;
-    const handX = baseX - 10 + handLiftX * 0.95 + hoverShake;
+    const hoverDrift = ringing ? Math.cos(t * 3.5) * 2.0 : 0;
+    const handX = baseX - 10 + handLiftX * 0.95 + hoverDrift;
     const handY = ringing ? baseY - 96 + hoverBob : baseY - 34 + handLiftY;
 
     // Soft cast shadow of hovering hand onto the red phone
@@ -10346,12 +10784,8 @@ const PASS3: Record<string, (s: S) => void> = {
     const { c, t, u, b, r } = s;
     const d = ease(clamp01(u * 1.45));
     const impact = d > 0.92 ? clamp01((d - 0.92) / 0.08) : 0;
-    const strikePulse = d > 0.92 ? Math.max(0, 1 - (u - 0.65) * 4) : 0;
-    const shakeX = strikePulse > 0 ? Math.sin(t * 85) * strikePulse * 7 : 0;
-    const shakeY = strikePulse > 0 ? Math.cos(t * 95) * strikePulse * 6 : 0;
 
     c.save();
-    c.translate(shakeX, shakeY);
     warBase(s);
 
     // General behind the upper-right of the map table (arm drawn separately reaching over table)
@@ -10714,9 +11148,7 @@ const PASS3: Record<string, (s: S) => void> = {
   },
   JET_HANGAR_SCRAMBLE(s) {
     const { c, t, u, b } = s;
-    const rumble = u > 0.32 ? Math.sin(t * 58) * (2.6 + u * 2.8) : 0;
     c.save();
-    c.translate(rumble * 0.4, rumble);
     backdrop(s, 0.62);
     clouds(s, 360, 4, 0.16);
     parallaxMidground25D(s, 1240, { samSilhouettes: true, smokePlumes: 2, shiftDir: -1 });
@@ -12037,12 +12469,8 @@ const PASS3: Record<string, (s: S) => void> = {
     const downP = ease(clamp01((u - 0.15) / 0.2));
     const liftP = ease(clamp01((u - 0.5) / 0.15));
     const impactTime = u >= 0.35 ? clamp01((u - 0.35) / 0.16) : 0;
-    const hitShake = u >= 0.35 && u < 0.48 ? Math.pow(1 - (u - 0.35) / 0.13, 1.8) : 0;
-    const shakeX = hitShake > 0 ? Math.sin(t * 110) * hitShake * 10 : 0;
-    const shakeY = hitShake > 0 ? Math.cos(t * 130) * hitShake * 9 : 0;
 
     c.save();
-    c.translate(shakeX, shakeY);
 
     // Rich dark executive desk backdrop with warm overhead spotlight
     const deskG = c.createRadialGradient(CX, 840, 80, CX, 900, 780);
@@ -12793,10 +13221,12 @@ const PASS3: Record<string, (s: S) => void> = {
     const { c, t, u, b, r } = s;
     const impU = 0.64;
     const post = clamp01((u - impU) / (1 - impU));
-    const impactShake = u >= impU && post < 0.72 ? Math.sin(t * 102) * (11 * (1 - post / 0.72)) : 0;
+    const blastAge = (u - impU) * s.duration;
+    const impactShakeX = dampedImpactOffset(blastAge, 11, 'x');
+    const impactShakeY = dampedImpactOffset(blastAge, 7.5, 'y');
 
     c.save();
-    c.translate(impactShake, impactShake * 0.7);
+    c.translate(impactShakeX, impactShakeY);
     // Layer (a) 0.2x Orbital starfield & luminous curved Earth limb
     const bg = c.createLinearGradient(0, 0, 0, SCENE_H);
     bg.addColorStop(0, '#02040a');
@@ -13028,10 +13458,8 @@ const PASS3: Record<string, (s: S) => void> = {
     const { c, t, u, b } = s;
     const rollK = ease(clamp01(u / 0.85));
     const liftK = ease(clamp01((u - 0.32) / 0.65));
-    const rumble = Math.sin(t * 64) * (2.2 + (1 - liftK * 0.5) * 3.2);
 
     c.save();
-    c.translate(rumble * 0.5, rumble);
     backdrop(s, 0.66);
     clouds(s, 320, 6, 0.28);
     parallaxMidground25D(s, 1180, { samSilhouettes: true, smokePlumes: 3, shiftDir: -1 });
@@ -14499,9 +14927,9 @@ const PASS3: Record<string, (s: S) => void> = {
     const isFlir = stylePreset === 'FLIR_RECON';
     if (u < 0.34) {
       // Cut 1: Low-angle helicopter rear ramp in swirling dust & floodlights
-      const shake = Math.sin(t * 62) * 4.5;
+      const drift = Math.sin(t * 1.4) * 2.0;
       c.save();
-      c.translate(shake, shake * 0.5);
+      c.translate(drift, drift * 0.5);
       backdrop(s, 0.58);
       parallaxMidground25D(s, 1180, { samSilhouettes: false, smokePlumes: 3, shiftDir: -1 });
       ground(s, 1180, -0.15);
@@ -14554,9 +14982,7 @@ const PASS3: Record<string, (s: S) => void> = {
       // Cut 2: Intense close-up outstretched hand grab
       const cu = clamp01((u - 0.34) / 0.34);
       const clasp = ease(clamp01(cu * 1.4));
-      const shake = Math.sin(t * 72) * 3.5;
       c.save();
-      c.translate(shake, -shake * 0.6);
 
       const bg = c.createLinearGradient(0, 0, SCENE_W, SCENE_H);
       if (isNeon) {
@@ -15743,9 +16169,7 @@ const PASS3: Record<string, (s: S) => void> = {
   },
   ARMORED_COLUMN_ADVANCE(s) {
     const { c, t, u, b } = s;
-    const vibeY = Math.sin(t * 26) * 1.5;
     c.save();
-    c.translate(0, vibeY);
     const eraSpeed = s.era === 'WWI' ? 0.45 : s.era === 'WWII' ? 0.74 : 1.0;
     marchBase(s, 980);
     // Distant ridge silhouette patrol aircraft & scout armor
@@ -16200,10 +16624,8 @@ const PASS3: Record<string, (s: S) => void> = {
     const { c, t, u, b, stylePreset } = s;
     const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
     const isFlir = stylePreset === 'FLIR_RECON';
-    const vibeY = Math.sin(t * 24) * 1.2;
 
     c.save();
-    c.translate(0, vibeY);
     backdrop(s, 0.58);
     clouds(s, 340, 6, 0.24);
 
@@ -16660,6 +17082,1996 @@ const PASS3: Record<string, (s: S) => void> = {
       }
     }
   },
+  TANK_DUEL_DESERT(s) {
+    const { c, t, u, b, r } = s;
+    backdrop(s, 0.56);
+    clouds(s, 335, 4, 0.14);
+    glowAt(c, CX, 780, 560, '#f59e0b', 0.28);
+
+    // Layered ochre desert mesas and rolling foreground sand dunes (horizon clear of safe zones)
+    mountains(s, 955, '#8c6239', 160, 4.1, false);
+    poly(
+      c,
+      [[0, 990], [220, 935], [510, 985], [790, 925], [1080, 975], [1080, SCENE_H], [0, SCENE_H]],
+      '#b5834c',
+      3.5,
+    );
+    ground(s, 1085, 0.04);
+
+    // Desert ridge crest highlights
+    c.strokeStyle = 'rgba(255,236,179,0.45)';
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(0, 992);
+    c.quadraticCurveTo(220, 935, 510, 985);
+    c.quadraticCurveTo(790, 925, 1080, 975);
+    c.stroke();
+
+    // Alternating fire cycles: Blue shoots left->right, Red returns right->left
+    const blueCyc = (t * 0.52) % 1;
+    const redCyc = (t * 0.52 + 0.5) % 1;
+    const blueRec = blueCyc < 0.18 ? -12 * (1 - blueCyc / 0.18) : 0;
+    const redRec = redCyc < 0.18 ? 12 * (1 - redCyc / 0.18) : 0;
+
+    // Dusty tracks & dune silhouettes behind tanks
+    dust(c, 225, 1152, 0.72, 5);
+    dust(c, 855, 1142, 0.72, 5);
+
+    // Duelist tanks facing each other across the desert basin
+    tank(s, b, 235 + blueRec + u * 22, 1118, 0.94, false, -0.05, true);
+    tank(s, r, 845 + redRec - u * 22, 1108, 0.92, true, -0.05, true);
+
+    // Blue AP round streaking across center + muzzle blast + hit sparks
+    if (blueCyc < 0.12) {
+      glowAt(c, 365, 1056, 78, '#fde047', 0.9);
+      ring(c, 365, 1056, 22 + blueCyc * 280, '#fed7aa', 1 - blueCyc / 0.12, 5);
+    } else if (blueCyc < 0.52) {
+      const p = (blueCyc - 0.12) / 0.4;
+      const sx = lerp(375, 815, p);
+      const sy = lerp(1056, 1068, p);
+      c.strokeStyle = '#fef08a';
+      c.lineWidth = 5.5;
+      c.beginPath();
+      c.moveTo(sx - 55, sy - 2);
+      c.lineTo(sx, sy);
+      c.stroke();
+      glowAt(c, sx, sy, 26, '#fb923c', 0.8);
+    }
+    if (blueCyc >= 0.5 && blueCyc < 0.85) {
+      const hp = (blueCyc - 0.5) / 0.35;
+      glowAt(c, 825, 1072, 95 * (1 - hp * 0.4), '#f97316', 0.88 * (1 - hp));
+      sparks(c, 825, 1072, t, 14, '#fef08a', 95);
+      ring(c, 825, 1072, 18 + hp * 92, '#fdba74', 1 - hp, 4);
+    }
+
+    // Red AP counter-fire round streaking right->left
+    if (redCyc < 0.12) {
+      glowAt(c, 715, 1046, 78, '#fde047', 0.9);
+      ring(c, 715, 1046, 22 + redCyc * 280, '#fca5a5', 1 - redCyc / 0.12, 5);
+    } else if (redCyc < 0.52) {
+      const p = (redCyc - 0.12) / 0.4;
+      const sx = lerp(705, 255, p);
+      const sy = lerp(1046, 1074, p);
+      c.strokeStyle = '#fca5a5';
+      c.lineWidth = 5.5;
+      c.beginPath();
+      c.moveTo(sx + 55, sy - 2);
+      c.lineTo(sx, sy);
+      c.stroke();
+      glowAt(c, sx, sy, 26, '#ef4444', 0.8);
+    }
+    if (redCyc >= 0.5 && redCyc < 0.85) {
+      const hp = (redCyc - 0.5) / 0.35;
+      glowAt(c, 255, 1078, 90 * (1 - hp * 0.4), '#f97316', 0.85 * (1 - hp));
+      sparks(c, 255, 1078, t + 1.5, 12, '#fde047', 90);
+    }
+  },
+  BRIDGE_CROSSING_ASSAULT(s) {
+    const { c, t, u, b, r, era } = s;
+    backdrop(s, 0.54);
+    clouds(s, 330, 4, 0.16);
+    mountains(s, 995, '#3a4658', 225, 3.2, true);
+
+    // Wide churning river channel below bridge span (y = 1075..SCENE_H)
+    sea(s, 1088, '#1b6482', '#061a28', 6);
+    const bankCol = shadeHex(LIGHTS[s.p.light].ground, 0.04);
+    poly(c, [[0, 995], [145, 1045], [115, SCENE_H], [0, SCENE_H]], bankCol, 4);
+    poly(c, [[935, 1045], [SCENE_W, 995], [SCENE_W, SCENE_H], [965, SCENE_H]], bankCol, 4);
+
+    // Three reinforced concrete river piers with churning white water wake
+    for (const px of [265, 540, 815]) {
+      rrect(c, px - 28, 1054, 56, 225, 6, '#515a68', 3.5);
+      c.fillStyle = 'rgba(224,242,254,0.42)';
+      c.fillRect(px - 38, 1138, 76, 9);
+    }
+
+    // Wide multi-bay steel truss superstructure spanning across the river (y = 835..1058)
+    c.strokeStyle = INK;
+    c.lineWidth = 15;
+    c.beginPath();
+    c.moveTo(42, 1042);
+    c.lineTo(175, 848);
+    c.lineTo(905, 848);
+    c.lineTo(1038, 1042);
+    // Overhead lateral crossbeams + Warren truss diagonal bays
+    for (let x = 175; x < 905; x += 121.6) {
+      c.moveTo(x, 848);
+      c.lineTo(x + 60.8, 1042);
+      c.lineTo(x + 121.6, 848);
+      c.moveTo(x, 848);
+      c.lineTo(x, 1042);
+    }
+    c.stroke();
+    c.strokeStyle = '#64748b';
+    c.lineWidth = 7.5;
+    c.stroke();
+
+    // Heavy steel truss roadway deck + bridge guardrails
+    rrect(c, 8, 1036, SCENE_W - 16, 36, 4, '#363d47', 4);
+    c.fillStyle = 'rgba(255,255,255,0.2)';
+    c.fillRect(16, 1040, SCENE_W - 32, 6);
+    c.strokeStyle = '#94a3b8';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(18, 1020);
+    c.lineTo(SCENE_W - 18, 1020);
+    c.stroke();
+
+    // Multiple staggered artillery shell impact water-splash plumes beside the bridge
+    const geysers = [
+      { gx: 315, gy: 1142, phase: 0.05, maxH: 210 },
+      { gx: 565, gy: 1168, phase: 0.38, maxH: 235 },
+      { gx: 795, gy: 1136, phase: 0.72, maxH: 195 },
+    ];
+    for (const g of geysers) {
+      const cyc = (t * 0.62 + g.phase) % 1;
+      if (cyc < 0.72) {
+        const sp = cyc / 0.72;
+        const hPlume = Math.sin(sp * Math.PI) * g.maxH;
+        const gGrad = c.createLinearGradient(g.gx, g.gy, g.gx, g.gy - hPlume);
+        gGrad.addColorStop(0, 'rgba(240,249,255,0.92)');
+        gGrad.addColorStop(0.65, 'rgba(186,230,253,0.72)');
+        gGrad.addColorStop(1, 'rgba(186,230,253,0)');
+        c.fillStyle = gGrad;
+        c.beginPath();
+        c.ellipse(g.gx, g.gy - hPlume * 0.52, 24 + sp * 34, Math.max(12, hPlume * 0.58), 0, 0, Math.PI * 2);
+        c.fill();
+        // Spray droplets around plume crown
+        sparks(c, g.gx, g.gy - hPlume * 0.65, t + g.phase * 4, 8, '#e0f2fe', 75);
+        ring(c, g.gx, g.gy + 6, 22 + sp * 68, '#e0f2fe', (1 - sp) * 0.72, 3.5);
+      }
+    }
+
+    // Multiple Blue IFVs & tanks storming left-to-right across the steel bridge
+    const leadX = lerp(280, 860, u);
+    const midX = leadX - 245;
+    const rearX = leadX - 485;
+    if (era === 'MODERN') {
+      ifv(s, b, leadX, 1002, 0.72, false);
+      tank(s, b, midX, 1002, 0.68, false, -0.05, true);
+      if (rearX > -120) ifv(s, b, rearX, 1002, 0.70, false);
+    } else {
+      tank(s, b, leadX, 1002, 0.72, false, -0.04, true);
+      tank(s, b, midX, 1002, 0.68, false, -0.04, false);
+      if (rearX > -80) soldier(s, b, rearX, 1032, 0.92, 1.2, 'rifle', false);
+    }
+    // Red watch armor holding far bank
+    tank(s, r, 1015, 994, 0.44, true, -0.04, true);
+    drawMountedFlag(c, b, 68, 1034, 46, t, { mount: 'pole', staffHeight: 190, side: 'blue' });
+  },
+  TRENCH_MORTAR_BARRAGE(s) {
+    const { c, t, b, r } = s;
+    backdrop(s, 0.52);
+    clouds(s, 315, 5, 0.18);
+    mountains(s, 795, shadeHex(LIGHTS[s.p.light].ground, -0.24), 210, 2.7, false);
+    ground(s, 795, 0.05);
+
+    // No-man's-land shell craters across the center field (y = 830..1080)
+    for (const [cx, cy, rx] of [[440, 910, 38], [625, 865, 44], [780, 945, 50], [905, 880, 36]] as const) {
+      c.fillStyle = 'rgba(20,16,12,0.48)';
+      c.beginPath();
+      c.ellipse(cx, cy, rx, rx * 0.34, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Opposing sandbagged ridge trench & mortar impact corridor on right (y = 820..980)
+    poly(c, [[520, 865], [1080, 825], [1080, 885], [520, 910]], '#3b332b', 3);
+
+    // Foreground friendy sandbagged zigzag mortar pit on lower left (y = 1040..1225)
+    poly(c, [[0, 1070], [490, 1045], [560, 1235], [0, 1255]], '#4a3d2e', 4);
+    for (let sx = 35; sx <= 460; sx += 58) {
+      rrect(c, sx, 1042 + ((sx * 7) % 14), 54, 24, 9, '#8c785c', 3);
+      rrect(c, sx + 14, 1062, 52, 22, 8, '#76654d', 3);
+    }
+
+    // Two articulated mortar tubes + crew firing staggered high-arc shells
+    const mortarSites = [
+      { mx: 155, my: 1125, tx: 650, ty: 865, phase: 0.05 },
+      { mx: 335, my: 1142, tx: 865, ty: 895, phase: 0.52 },
+    ];
+    for (let i = 0; i < mortarSites.length; i++) {
+      const ms = mortarSites[i];
+      const cyc = (t * 0.65 + ms.phase) % 1;
+      const recoil = cyc < 0.14 ? Math.sin((cyc / 0.14) * Math.PI) * 7 : 0;
+
+      // Bipod & heavy mortar baseplate + elevated tube
+      c.strokeStyle = INK;
+      c.lineWidth = 6;
+      c.beginPath();
+      c.moveTo(ms.mx, ms.my + 20);
+      c.lineTo(ms.mx + 38, ms.my - 28);
+      c.moveTo(ms.mx + 56, ms.my + 22);
+      c.lineTo(ms.mx + 38, ms.my - 28);
+      c.stroke();
+      c.save();
+      c.translate(ms.mx + 4 - recoil * 0.5, ms.my + 18 + recoil);
+      c.rotate(-0.88);
+      rrect(c, -8, -10, 88, 18, 4, '#27303d', 3.5);
+      c.restore();
+
+      soldier(s, b, ms.mx - 36, ms.my + 26, 0.92, i * 1.4, 'none', false);
+      drawMountedFlag(c, b, ms.mx - 74, ms.my + 18, 36, t, { mount: 'pole', staffHeight: 115, side: 'blue' });
+
+      // Tube muzzle flash & smoke ring
+      const muzzleX = ms.mx + 58;
+      const muzzleY = ms.my - 46;
+      if (cyc < 0.12) {
+        glowAt(c, muzzleX, muzzleY, 64, '#fde047', 0.92);
+        ring(c, muzzleX, muzzleY, 16 + cyc * 240, '#e2e8f0', 1 - cyc / 0.12, 4);
+      }
+
+      // High-arcing glowing mortar round rising & plunging onto enemy trench
+      if (cyc >= 0.04 && cyc < 0.72) {
+        const fp = (cyc - 0.04) / 0.68;
+        const sx = lerp(muzzleX, ms.tx, fp);
+        const arcH = Math.sin(fp * Math.PI) * 410;
+        const sy = lerp(muzzleY, ms.ty, fp) - arcH;
+        c.strokeStyle = 'rgba(253, 224, 71, 0.58)';
+        c.lineWidth = 4;
+        c.beginPath();
+        c.moveTo(sx, sy);
+        const prevFp = Math.max(0, fp - 0.06);
+        c.lineTo(lerp(muzzleX, ms.tx, prevFp), lerp(muzzleY, ms.ty, prevFp) - Math.sin(prevFp * Math.PI) * 410);
+        c.stroke();
+        c.fillStyle = '#ffffff';
+        c.beginPath();
+        c.arc(sx, sy, 6, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      // Dirt eruption plume & fireball on impact
+      if (cyc >= 0.7) {
+        const ip = (cyc - 0.7) / 0.3;
+        glowAt(c, ms.tx, ms.ty - 12, 115 * (1 - ip * 0.35), '#f97316', 0.9 * (1 - ip));
+        poly(
+          c,
+          [
+            [ms.tx - 44 * (0.4 + ip), ms.ty + 6],
+            [ms.tx - 18, ms.ty - 125 * Math.sin(ip * Math.PI)],
+            [ms.tx + 22, ms.ty - 108 * Math.sin(ip * Math.PI)],
+            [ms.tx + 46 * (0.4 + ip), ms.ty + 6],
+          ],
+          '#443628',
+          3,
+        );
+        ring(c, ms.tx, ms.ty, 22 + ip * 92, '#fdba74', 1 - ip, 4);
+        sparks(c, ms.tx, ms.ty - 20, t + i, 12, '#fde047', 110);
+      }
+    }
+    // Distant red markers on the ridge
+    drawMountedFlag(c, r, 995, 860, 34, t, { mount: 'pole', staffHeight: 110, flip: true, side: 'red' });
+  },
+  URBAN_BREACH_CONVOY(s) {
+    const { c, t, u, b, era } = s;
+    backdrop(s, 0.54);
+    clouds(s, 330, 4, 0.2);
+    skyline(s, 1085, 0.16, '#242d3c');
+    ground(s, 1085, -0.05);
+    roadBand(s, 1110, 320);
+
+    // Multi-building staggered concrete city street corridor on left & right flanks
+    const buildings: Array<[number, number, number, string]> = [
+      [0, 185, 420, '#2a3240'],
+      [155, 125, 560, '#232a36'],
+      [SCENE_W - 185, 185, 410, '#2a3240'],
+      [SCENE_W - 280, 125, 575, '#222934'],
+    ];
+    for (const [bx, bw, topY, col] of buildings) {
+      const bh = 1110 - topY;
+      rrect(c, bx, topY, bw, bh, 3, col, 4);
+      // Cel roof bevel
+      c.fillStyle = 'rgba(255,255,255,0.12)';
+      c.fillRect(bx + 4, topY + 3, bw - 8, 6);
+      for (let wy = topY + 48; wy < 990; wy += 88) {
+        rrect(c, bx + 20, wy, Math.max(36, bw - 40), 46, 2, '#0d121a', 2.4);
+      }
+    }
+
+    // Concrete road barricades & steel Czech hedgehogs down street flank
+    for (const [barX, barY] of [[685, 1138], [865, 1168]] as const) {
+      poly(c, [[barX - 38, barY + 26], [barX - 24, barY - 12], [barX + 24, barY - 12], [barX + 38, barY + 26]], '#525b68', 3.2);
+      c.fillStyle = '#f59e0b';
+      c.fillRect(barX - 22, barY - 4, 44, 6);
+    }
+
+    // Thick tactical smoke grenade screen blooming across mid-street
+    for (let i = 0; i < 11; i++) {
+      const dr = (t * 0.34 + i * 0.11) % 1;
+      const sx = 635 + Math.sin(t * 1.3 + i * 1.1) * 62 + dr * 115;
+      const sy = 1142 - dr * 135;
+      c.fillStyle = `rgba(226, 232, 240, ${0.44 * (1 - dr)})`;
+      c.beginPath();
+      c.arc(sx, sy, 38 + dr * 64, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Two staggered IFVs advancing down the street corridor + articulated breach squad
+    const leadX = lerp(340, 565, u);
+    const trailX = leadX - 275;
+    if (era === 'MODERN') {
+      ifv(s, b, leadX, 1118, 0.86, false);
+      ifv(s, b, trailX, 1112, 0.74, false);
+    } else {
+      tank(s, b, leadX, 1118, 0.82, false, -0.05, true);
+      tank(s, b, trailX, 1112, 0.70, false, -0.04, false);
+    }
+
+    // 4 articulated advancing soldiers in staggered breach stack firing bursts (2-frame amber muzzle flashes via soldier())
+    for (let i = 0; i < 4; i++) {
+      const sx = leadX - 150 + i * 74;
+      const sy = 1185 + (i % 2) * 24;
+      soldier(s, b, sx, sy, 0.98, i * 0.72, 'rifle', false);
+    }
+    // Red muzzle flash returning from high right shattered window
+    if (Math.sin(t * 14) > 0.58) {
+      muzzleFlash(c, 892, 648, Math.PI, 0.55, t, '#ff6b35');
+    }
+  },
+  ANTI_TANK_AMBUSH(s) {
+    const { c, t, u, b, r } = s;
+    backdrop(s, 0.52);
+    clouds(s, 320, 4, 0.16);
+    mountains(s, 920, '#3a4252', 235, 5.4, true);
+
+    // Winding valley road far below (y = 1090..1245)
+    ground(s, 1020, 0.03);
+    roadBand(s, 1125, 195);
+
+    // Enemy armor column rolling along the valley road below
+    const enemyX = lerp(890, 585, clamp01(u * 0.72));
+    tank(s, r, enemyX, 1142, 0.74, true, -0.05, true);
+    tank(s, r, enemyX + 225, 1148, 0.64, true, -0.04, false);
+
+    // High rocky ambush ridge on left foreground overlooking road (y = 755..1060)
+    poly(
+      c,
+      [[0, 740], [285, 795], [395, 965], [275, 1140], [0, 1180]],
+      '#3f3a36',
+      4.5,
+    );
+    poly(
+      c,
+      [[0, 740], [285, 795], [235, 835], [0, 795]],
+      '#615950',
+      3,
+    );
+
+    // Ambush team on ridge ledge with shoulder-fired ATGM / RPG tube
+    const gunnerX = 185;
+    const gunnerY = 788;
+    soldier(s, b, gunnerX - 58, gunnerY + 8, 0.95, 0.2, 'rifle', false);
+    soldier(s, b, gunnerX, gunnerY, 1.02, 0.6, 'none', false);
+    drawMountedFlag(c, b, 64, 765, 38, t, { mount: 'pole', staffHeight: 130, side: 'blue' });
+
+    // Shoulder-aimed ATGM launch tube angled diagonally down at enemy tank
+    const aimAng = Math.atan2(1130 - (gunnerY - 46), enemyX - gunnerX);
+    c.save();
+    c.translate(gunnerX + 6, gunnerY - 46);
+    c.rotate(aimAng);
+    rrect(c, -22, -7, 74, 14, 3, '#2d4739', 2.8);
+    rrect(c, 12, -13, 18, 8, 2, '#111827', 2);
+    c.restore();
+
+    // Repeating guided ATGM launch -> diagonal streak -> devastating turret impact
+    const cyc = (t * 0.42) % 1;
+    const lx = gunnerX + 46;
+    const ly = gunnerY - 32;
+    if (cyc < 0.16) {
+      // Backblast puff behind launcher
+      const bp = cyc / 0.16;
+      glowAt(c, gunnerX - 24, gunnerY - 62, 56 * (1 - bp * 0.4), '#fbbf24', 0.8);
+      dust(c, gunnerX - 38, gunnerY - 60, 0.85 * (1 - bp), 4);
+    }
+    if (cyc >= 0.05 && cyc < 0.62) {
+      const mp = (cyc - 0.05) / 0.57;
+      const mx = lerp(lx, enemyX - 8, mp);
+      const my = lerp(ly, 1126, mp) - Math.sin(mp * Math.PI) * 38;
+      // Crisp trailing smoke ribbon & bright rocket glow
+      c.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+      c.lineWidth = 4;
+      c.setLineDash([12, 8]);
+      c.beginPath();
+      c.moveTo(lx, ly);
+      c.lineTo(mx, my);
+      c.stroke();
+      c.setLineDash([]);
+      missile(c, mx, my, aimAng, 0.72, b.primary, t, true, b);
+    } else if (cyc >= 0.62) {
+      const ip = (cyc - 0.62) / 0.38;
+      glowAt(c, enemyX, 1118, 165 * (1 - ip * 0.35), '#ff6b1a', 0.95 * (1 - ip));
+      glowAt(c, enemyX, 1118, 72, '#fef08a', 0.9 * (1 - ip));
+      ring(c, enemyX, 1118, 28 + ip * 125, '#fde047', 1 - ip, 5);
+      sparks(c, enemyX, 1112, t, 16, '#fb923c', 120);
+    }
+  },
+  AMPHIBIOUS_BEACH_ASSAULT(s) {
+    const { c, t, u, b, r } = s;
+    backdrop(s, 0.46);
+    clouds(s, 310, 4, 0.18);
+    // Coastal cliff dunes & fortified concrete pillbox on upper beach (y = 850..960)
+    mountains(s, 865, '#465261', 155, 3.2, false);
+    poly(c, [[0, 865], [SCENE_W, 895], [SCENE_W, 1080], [0, 1060]], '#b89a6c', 3.5);
+    // Concrete coastal bunker & Czech anti-tank hedgehogs
+    poly(c, [[700, 882], [935, 882], [965, 950], [670, 950]], '#5b636e', 4);
+    c.fillStyle = '#0f172a';
+    c.fillRect(740, 902, 130, 14);
+    if (Math.sin(t * 16) > 0.45) glowAt(c, 780, 909, 32, '#ef4444', 0.85);
+    drawMountedFlag(c, r, 910, 882, 34, t, { mount: 'pole', staffHeight: 115, flip: true, side: 'red' });
+
+    for (const hx of [210, 455, 690, 875]) {
+      const hy = 975 + ((hx * 11) % 24);
+      c.strokeStyle = '#1e293b';
+      c.lineWidth = 7;
+      c.beginPath();
+      c.moveTo(hx - 20, hy - 22);
+      c.lineTo(hx + 20, hy + 18);
+      c.moveTo(hx + 20, hy - 22);
+      c.lineTo(hx - 20, hy + 18);
+      c.moveTo(hx, hy - 26);
+      c.lineTo(hx, hy + 20);
+      c.stroke();
+    }
+
+    // Churning coastal surf & shallow ocean (y = 1045..SCENE_H)
+    sea(s, 1045, '#1b6d8c', '#072235', 7);
+    // Rolling white foam surf line along wet beach
+    for (let sx = -40; sx < SCENE_W + 40; sx += 95) {
+      const surfY = 1045 + Math.sin(t * 2.8 + sx * 0.02) * 8;
+      c.fillStyle = 'rgba(235, 248, 255, 0.56)';
+      c.beginPath();
+      c.ellipse(sx, surfY, 64, 9, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Two ramp-down landing craft / LCACs grounded in the surf disgorging troops & armor
+    for (let li = 0; li < 2; li++) {
+      const lx = li === 0 ? 255 : 640;
+      const ly = 1132 + Math.sin(t * 2.8 + li) * 4;
+      contactShadow(c, lx, ly + 32, 130, 14, 0.44);
+      poly(c, [[lx - 118, ly + 22], [lx - 104, ly - 24], [lx + 86, ly - 16], [lx + 112, ly + 22]], b.armor, 4);
+      // Lowered bow ramp onto wet sand
+      poly(c, [[lx - 70, ly - 12], [lx - 15, ly - 58], [lx + 52, ly - 58], [lx + 72, ly - 12]], shadeHex(b.armor, 0.12), 3.2);
+      c.fillStyle = b.primary;
+      c.fillRect(lx - 96, ly + 4, 185, 6);
+      drawMountedFlag(c, b, lx + 72, ly - 18, 30, t, { mount: 'mast', staffHeight: 88, side: 'blue' });
+    }
+
+    // Assault infantry storming up the beach toward the pillbox
+    for (let si = 0; si < 5; si++) {
+      const prog = clamp01(u * 0.78 + si * 0.08);
+      const sx = 240 + si * 115 + prog * 36;
+      const sy = lerp(1078, 965, prog) + (si % 2) * 16;
+      soldier(s, b, sx, sy, 0.9, si * 0.85, 'rifle', false);
+    }
+
+    // Coastal shell water splash
+    const wc = (t * 0.55) % 1;
+    if (wc < 0.5) {
+      const sp = wc / 0.5;
+      glowAt(c, 480, 1110, 62 * (1 - sp * 0.4), '#e0f2fe', 0.72 * (1 - sp));
+      ring(c, 480, 1145, 22 + sp * 58, '#bae6fd', 1 - sp, 3.5);
+    }
+  },
+  DESTROYER_CIWS_INTERCEPT(s) {
+    const { c, t, b, r } = s;
+    backdrop(s, 0.56);
+    clouds(s, 360, 4, 0.18);
+    sea(s, 1115, '#133e59', '#051320', 7);
+
+    // Large hero Faction B destroyer steaming left-to-right at lower mid-frame
+    const shipX = 330;
+    const shipY = 1098;
+    ship(s, b, shipX, shipY, 1.38, false);
+
+    // High-detail Phalanx / CIWS white radar dome on bow deck
+    const ciwsX = shipX + 95;
+    const ciwsY = shipY - 46;
+    rrect(c, ciwsX - 16, ciwsY - 22, 32, 24, 5, '#475569', 3);
+    c.beginPath();
+    c.arc(ciwsX, ciwsY - 26, 15, Math.PI, 0);
+    fs(c, '#f1f5f9', 3);
+
+    // Two incoming red anti-ship missiles skimming in from upper-right
+    const cyc = (t * 0.46) % 1;
+    for (let mi = 0; mi < 2; mi++) {
+      const mp = (cyc + mi * 0.48) % 1;
+      const mx = lerp(1035, ciwsX + 190, mp);
+      const my = lerp(690 + mi * 75, 960, mp);
+
+      if (mp < 0.78) {
+        missile(c, mx, my, Math.atan2(960 - (690 + mi * 75), ciwsX + 190 - 1035), 0.92, r.primary, t, true, r);
+        // Rapid glowing golden CIWS rotary cannon tracer stream sweeping into incoming missile
+        for (let tr = 0; tr < 7; tr++) {
+          const tp = (t * 5.2 + tr * 0.14 + mi * 0.3) % 1;
+          const tx = lerp(ciwsX + 14, mx, tp);
+          const ty = lerp(ciwsY - 24, my, tp) + Math.sin(tr + t * 22) * 5;
+          c.strokeStyle = '#fde047';
+          c.lineWidth = 3.5;
+          c.beginPath();
+          c.moveTo(tx - 16, ty + 4);
+          c.lineTo(tx, ty);
+          c.stroke();
+        }
+      } else {
+        // Mid-air CIWS intercept explosion & debris ring!
+        const ip = (mp - 0.78) / 0.22;
+        const ix = lerp(1035, ciwsX + 190, 0.78);
+        const iy = lerp(690 + mi * 75, 960, 0.78);
+        glowAt(c, ix, iy, 130 * (1 - ip * 0.3), '#fb923c', 0.92 * (1 - ip));
+        glowAt(c, ix, iy, 58, '#fef08a', 0.95 * (1 - ip));
+        ring(c, ix, iy, 22 + ip * 105, '#fed7aa', 1 - ip, 4.5);
+        sparks(c, ix, iy, t + mi, 14, '#fde047', 95);
+      }
+    }
+  },
+  HARBOR_BLOCKADE_MINES(s) {
+    const { c, t, u, b, r } = s;
+    backdrop(s, 0.48);
+    clouds(s, 330, 4, 0.18);
+    // Distant port skyline cranes on upper shore (y = 850..960)
+    skyline(s, 945, 0.22, '#223044');
+    for (const cx of [180, 420, 760]) {
+      c.strokeStyle = '#64748b';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(cx, 945);
+      c.lineTo(cx, 815);
+      c.lineTo(cx + 68, 835);
+      c.stroke();
+    }
+
+    // Sea surface at y = 945 with clear abyssal cross-section below (y = 945..SCENE_H)
+    const waterG = c.createLinearGradient(0, 945, 0, SCENE_H);
+    waterG.addColorStop(0, '#134e6f');
+    waterG.addColorStop(0.28, '#0b2c44');
+    waterG.addColorStop(1, '#040e1a');
+    c.fillStyle = waterG;
+    c.fillRect(0, 945, SCENE_W, SCENE_H - 945);
+
+    // Animated choppy waterline
+    c.strokeStyle = 'rgba(186, 230, 253, 0.65)';
+    c.lineWidth = 4;
+    c.beginPath();
+    for (let x = 0; x <= SCENE_W; x += 24) {
+      const wy = 945 + Math.sin(x * 0.025 + t * 2.5) * 6;
+      if (x === 0) c.moveTo(x, wy);
+      else c.lineTo(x, wy);
+    }
+    c.stroke();
+
+    // Patrol warship blocking the harbor channel & halted rival vessel behind
+    ship(s, r, 785, 922, 0.68, true);
+    ship(s, b, lerp(255, 395, u * 0.65), 926, 0.96, false);
+
+    // Tethered naval contact mines bobbing menacingly below the surface (strictly in y = 1010..1215)
+    for (const [mx, my, rad] of [[240, 1085, 26], [495, 1140, 32], [725, 1075, 25], [905, 1130, 28]] as const) {
+      const bobY = my + Math.sin(t * 2.2 + mx * 0.03) * 8;
+      // Tether mooring chain down into the abyss
+      c.strokeStyle = '#334155';
+      c.lineWidth = 3.5;
+      c.setLineDash([7, 5]);
+      c.beginPath();
+      c.moveTo(mx, bobY + rad);
+      c.lineTo(mx, SCENE_H);
+      c.stroke();
+      c.setLineDash([]);
+
+      // Contact mine spikes
+      c.strokeStyle = INK;
+      c.lineWidth = 5;
+      for (let a = 0; a < 8; a++) {
+        const ang = (a * Math.PI) / 4 + t * 0.25;
+        c.beginPath();
+        c.moveTo(mx + Math.cos(ang) * (rad - 3), bobY + Math.sin(ang) * (rad - 3));
+        c.lineTo(mx + Math.cos(ang) * (rad + 14), bobY + Math.sin(ang) * (rad + 14));
+        c.stroke();
+      }
+      // Armored sphere hull & pulsing warning beacon
+      c.beginPath();
+      c.arc(mx, bobY, rad, 0, Math.PI * 2);
+      fs(c, '#293548', 4);
+      const blink = Math.sin(t * 5 + mx) > 0.2;
+      if (blink) glowAt(c, mx, bobY - 4, 28, '#ef4444', 0.72);
+      c.fillStyle = blink ? '#ef4444' : '#7f1d1d';
+      c.beginPath();
+      c.arc(mx, bobY - 4, 5, 0, Math.PI * 2);
+      c.fill();
+    }
+  },
+  HELICOPTER_GUNSHIP_STRIKE(s) {
+    const { c, t, u, b, r } = s;
+    backdrop(s, 0.58);
+    clouds(s, 330, 4, 0.16);
+    mountains(s, 1085, '#3b4557', 265, 3.9, true);
+    ground(s, 1085, 0.04);
+
+    // Distant target Red armored vehicles on valley floor (y = 1130..1185)
+    tank(s, r, 785, 1136, 0.72, true, -0.05, true);
+    truck(s, r, 945, 1152, 0.56, true, 'fuel', 0);
+
+    // Two low-level attack gunships sweeping diagonally across center sky (y = 630..790)
+    const helis = [
+      { x: 245 + Math.sin(t * 1.1) * 35 + u * 65, y: 655, k: 1.18 },
+      { x: 465 + Math.cos(t * 1.2) * 28 + u * 45, y: 765, k: 0.92 },
+    ];
+    for (let hi = 0; hi < helis.length; hi++) {
+      const h = helis[hi];
+      heli(s, b, h.x, h.y, h.k, false);
+      drawMountedFlag(c, b, h.x - 16, h.y - 24, 24, t, { mount: 'mast', staffHeight: 54, side: 'blue' });
+    }
+
+    // Staggered unguided rocket pod salvos diving from lead gunship onto Red convoy
+    for (let ri = 0; ri < 3; ri++) {
+      const rp = (t * 0.88 + ri * 0.33) % 1;
+      const sx = helis[0].x + 28;
+      const sy = helis[0].y + 18;
+      const tx = 790 + ri * 65;
+      const ty = 1126;
+      if (rp < 0.68) {
+        const fp = rp / 0.68;
+        const rx = lerp(sx, tx, fp);
+        const ry = lerp(sy, ty, fp);
+        c.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+        c.lineWidth = 3;
+        c.beginPath();
+        c.moveTo(lerp(sx, tx, Math.max(0, fp - 0.18)), lerp(sy, ty, Math.max(0, fp - 0.18)));
+        c.lineTo(rx, ry);
+        c.stroke();
+        missile(c, rx, ry, Math.atan2(ty - sy, tx - sx), 0.58, b.primary, t, true, b);
+      } else {
+        const ip = (rp - 0.68) / 0.32;
+        glowAt(c, tx, ty - 14, 130 * (1 - ip * 0.35), '#ff7b1a', 0.9 * (1 - ip));
+        glowAt(c, tx, ty - 14, 58, '#fde047', 0.92 * (1 - ip));
+        ring(c, tx, ty, 24 + ip * 98, '#fdba74', 1 - ip, 4);
+        sparks(c, tx, ty - 12, t + ri, 10, '#fef08a', 95);
+      }
+    }
+  },
+  BOMBER_CARPET_RUN(s) {
+    const { c, t, u, b, era } = s;
+    backdrop(s, 0.58);
+    clouds(s, 440, 5, 0.22);
+    mountains(s, 1085, '#303949', 180, 6.2, true);
+    ground(s, 1085, -0.02);
+
+    // Target industrial depot silhouette along horizon
+    for (const [bx, bw, bh] of [[240, 95, 75], [380, 120, 95], [560, 110, 82], [720, 140, 105]] as const) {
+      rrect(c, bx, 1095 - bh, bw, bh, 4, '#242c38', 3.5);
+    }
+
+    // 3-ship heavy bomber wedge formation sweeping cleanly across upper center (y = 485..655)
+    const leadX = lerp(220, 810, u);
+    const planes: Array<[number, number, number]> = [
+      [leadX, 535, 1.08],
+      [leadX - 185, 470, 0.82],
+      [leadX - 185, 605, 0.82],
+    ];
+    for (let pi = 0; pi < planes.length; pi++) {
+      const [px, py, pk] = planes[pi];
+      if (era === 'MODERN') {
+        jet(s, b, px, py, pk, false, 1.1);
+      } else {
+        // WWII / heavy multi-engine prop bomber silhouette
+        c.save();
+        c.translate(px, py);
+        c.scale(pk, pk);
+        poly(c, [[-82, -8], [-22, -16], [56, -12], [86, 0], [56, 12], [-78, 12]], b.armor, 3.5);
+        poly(c, [[-18, -8], [-46, -68], [-20, -68], [22, -8]], b.armorHighlight, 3.2);
+        poly(c, [[-18, 8], [-46, 68], [-20, 68], [22, 8]], shadeHex(b.armor, -0.15), 3.2);
+        // Spinning radial prop blurs on wings
+        for (const ey of [-34, 34]) {
+          c.fillStyle = 'rgba(226,232,240,0.48)';
+          c.fillRect(-10, ey - 14, 5, 28);
+        }
+        c.restore();
+      }
+    }
+
+    // Sequential falling bomb sticks walking fiery explosions across the depot corridor
+    for (let bi = 0; bi < 6; bi++) {
+      const cyc = (t * 0.48 + bi * 0.16) % 1;
+      const bx = 240 + bi * 112;
+      if (cyc < 0.56) {
+        const fp = cyc / 0.56;
+        const by = lerp(555, 1085, fp * fp);
+        c.save();
+        c.translate(bx, by);
+        c.rotate(0.85);
+        rrect(c, -12, -5, 24, 10, 4, '#1e293b', 2.4);
+        c.restore();
+      } else {
+        const ip = (cyc - 0.56) / 0.44;
+        glowAt(c, bx, 1080, 155 * (1 - ip * 0.35), '#ff6b1a', 0.92 * (1 - ip));
+        glowAt(c, bx, 1080, 66, '#fde047', 0.95 * (1 - ip));
+        ring(c, bx, 1085, 24 + ip * 115, '#fb923c', 1 - ip, 4);
+      }
+    }
+  },
+  DRONE_SWARM_STRIKE(s) {
+    const { c, t, b, r } = s;
+    backdrop(s, 0.55);
+    clouds(s, 330, 4, 0.16);
+    mountains(s, 1085, '#3b4252', 230, 4.7, true);
+    ground(s, 1085, 0.04);
+
+    // Enemy armor & mobile radar targets on ground below
+    tank(s, r, 330, 1135, 0.78, true, -0.05, true);
+    tank(s, r, 745, 1142, 0.82, true, -0.05, true);
+
+    // Swarm of 12 delta-wing FPV/loitering drones diving steeply from upper sky
+    const targetXs = [330, 745];
+    for (let di = 0; di < 12; di++) {
+      const cyc = (t * 0.55 + di * 0.11) % 1;
+      const tx = targetXs[di % 2] + ((di % 3) - 1) * 28;
+      const ty = 1118;
+      const sx = 120 + ((di * 137) % 840);
+      const sy = 420 + ((di * 59) % 150);
+
+      if (cyc < 0.72) {
+        const fp = cyc / 0.72;
+        const dx = lerp(sx, tx, fp);
+        const dy = lerp(sy, ty, fp * fp);
+        const ang = Math.atan2(ty - sy, tx - sx);
+
+        // Faint dashed swarm telemetry path
+        c.strokeStyle = 'rgba(239, 68, 68, 0.25)';
+        c.lineWidth = 1.6;
+        c.setLineDash([6, 8]);
+        c.beginPath();
+        c.moveTo(dx, dy);
+        c.lineTo(tx, ty);
+        c.stroke();
+        c.setLineDash([]);
+
+        // Delta loitering munition silhouette
+        c.save();
+        c.translate(dx, dy);
+        c.rotate(ang);
+        poly(c, [[-18, -14], [20, 0], [-18, 14], [-10, 0]], b.armorHighlight, 2.8);
+        c.fillStyle = '#ef4444';
+        c.beginPath();
+        c.arc(6, 0, 3.2, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      } else {
+        const ip = (cyc - 0.72) / 0.28;
+        glowAt(c, tx, ty - 10, 115 * (1 - ip * 0.4), '#fb923c', 0.9 * (1 - ip));
+        ring(c, tx, ty - 8, 16 + ip * 86, '#fde047', 1 - ip, 3.8);
+        sparks(c, tx, ty - 12, t + di, 8, '#fef08a', 85);
+      }
+    }
+  },
+  CRUISE_MISSILE_LOW_ALT(s) {
+    const { c, t, b } = s;
+    backdrop(s, 0.56);
+    clouds(s, 360, 5, 0.2);
+
+    // High-speed terrain canyon parallax scrolling beneath the missile (right -> left motion illusion)
+    c.save();
+    const scroll1 = (t * 210) % 1080;
+    const scroll2 = (t * 420) % 1080;
+    for (let rep = -1; rep <= 1; rep++) {
+      mountains(s, 1020, '#333d4f', 240, 2.2 + rep * 0.01, true);
+      c.fillStyle = '#1f2633';
+      poly(
+        c,
+        [
+          [rep * 1080 - scroll1, 1190],
+          [rep * 1080 + 260 - scroll1, 1030],
+          [rep * 1080 + 580 - scroll1, 1125],
+          [rep * 1080 + 880 - scroll1, 995],
+          [rep * 1080 + 1080 - scroll1, 1190],
+          [rep * 1080 + 1080 - scroll1, SCENE_H],
+          [rep * 1080 - scroll1, SCENE_H],
+        ],
+        '#252c38',
+        3.5,
+      );
+    }
+    // Blurring ground speed streaks
+    c.strokeStyle = 'rgba(226, 232, 240, 0.25)';
+    c.lineWidth = 3;
+    for (let si = 0; si < 8; si++) {
+      const sx = ((1080 - ((scroll2 * 1.4 + si * 210) % 1280)) + 1280) % 1280 - 100;
+      const sy = 1090 + (si % 4) * 32;
+      c.beginPath();
+      c.moveTo(sx, sy);
+      c.lineTo(sx + 115, sy);
+      c.stroke();
+    }
+    c.restore();
+
+    // Hero low-altitude cruise missile hugging terrain contours at Mach speed
+    const my = 805 + Math.sin(t * 2.4) * 34;
+    const pitch = Math.cos(t * 2.4) * 0.055;
+    // Supersonic air shock-cone & wake lines
+    c.strokeStyle = 'rgba(241, 245, 249, 0.42)';
+    c.lineWidth = 3.5;
+    c.beginPath();
+    c.moveTo(410, my - 88);
+    c.lineTo(695, my);
+    c.lineTo(410, my + 88);
+    c.stroke();
+
+    missile(c, 535, my, pitch, 2.25, b.primary, t, true, b);
+    drawMountedFlag(c, b, 465, my - 26, 30, t, { mount: 'mast', staffHeight: 0, side: 'blue' });
+  },
+  SATELLITE_RECON_ORBIT(s) {
+    const { c, t, u, b, r } = s;
+    // Deep space black-indigo backdrop (no horizon clouds)
+    const spaceG = c.createLinearGradient(0, 0, 0, SCENE_H);
+    spaceG.addColorStop(0, '#02040a');
+    spaceG.addColorStop(0.55, '#070f21');
+    spaceG.addColorStop(1, '#091b38');
+    c.fillStyle = spaceG;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+    // Crisp starfield
+    for (let i = 0; i < 42; i++) {
+      const sx = (i * 197 + 43) % SCENE_W;
+      const sy = 340 + ((i * 113 + 29) % 580);
+      const tw = 0.35 + 0.55 * Math.sin(t * 2.5 + i);
+      c.fillStyle = `rgba(226, 242, 255, ${tw})`;
+      c.fillRect(sx, sy, 2.5, 2.5);
+    }
+
+    // Glowing curved Earth limb filling lower mid-frame (y = 950..SCENE_H)
+    glowAt(c, CX, 1840, 1020, '#38bdf8', 0.42);
+    c.beginPath();
+    c.arc(CX, 1840, 895, Math.PI, 0);
+    const earthG = c.createLinearGradient(0, 945, 0, 1480);
+    earthG.addColorStop(0, '#0f365c');
+    earthG.addColorStop(0.35, '#09223c');
+    earthG.addColorStop(1, '#040d1a');
+    fs(c, '#0b2540', 4);
+    c.fillStyle = earthG;
+    c.fill();
+    c.strokeStyle = 'rgba(125, 211, 252, 0.72)';
+    c.lineWidth = 6;
+    c.stroke();
+
+    // Dark continental landmass silhouette + red ground target reticle on Earth surface
+    poly(c, [[310, 1055], [470, 995], [685, 1020], [790, 1110], [640, 1210], [385, 1185]], '#16352f', 2.5);
+    const tgtX = 565;
+    const tgtY = 1090;
+
+    // Gliding Faction B recon satellite in upper-center orbit
+    const satX = lerp(290, 745, u);
+    const satY = 580 + Math.sin(u * Math.PI) * -32;
+
+    // Conical cyan SAR/optical scan beam projecting onto target
+    const scanG = c.createLinearGradient(satX, satY + 25, tgtX, tgtY);
+    scanG.addColorStop(0, 'rgba(56, 189, 248, 0.44)');
+    scanG.addColorStop(1, 'rgba(56, 189, 248, 0.08)');
+    c.fillStyle = scanG;
+    c.beginPath();
+    c.moveTo(satX - 18, satY + 28);
+    c.lineTo(satX + 18, satY + 28);
+    c.lineTo(tgtX + 95 - u * 45, tgtY + 25);
+    c.lineTo(tgtX - 95 + u * 45, tgtY + 25);
+    c.closePath();
+    c.fill();
+
+    satellite(s, b, satX, satY, 1.55, -0.14);
+
+    // Target lock brackets & pulsing red coordinate crosshair
+    const brR = lerp(74, 34, clamp01(u * 1.4));
+    brackets(c, tgtX, tgtY, brR, r.primary, 4);
+    ring(c, tgtX, tgtY, 18 + ((t * 42) % 36), '#ef4444', 0.65, 2.5);
+  },
+  RADAR_JAMMING_BLACKOUT(s) {
+    const { c, t, u, b, r } = s;
+    warBase(s);
+    // Large glowing tactical air-defense radar screen inside center command wall (y = 420..1120)
+    rrect(c, 130, 420, 820, 690, 12, '#050b14', 5);
+    const rcx = CX;
+    const rcy = 765;
+    const rad = 285;
+
+    // Concentric crisp cyan radar rings
+    for (let ri = 1; ri <= 4; ri++) {
+      c.strokeStyle = u > 0.62 ? 'rgba(239, 68, 68, 0.35)' : 'rgba(56, 189, 248, 0.32)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(rcx, rcy, (rad / 4) * ri, 0, Math.PI * 2);
+      c.stroke();
+    }
+
+    // Sweeping radar wedge before EW jamming overwhelms display
+    const sweepA = t * 2.6;
+    const wedge = c.createRadialGradient(rcx, rcy, 12, rcx, rcy, rad);
+    wedge.addColorStop(0, withAlpha(b.tracer, 0.42));
+    wedge.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    c.fillStyle = wedge;
+    c.beginPath();
+    c.moveTo(rcx, rcy);
+    c.arc(rcx, rcy, rad, sweepA - 0.55, sweepA);
+    c.closePath();
+    c.fill();
+
+    // Jagged red/magenta EW jamming noise arcs & blackout static blocks growing with u
+    const jamStrength = clamp01((u - 0.12) * 1.15);
+    if (jamStrength > 0) {
+      for (let wi = 0; wi < 4; wi++) {
+        const rp = (t * 1.8 + wi * 0.25) % 1;
+        c.strokeStyle = withAlpha(r.primary, (1 - rp) * jamStrength * 0.85);
+        c.lineWidth = 4;
+        c.beginPath();
+        for (let a = 0; a <= 40; a++) {
+          const ang = (a / 40) * Math.PI * 2;
+          const jag = Math.sin(ang * 14 + t * 22 + wi) * 18 * jamStrength;
+          const rr = rp * rad + jag;
+          const px = rcx + Math.cos(ang) * rr;
+          const py = rcy + Math.sin(ang) * rr;
+          if (a === 0) c.moveTo(px, py);
+          else c.lineTo(px, py);
+        }
+        c.closePath();
+        c.stroke();
+      }
+      // Static interference blackout blocks shattering the radar picture
+      const blockCount = Math.floor(jamStrength * 18);
+      for (let bi = 0; bi < blockCount; bi++) {
+        const bx = 165 + ((bi * 173 + Math.floor(t * 18) * 53) % 720);
+        const by = 460 + ((bi * 97 + Math.floor(t * 12) * 31) % 580);
+        c.fillStyle = bi % 3 === 0 ? 'rgba(239, 68, 68, 0.55)' : 'rgba(12, 18, 30, 0.9)';
+        c.fillRect(bx, by, 44 + (bi % 3) * 28, 16);
+      }
+    }
+  },
+  SPECIAL_FORCES_HALO_DROP(s) {
+    const { c, t, u, b } = s;
+    backdrop(s, 0.52);
+    clouds(s, 460, 5, 0.24);
+    clouds(s, 860, 4, 0.16);
+    // Moonlit distant enemy compound & mountains far below (y = 1090..1240)
+    mountains(s, 1110, '#161f30', 185, 5.1, true);
+    ground(s, 1110, -0.18);
+    rrect(c, 390, 1115, 290, 54, 4, '#1e293b', 3);
+    c.fillStyle = 'rgba(250, 204, 21, 0.35)';
+    c.fillRect(425, 1130, 28, 16);
+    c.fillRect(585, 1130, 28, 16);
+
+    // 4 HALO spec-ops troopers descending through cloud layer & popping stealth ram-air canopies
+    for (let i = 0; i < 4; i++) {
+      const px = 240 + i * 195 + Math.sin(t * 1.4 + i) * 16;
+      const startY = 425 + (i % 2) * 65;
+      const py = lerp(startY, 965 - (i % 2) * 40, u);
+      const canopyOpen = u >= 0.45 + i * 0.04;
+
+      // Speed-line fall streaks during freefall
+      if (!canopyOpen) {
+        c.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+        c.lineWidth = 2.5;
+        for (let l = -1; l <= 1; l++) {
+          c.beginPath();
+          c.moveTo(px + l * 16, py - 95);
+          c.lineTo(px + l * 16, py - 35);
+          c.stroke();
+        }
+      } else {
+        // Dark ram-air rectangular stealth parafoil canopy
+        const cw = 84;
+        c.strokeStyle = '#64748b';
+        c.lineWidth = 1.8;
+        c.beginPath();
+        c.moveTo(px - cw * 0.85, py - 88);
+        c.lineTo(px, py - 32);
+        c.lineTo(px + cw * 0.85, py - 88);
+        c.stroke();
+        poly(
+          c,
+          [[px - cw, py - 88], [px - cw * 0.72, py - 116], [px + cw * 0.72, py - 116], [px + cw, py - 88]],
+          '#1e293b',
+          3.2,
+        );
+        c.fillStyle = b.primary;
+        c.fillRect(px - 22, py - 108, 44, 6);
+      }
+      soldier(s, b, px, py + 24, 0.72, i * 0.9, 'rifle', false);
+      // Glowing green IR strobe on helmet
+      if (Math.sin(t * 8 + i) > 0.3) {
+        glowAt(c, px, py - 36, 16, '#4ade80', 0.85);
+      }
+    }
+  },
+  RAILWAY_SUPPLY_STRIKE(s) {
+    const { c, t, u, b, r } = s;
+    backdrop(s, 0.56);
+    clouds(s, 330, 4, 0.16);
+    mountains(s, 1020, '#3e4756', 225, 4.4, true);
+    ground(s, 1020, 0.02);
+
+    // Crushed gravel rail bed & steel rails (y = 1135..1175)
+    poly(c, [[0, 1135], [SCENE_W, 1135], [SCENE_W, 1195], [0, 1195]], '#403b38', 3);
+    c.fillStyle = '#1e242e';
+    c.fillRect(0, 1132, SCENE_W, 12);
+    c.fillStyle = '#cbd5e1';
+    c.fillRect(0, 1132, SCENE_W, 4);
+
+    // Enemy supply train (armored locomotive + 3 freight flatcars carrying crates/tankers)
+    const trainOff = lerp(60, 180, clamp01(u * 0.6));
+    for (let ci = 0; ci < 3; ci++) {
+      const cx = 135 + ci * 275 + trainOff;
+      rrect(c, cx, 1094, 246, 26, 4, '#363d48', 3.5);
+      for (const wx of [cx + 38, cx + 82, cx + 164, cx + 208]) {
+        c.beginPath();
+        c.arc(wx, 1126, 13, 0, Math.PI * 2);
+        fs(c, '#171b22', 2.6);
+      }
+      if (ci === 2) {
+        // Locomotive engine cab
+        rrect(c, cx + 12, 1022, 224, 72, 6, r.armor, 4);
+        c.fillStyle = r.primary;
+        c.fillRect(cx + 12, 1054, 224, 8);
+      } else {
+        // Munitions & fuel crates on flatbed
+        rrect(c, cx + 22, 1044, 92, 50, 4, '#5a6352', 3);
+        rrect(c, cx + 126, 1044, 96, 50, 4, '#6b5344', 3);
+      }
+    }
+    drawMountedFlag(c, r, 865 + trainOff, 1022, 34, t, { mount: 'pole', staffHeight: 90, flip: true, side: 'red' });
+
+    // Strike jet overhead + precision munition slamming into middle supply car!
+    jet(s, b, lerp(140, 880, u), 500 - u * 45, 0.94, false, 1.1);
+    const hitX = 535 + trainOff;
+    const hitY = 1072;
+    const cyc = clamp01(u * 1.15);
+    if (cyc < 0.52) {
+      const fp = cyc / 0.52;
+      const mx = lerp(290, hitX, fp);
+      const my = lerp(520, hitY, fp);
+      missile(c, mx, my, Math.atan2(hitY - 520, hitX - 290), 0.85, b.primary, t, true, b);
+    } else {
+      const ip = (cyc - 0.52) / 0.48;
+      glowAt(c, hitX, hitY - 24, 210 * (1 - ip * 0.25), '#ff6b1a', 0.95);
+      glowAt(c, hitX, hitY - 24, 92, '#fef08a', 0.92);
+      ring(c, hitX, hitY - 12, 28 + ip * 155, '#fb923c', 1 - ip, 5);
+      sparks(c, hitX, hitY - 28, t, 20, '#fde047', 160);
+    }
+  },
+  AIRPORT_EVACUATION_CHAOS(s) {
+    const { c, t, u, b } = s;
+    backdrop(s, 0.56);
+    clouds(s, 330, 4, 0.18);
+    ground(s, 1105, -0.04);
+
+    // Distant terminal building & blinking amber evacuation beacon
+    rrect(c, 55, 845, 620, 260, 6, '#273244', 4);
+    for (let wx = 85; wx < 640; wx += 95) {
+      rrect(c, wx, 885, 72, 110, 4, '#13263d', 2.8);
+      c.fillStyle = 'rgba(255, 224, 150, 0.3)';
+      c.fillRect(wx + 6, 891, 60, 98);
+    }
+    // Air traffic control tower on left
+    rrect(c, 92, 575, 48, 270, 4, '#364152', 3.5);
+    poly(c, [[66, 575], [166, 575], [150, 535], [82, 535]], '#1e293b', 3.5);
+    if (Math.sin(t * 7) > 0) glowAt(c, 116, 530, 32, '#ef4444', 0.88);
+
+    // Wide-body heavy evacuation transport plane on tarmac with lowered rear ramp (right side)
+    const planeX = 765;
+    const planeY = 1042;
+    contactShadow(c, planeX - 35, 1122, 230, 18, 0.45);
+    poly(
+      c,
+      [[planeX - 240, planeY - 26], [planeX - 180, planeY - 82], [planeX + 190, planeY - 72], [planeX + 265, planeY - 12], [planeX + 230, planeY + 26], [planeX - 210, planeY + 26]],
+      '#64748b',
+      4,
+    );
+    // Tail fin + lowered boarding ramp
+    poly(c, [[planeX + 165, planeY - 72], [planeX + 225, planeY - 210], [planeX + 265, planeY - 210], [planeX + 240, planeY - 40]], b.armorHighlight, 4);
+    poly(c, [[planeX - 210, planeY + 24], [planeX - 305, 1118], [planeX - 285, 1126], [planeX - 185, planeY + 26]], '#475569', 3.5);
+    drawMountedFlag(c, b, planeX + 220, planeY - 208, 42, t, { mount: 'mast', staffHeight: 0, side: 'blue' });
+
+    // Grounded tarmac crowd surging toward the lowered transport ramp
+    for (let i = 0; i < 12; i++) {
+      const surge = ((u * 0.4 + i * 0.08) % 1) * 85;
+      civilian(
+        s,
+        130 + i * 36 + surge,
+        1130 + (i % 3) * 28,
+        0.92,
+        i * 0.85,
+        i % 3 === 0 ? 'suit' : i % 3 === 1 ? 'pack' : 'coat',
+        false,
+        i,
+      );
+    }
+  },
+  STOCK_MARKET_CRASH_BOARD(s) {
+    const { c, t, u } = s;
+    // Stark financial trading exchange dark floor & crimson ticker display (clear of y=0.15 & y=0.67 safe zones)
+    const bgG = c.createLinearGradient(0, 0, 0, SCENE_H);
+    bgG.addColorStop(0, '#070910');
+    bgG.addColorStop(0.55, '#120810');
+    bgG.addColorStop(1, '#05060a');
+    c.fillStyle = bgG;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+    // Master trading exchange display frame strictly in y = 390..1130
+    rrect(c, 58, 390, SCENE_W - 116, 740, 14, '#0c1018', 5);
+    c.strokeStyle = 'rgba(239, 68, 68, 0.38)';
+    c.lineWidth = 3;
+    c.strokeRect(72, 404, SCENE_W - 144, 712);
+
+    // Financial grid lines
+    c.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    c.lineWidth = 1.5;
+    for (let gy = 480; gy <= 1040; gy += 80) {
+      c.beginPath();
+      c.moveTo(92, gy);
+      c.lineTo(SCENE_W - 92, gy);
+      c.stroke();
+    }
+    for (let gx = 150; gx <= 930; gx += 110) {
+      c.beginPath();
+      c.moveTo(gx, 430);
+      c.lineTo(gx, 1080);
+      c.stroke();
+    }
+
+    // Animated collapsing red candlesticks & crashing market trend curve
+    const bars = 12;
+    const activeBars = Math.max(2, Math.floor(ease(clamp01(u * 1.15)) * bars));
+    const pts: Array<[number, number]> = [];
+    for (let i = 0; i < bars; i++) {
+      const bx = 128 + i * 74;
+      const stepDrop = i < 3 ? 520 + i * 28 : 580 + (i - 2) * 44;
+      const cy = Math.min(1040, stepDrop);
+      pts.push([bx + 18, cy]);
+      if (i < activeBars) {
+        const isGreen = i === 1;
+        const barCol = isGreen ? '#22c55e' : '#ef4444';
+        const hBar = isGreen ? 36 : 48 + (i % 3) * 28;
+        c.strokeStyle = barCol;
+        c.lineWidth = 3.5;
+        c.beginPath();
+        c.moveTo(bx + 18, cy - hBar - 18);
+        c.lineTo(bx + 18, cy + 24);
+        c.stroke();
+        rrect(c, bx, cy - hBar, 36, hBar, 3, barCol, 2.5);
+      }
+    }
+
+    // Jagged glowing crimson crash index line + plunging down-arrow tip
+    if (activeBars >= 2) {
+      c.strokeStyle = '#fca5a5';
+      c.lineWidth = 7;
+      c.beginPath();
+      for (let i = 0; i < activeBars; i++) {
+        const [px, py] = pts[i];
+        if (i === 0) c.moveTo(px, py - 24);
+        else c.lineTo(px, py - 10);
+      }
+      c.stroke();
+      const [lx, ly] = pts[activeBars - 1];
+      glowAt(c, lx, ly - 10, 68, '#ef4444', 0.72);
+      poly(c, [[lx - 22, ly - 24], [lx + 24, ly - 8], [lx - 6, ly + 22]], '#ef4444', 3);
+    }
+
+    // Flashing red circuit-breaker alert bars along top inside board frame (y = 420..465)
+    if (Math.sin(t * 9) > -0.2) {
+      rrect(c, 110, 418, 360, 42, 6, '#7f1d1d', 3);
+      c.fillStyle = '#fecaca';
+      c.font = '700 24px "JetBrains Mono", monospace';
+      c.textAlign = 'center';
+      c.fillText('CIRCUIT BREAKER · LIMIT DOWN', 290, 447);
+      c.textAlign = 'left';
+    }
+  },
+  PEACE_SUMMIT_SIGNING(s) {
+    const { c, t, u, b, r } = s;
+    // Formal sunlit diplomatic summit rotunda (clear of y=0.15 & y=0.67 safe zones)
+    const hallG = c.createLinearGradient(0, 260, 0, 1480);
+    hallG.addColorStop(0, '#1e293b');
+    hallG.addColorStop(0.55, '#151c28');
+    hallG.addColorStop(1, '#090d14');
+    c.fillStyle = hallG;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+    // Tall sunlit arched diplomatic windows behind summit table
+    for (const wx of [220, CX, 860]) {
+      rrect(c, wx - 115, 360, 230, 540, 110, '#2c425e', 4);
+      const sunG = c.createLinearGradient(wx, 360, wx, 920);
+      sunG.addColorStop(0, 'rgba(254, 240, 138, 0.42)');
+      sunG.addColorStop(1, 'rgba(254, 215, 170, 0.08)');
+      c.fillStyle = sunG;
+      c.fillRect(wx - 102, 375, 204, 515);
+    }
+
+    glowAt(c, CX, 920, 560, '#fde68a', 0.34);
+
+    // Both national flags standing proudly flanking the summit desk
+    drawMountedFlag(c, b, 132, 1165, 72, t, { mount: 'pole', staffHeight: 430, side: 'blue' });
+    drawMountedFlag(c, r, 948, 1165, 72, t, { mount: 'pole', staffHeight: 430, flip: true, side: 'red' });
+
+    // Both summit leaders seated/leaning toward center treaty table
+    officer(s, b, 285, 1085, 1.36, 0.25, false, {
+      lean: 0.14,
+      rimColor: '#fde68a',
+      pose: 'diplomat',
+      hideArm: true,
+    });
+    officer(s, r, 795, 1085, 1.36, 0.25, true, {
+      lean: 0.14,
+      rimColor: '#fde68a',
+      pose: 'diplomat',
+      hideArm: true,
+    });
+
+    // Polished oak treaty desk (y = 1045..1195)
+    rrect(c, 155, 1045, 770, 145, 10, '#5c3a21', 4.5);
+    c.fillStyle = 'rgba(255, 224, 178, 0.22)';
+    c.fillRect(168, 1052, 744, 14);
+
+    // Central cream treaty parchment + red wax seal descending cleanly onto signature line
+    posterDoc(c, CX - 135, 965, 270, 165);
+    const sealDrop = ease(clamp01((u - 0.35) / 0.35));
+    if (sealDrop > 0.05) {
+      const sy = lerp(905, 1082, sealDrop);
+      c.beginPath();
+      c.arc(CX, sy, 22, 0, Math.PI * 2);
+      fs(c, '#b91c1c', 3);
+      glowAt(c, CX, sy, 48, '#fde047', 0.45 * sealDrop);
+    }
+  },
+  CITY_NIGHT_CURFEW_SEARCHLIGHTS(s) {
+    const { c, t, u, b, r, era } = s;
+    // Patlabor 2 / Schindler's List moody occupied night avenue
+    const skyG = c.createLinearGradient(0, 0, 0, 1150);
+    skyG.addColorStop(0, '#04070e');
+    skyG.addColorStop(0.6, '#0b1220');
+    skyG.addColorStop(1, '#151e2e');
+    c.fillStyle = skyG;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+    // Dark shuttered apartment canyon flanking the wet avenue (y = 390..1110)
+    skyline(s, 1110, 0.03, '#101722');
+    for (const [bx, bw, bh] of [[24, 215, 650], [840, 220, 680]] as const) {
+      rrect(c, bx, 1110 - bh, bw, bh, 4, '#111824', 4);
+      for (let wy = 1110 - bh + 44; wy < 1040; wy += 68) {
+        for (let wx = bx + 26; wx < bx + bw - 36; wx += 52) {
+          const isSlit = wx === bx + 78 && wy > 640 && wy < 760;
+          c.fillStyle = isSlit ? 'rgba(253, 224, 138, 0.48)' : '#070a10';
+          c.fillRect(wx, wy, isSlit ? 10 : 32, 42);
+        }
+      }
+    }
+
+    // Rain-slicked wet avenue asphalt (y = 1110..SCENE_H) with shimmering vertical light reflections
+    const roadG = c.createLinearGradient(0, 1110, 0, SCENE_H);
+    roadG.addColorStop(0, '#131b28');
+    roadG.addColorStop(0.5, '#0b1019');
+    roadG.addColorStop(1, '#05070c');
+    c.fillStyle = roadG;
+    c.fillRect(0, 1110, SCENE_W, SCENE_H - 1110);
+
+    // Sweeping armored patrol searchlights cutting through rain mist
+    const sweep1 = -0.38 + Math.sin(t * 0.72) * 0.34;
+    const sweep2 = 0.25 + Math.cos(t * 0.61 + 1.2) * 0.32;
+    for (const [ox, oy, ang, tint] of [
+      [795, 1082, sweep1, 'rgba(254, 243, 199, 0.26)'],
+      [255, 1140, sweep2, 'rgba(186, 230, 253, 0.18)'],
+    ] as const) {
+      c.save();
+      c.translate(ox, oy);
+      c.rotate(ang);
+      const cone = c.createLinearGradient(0, 0, -680, -420);
+      cone.addColorStop(0, tint);
+      cone.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      c.fillStyle = cone;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(-760, -560);
+      c.lineTo(-760, -240);
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+
+    // Wet street searchlight sheen reflections strictly clear of y=0.67 caption zone (y = 1125..1235)
+    for (let i = 0; i < 6; i++) {
+      const rx = 210 + i * 135 + Math.sin(t * 0.9 + i) * 35;
+      c.fillStyle = i % 2 === 0 ? 'rgba(254, 240, 138, 0.11)' : 'rgba(148, 163, 184, 0.08)';
+      c.beginPath();
+      c.ellipse(rx, 1175 + (i % 2) * 26, 56, 7, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Occupied armored vehicle & lone checkpoint sentry silhouette with red gate bar
+    const patrolX = lerp(835, 675, clamp01(u * 0.65));
+    if (era === 'MODERN') {
+      ifv(s, r, patrolX, 1112, 0.82, true);
+    } else {
+      tank(s, r, patrolX, 1112, 0.78, true, -0.02, true);
+    }
+    glowAt(c, patrolX - 88, 1086, 54, '#fef3c7', 0.78);
+
+    // Concrete checkpoint booth, striped barrier arm & lone sentry on left curb
+    rrect(c, 98, 1035, 92, 135, 4, '#1b2230', 3.5);
+    c.fillStyle = 'rgba(239, 68, 68, 0.65)';
+    c.fillRect(114, 1054, 60, 18);
+    c.strokeStyle = '#dc2626';
+    c.lineWidth = 7;
+    c.beginPath();
+    c.moveTo(190, 1125);
+    c.lineTo(395, 1125);
+    c.stroke();
+    soldier(s, b, 245, 1168, 0.98, 0.15, 'rifle', false);
+    drawMountedFlag(c, r, 116, 1035, 38, t, { mount: 'pole', staffHeight: 145, flip: true, side: 'red' });
+
+    // Fine diagonal night rain streaks across frame
+    c.strokeStyle = 'rgba(203, 213, 225, 0.24)';
+    c.lineWidth = 1.6;
+    for (let ri = 0; ri < 34; ri++) {
+      const rx = ((ri * 173 + t * 240) % (SCENE_W + 140)) - 70;
+      const ry = 320 + ((ri * 197 + t * 720) % 940);
+      c.beginPath();
+      c.moveTo(rx, ry);
+      c.lineTo(rx - 14, ry + 42);
+      c.stroke();
+    }
+  },
+  FATHER_DAUGHTER_BUNKER_RADIO(s) {
+    const { c, t, u } = s;
+    // Grave of the Fireflies concrete basement shelter in intimate tungsten amber shadow
+    const bgG = c.createLinearGradient(0, 0, 0, SCENE_H);
+    bgG.addColorStop(0, '#070608');
+    bgG.addColorStop(0.5, '#120e0b');
+    bgG.addColorStop(1, '#060506');
+    c.fillStyle = bgG;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+    // Concrete bunker back wall, masonry seams & heavy overhead timber beam (y = 330..1230)
+    rrect(c, 58, 330, SCENE_W - 116, 895, 6, '#1c1816', 4.5);
+    rrect(c, 42, 330, SCENE_W - 84, 38, 4, '#2d2218', 4);
+    for (const bx of [110, 915]) {
+      rrect(c, bx, 368, 55, 855, 3, '#251c15', 3.5);
+    }
+
+    // Swaying overhead warm amber battery bulb casting dramatic cone of light
+    const rumble = Math.sin(t * 1.45) > 0.78 ? Math.sin(t * 6.5) * 1.6 : 0;
+    const bulbAng = Math.sin(t * 1.35) * 0.06 + rumble * 0.008;
+    c.save();
+    c.translate(CX, 368);
+    c.rotate(bulbAng);
+    c.strokeStyle = '#09090b';
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(0, 125);
+    c.stroke();
+
+    const coneG = c.createLinearGradient(0, 130, 0, 860);
+    coneG.addColorStop(0, 'rgba(251, 191, 36, 0.34)');
+    coneG.addColorStop(0.55, 'rgba(245, 158, 11, 0.12)');
+    coneG.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    c.fillStyle = coneG;
+    c.beginPath();
+    c.moveTo(-18, 130);
+    c.lineTo(18, 130);
+    c.lineTo(340, 840);
+    c.lineTo(-340, 840);
+    c.closePath();
+    c.fill();
+
+    glowAt(c, 0, 142, 165 + Math.sin(t * 11) * 10, '#f59e0b', 0.65);
+    c.fillStyle = '#fef08a';
+    c.beginPath();
+    c.arc(0, 140, 13, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    // Concrete floor slab & folded wool shelter blanket (y = 1140..1235)
+    c.fillStyle = '#121010';
+    c.fillRect(58, 1140, SCENE_W - 116, 85);
+    poly(c, [[230, 1185], [560, 1152], [600, 1212], [210, 1218]], '#3f2e26', 3.5);
+
+    // Parent & child silhouettes huddled warmly beside the shortwave radio
+    // Parent silhouette (hunched gently over child with protective arm)
+    contactShadow(c, 395, 1205, 135, 18, 0.55);
+    poly(
+      c,
+      [[278, 1192], [295, 1018], [348, 976], [420, 1002], [442, 1192]],
+      '#1e2430',
+      4,
+    );
+    c.beginPath();
+    c.arc(368, 944, 34, 0, Math.PI * 2);
+    fs(c, '#292524', 3.5);
+    // Warm amber rim light along parent shoulder & face edge facing bulb
+    c.strokeStyle = 'rgba(253, 224, 138, 0.68)';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.arc(368, 944, 33, -0.8, 0.75);
+    c.stroke();
+
+    // Child silhouette leaning warmly beside parent toward radio
+    poly(
+      c,
+      [[422, 1194], [435, 1072], [472, 1048], [516, 1074], [525, 1194]],
+      '#362a26',
+      3.8,
+    );
+    c.beginPath();
+    c.arc(478, 1022, 25, 0, Math.PI * 2);
+    fs(c, '#2d2420', 3);
+
+    // Wooden crate + glowing analog shortwave radio receiver (right-center, y = 1045..1195)
+    rrect(c, 610, 1110, 195, 86, 4, '#452f1d', 3.8);
+    rrect(c, 632, 1015, 152, 95, 8, '#2b2725', 4);
+    // Whip antenna
+    c.strokeStyle = '#94a3b8';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(762, 1015);
+    c.lineTo(762, 865);
+    c.stroke();
+
+    // Glowing amber analog frequency dial & needle
+    rrect(c, 650, 1034, 116, 36, 4, '#78350f', 2.5);
+    c.fillStyle = '#fbbf24';
+    c.fillRect(656, 1040, 104, 24);
+    const dialX = 670 + (0.5 + 0.5 * Math.sin(t * 1.1 + u * 2)) * 78;
+    c.strokeStyle = '#dc2626';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(dialX, 1040);
+    c.lineTo(dialX, 1064);
+    c.stroke();
+    glowAt(c, 708, 1052, 72, '#f59e0b', 0.45);
+
+    // Gentle speaker grille & pulsing radio wave arcs
+    for (let gy = 1080; gy <= 1096; gy += 6) {
+      c.fillStyle = '#18181b';
+      c.fillRect(654, gy, 74, 3);
+    }
+    for (let wi = 0; wi < 3; wi++) {
+      const wp = (t * 0.9 + wi * 0.33) % 1;
+      ring(c, 762, 865, 16 + wp * 68, '#fbbf24', (1 - wp) * 0.5, 2.2);
+    }
+
+    // Falling concrete ceiling dust motes trembling in the amber beam
+    for (let di = 0; di < 22; di++) {
+      const dx = 220 + ((di * 167 + Math.sin(t * 1.6 + di) * 32 + rumble * 4) % 640);
+      const dy = 395 + ((di * 119 + t * (28 + (di % 4) * 9)) % 720);
+      c.fillStyle = `rgba(253, 230, 138, ${0.22 + (di % 3) * 0.1})`;
+      c.beginPath();
+      c.arc(dx, dy, 1.8 + (di % 2), 0, Math.PI * 2);
+      c.fill();
+    }
+  },
+  MEDIC_RAIN_STRETCHER_CARRY(s) {
+    const { c, t, u, b } = s;
+    // Hacksaw Ridge / Saving Private Ryan rain-swept dusk ridge lit by crimson parachute flare
+    backdrop(s, 0.56);
+    clouds(s, 330, 5, 0.24);
+
+    // Falling crimson parachute signal flare in upper-right sky bathing ridge in red glow
+    const flareY = lerp(415, 665, clamp01(u * 0.85));
+    const flareX = 785 + Math.sin(t * 1.4) * 18;
+    c.strokeStyle = '#94a3b8';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(flareX - 24, flareY - 46);
+    c.lineTo(flareX, flareY);
+    c.lineTo(flareX + 24, flareY - 46);
+    c.stroke();
+    poly(c, [[flareX - 28, flareY - 46], [flareX, flareY - 66], [flareX + 28, flareY - 46]], '#cbd5e1', 2.4);
+    glowAt(c, flareX, flareY, 275 + Math.sin(t * 18) * 18, '#ef4444', 0.58);
+    glowAt(c, flareX, flareY, 74, '#fef08a', 0.9);
+    // Red-tinted flare smoke trail
+    for (let si = 0; si < 6; si++) {
+      const sy = flareY - 12 - si * 28;
+      c.fillStyle = `rgba(239, 68, 68, ${0.24 - si * 0.035})`;
+      c.beginPath();
+      c.arc(flareX + Math.sin(t * 2 + si) * 12, sy, 14 + si * 7, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Muddy shell-scarred dusk ridge terrain (y = 1020..SCENE_H)
+    mountains(s, 1020, '#2a2832', 210, 3.6, false);
+    ground(s, 1025, -0.06);
+
+    // Smoking disabled tank wreck on left ridge (with internal ember glow & rising black smoke, zero standing riflemen)
+    c.save();
+    c.translate(205, 1072);
+    c.rotate(-0.09);
+    c.translate(-205, -1072);
+    tank(s, b, 205, 1072, 0.74, false, 0.16, false);
+    c.restore();
+    glowAt(c, 222, 1036, 62, '#ea580c', 0.45 + 0.12 * Math.sin(t * 6));
+    for (let sm = 0; sm < 8; sm++) {
+      const sp = (t * 0.44 + sm * 0.125) % 1;
+      c.fillStyle = `rgba(24, 26, 34, ${0.58 * (1 - sp)})`;
+      c.beginPath();
+      c.arc(212 + Math.sin(t * 1.5 + sm) * 22 + sp * 48, 1020 - sp * 355, 28 + sp * 54, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Two articulated medics carrying a stretcher with a wounded soldier across the ridge
+    const carryX = lerp(395, 670, u);
+    const carryY = 1142;
+    const stepBob = Math.abs(Math.sin(t * 5.2)) * 3.5;
+    const stY = carryY - 38 - stepBob;
+
+    // Rear medic & front medic gripping stretcher handles (explicit carry pose, zero rifles)
+    for (const [mx, ph] of [[carryX - 112, 0], [carryX + 112, Math.PI]] as const) {
+      soldier(s, b, mx, carryY + 12, 0.98, ph, 'none', false);
+      // Medic white square & red cross on helmet side + red-cross trauma pouch
+      rrect(c, mx - 8, carryY - 82, 16, 12, 2, '#f8fafc', 1.6);
+      c.fillStyle = '#dc2626';
+      c.fillRect(mx - 2, carryY - 80, 4, 8);
+      c.fillRect(mx - 4, carryY - 78, 8, 4);
+      // Gripping arms angled down onto stretcher rail
+      drawArticulatedLimb25D(c, mx + 4, carryY - 62, mx + 2, carryY - 46, mx, stY + 2, 5.2, '#475569', INK);
+    }
+
+    // Canvas field stretcher suspended between medics + wounded soldier silhouette
+    contactShadow(c, carryX, carryY + 18, 134, 15, 0.46);
+    c.strokeStyle = '#334155';
+    c.lineWidth = 6.5;
+    c.beginPath();
+    c.moveTo(carryX - 120, stY);
+    c.lineTo(carryX + 120, stY);
+    c.stroke();
+    rrect(c, carryX - 92, stY - 8, 184, 18, 4, '#57534e', 3);
+    // Blanket-draped wounded soldier on stretcher
+    poly(c, [[carryX - 80, stY - 8], [carryX - 54, stY - 26], [carryX + 58, stY - 22], [carryX + 76, stY - 8]], '#64748b', 3);
+    c.beginPath();
+    c.arc(carryX - 66, stY - 22, 11, 0, Math.PI * 2);
+    fs(c, '#d6b494', 2.4);
+
+    // Abundant diagonal wind-driven rain streaks across sky & terrain
+    c.strokeStyle = 'rgba(226, 232, 240, 0.34)';
+    c.lineWidth = 1.9;
+    for (let ri = 0; ri < 64; ri++) {
+      const rx = ((ri * 137 + t * 310) % (SCENE_W + 180)) - 90;
+      const ry = 280 + ((ri * 193 + t * 920) % 1020);
+      c.beginPath();
+      c.moveTo(rx, ry);
+      c.lineTo(rx - 22, ry + 56);
+      c.stroke();
+    }
+  },
+  MEMORIAL_BOOTS_HELMET_FIELD(s) {
+    const { c, t, b, era } = s;
+    // Band of Brothers / All Quiet quiet golden dawn mist over empty scarred field
+    const skyG = c.createLinearGradient(0, 0, 0, 1080);
+    skyG.addColorStop(0, '#1e293b');
+    skyG.addColorStop(0.45, '#645460');
+    skyG.addColorStop(0.8, '#d98a5f');
+    skyG.addColorStop(1, '#fbd38d');
+    c.fillStyle = skyG;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+    // Soft glowing golden dawn sun disc + crepuscular rays fanning upward
+    glowAt(c, CX, 1020, 620, '#fde68a', 0.48);
+    c.fillStyle = '#fef3c7';
+    c.beginPath();
+    c.arc(CX, 1025, 92, 0, Math.PI * 2);
+    c.fill();
+    for (let i = -2; i <= 2; i++) {
+      const rx = CX + i * 195;
+      const rayG = c.createLinearGradient(CX, 1025, rx, 260);
+      rayG.addColorStop(0, 'rgba(254, 243, 199, 0.2)');
+      rayG.addColorStop(1, 'rgba(254, 243, 199, 0)');
+      c.fillStyle = rayG;
+      poly(c, [[CX - 36, 1025], [CX + 36, 1025], [rx + 120, 260], [rx - 90, 260]], 'rgba(0,0,0,0)', 0);
+      c.fill();
+    }
+
+    // Quiet scarred dawn hills & muddy ash field (y = 1015..SCENE_H)
+    mountains(s, 1015, '#3b3338', 135, 2.8, false);
+    ground(s, 1025, -0.08);
+
+    // Slow drifting ground mist ribbons across the battlefield
+    for (let mi = 0; mi < 5; mi++) {
+      const mx = ((mi * 290 + t * 24) % (SCENE_W + 320)) - 160;
+      c.fillStyle = 'rgba(254, 243, 199, 0.14)';
+      c.beginPath();
+      c.ellipse(mx, 1065 + (mi % 2) * 44, 185, 22, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Three soldier's-cross memorial markers (inverted rifle, combat boots, helmet, swaying dog tags)
+    const markers: Array<[number, number, number]> = [
+      [270, 1140, 0.84],
+      [CX, 1180, 1.18],
+      [815, 1132, 0.8],
+    ];
+    for (let i = 0; i < markers.length; i++) {
+      const [mx, my, mk] = markers[i];
+      c.save();
+      c.translate(mx, my);
+      c.scale(mk, mk);
+
+      contactShadow(c, 0, 8, 52, 11, 0.48);
+
+      // Pair of muddy combat boots standing beside the bayonet-planted rifle
+      for (const bx of [-28, 8]) {
+        rrect(c, bx, -24, 18, 28, 3, '#29221d', 2.8);
+        rrect(c, bx - 3, -6, 26, 12, 4, '#1c1917', 2.8);
+      }
+
+      // Inverted vertical rifle silhouette planted in soil
+      rrect(c, -5, -138, 10, 140, 2, '#27272a', 3);
+      rrect(c, -11, -138, 22, 24, 3, '#452b1a', 2.6);
+
+      // Gently swaying dog-tag chain near trigger guard
+      const sway = Math.sin(t * 2.1 + i * 1.4) * 5;
+      c.strokeStyle = '#cbd5e1';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(4, -76);
+      c.lineTo(14 + sway, -54);
+      c.stroke();
+      c.fillStyle = '#e2e8f0';
+      c.fillRect(10 + sway, -54, 7, 10);
+
+      // Era-authentic helmet perched solemnly atop rifle butt with golden dawn rim highlight
+      if (era === 'WWI') {
+        poly(c, [[-34, -134], [34, -134], [24, -156], [-24, -156]], b.armor, 3.2);
+      } else {
+        c.beginPath();
+        c.arc(0, -138, 26, Math.PI, 0);
+        c.closePath();
+        fs(c, b.armor, 3.2);
+      }
+      c.strokeStyle = 'rgba(254, 243, 199, 0.78)';
+      c.lineWidth = 2.4;
+      c.beginPath();
+      c.arc(0, -138, 24, Math.PI * 1.12, Math.PI * 1.88);
+      c.stroke();
+      c.restore();
+    }
+
+    // Soft floating ash particles drifting slowly upward in sunrise light
+    for (let ai = 0; ai < 26; ai++) {
+      const ax = (ai * 151 + Math.sin(t * 0.9 + ai) * 28) % SCENE_W;
+      const ay = 1220 - ((ai * 97 + t * (26 + (ai % 4) * 7)) % 760);
+      c.fillStyle = 'rgba(255, 247, 237, 0.42)';
+      c.beginPath();
+      c.arc(ax, ay, 1.8 + (ai % 2) * 1.1, 0, Math.PI * 2);
+      c.fill();
+    }
+  },
+  SURRENDER_WHITE_FLAG_RUINS(s) {
+    const { c, t, u, b, r } = s;
+    // Stalingrad / Dunkirk shattered grey ruined city square in cold ash smoke
+    const bgG = c.createLinearGradient(0, 0, 0, 1120);
+    bgG.addColorStop(0, '#181e27');
+    bgG.addColorStop(0.55, '#2b323d');
+    bgG.addColorStop(1, '#47505e');
+    c.fillStyle = bgG;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+
+    clouds(s, 360, 5, 0.24);
+    skyline(s, 1085, 0.01, '#262d38');
+
+    // Jagged bombed concrete archway & fallen masonry beams across ruins
+    poly(c, [[0, 620], [185, 680], [235, 1085], [0, 1085]], '#2e3540', 4.5);
+    poly(c, [[SCENE_W, 590], [885, 675], [840, 1085], [SCENE_W, 1085]], '#29303b', 4.5);
+    ground(s, 1085, -0.08);
+
+    // Cold pale smoke drifting slowly across bombed rubble
+    for (let si = 0; si < 7; si++) {
+      const sx = ((si * 210 + t * 32) % (SCENE_W + 240)) - 120;
+      c.fillStyle = 'rgba(203, 213, 225, 0.16)';
+      c.beginPath();
+      c.arc(sx, 1075 + (si % 2) * 32, 68 + (si % 3) * 26, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Opposing enemy tanks halted on right rubble flank, barrels lowered silently (+0.18 rad)
+    tank(s, r, 845, 1112, 0.92, true, 0.16, true);
+    tank(s, r, 995, 1082, 0.62, true, 0.14, false);
+
+    // Exhausted defenders emerging slowly from left rubble carrying a crisp white truce flag
+    const marchX = lerp(225, 425, ease(u));
+    soldier(s, b, marchX - 95, 1152, 0.9, 0.4, 'none', false);
+    soldier(s, b, marchX - 45, 1168, 0.94, 1.3, 'none', false);
+    soldier(s, b, marchX + 18, 1158, 1.0, 2.2, 'none', false);
+
+    // Tall staff held aloft with crisp fluttering white surrender truce cloth
+    const poleX = marchX + 42;
+    const poleTop = 905;
+    c.strokeStyle = INK;
+    c.lineWidth = 6.5;
+    c.beginPath();
+    c.moveTo(poleX, 1142);
+    c.lineTo(poleX, poleTop);
+    c.stroke();
+    c.strokeStyle = '#cbd5e1';
+    c.lineWidth = 3;
+    c.stroke();
+
+    const wave1 = Math.sin(t * 2.8) * 10;
+    const wave2 = Math.cos(t * 3.4) * 12;
+    poly(
+      c,
+      [
+        [poleX, poleTop + 4],
+        [poleX - 62, poleTop + 14 + wave1],
+        [poleX - 118, poleTop + 8 + wave2],
+        [poleX - 114, poleTop + 76 + wave2],
+        [poleX - 58, poleTop + 82 + wave1],
+        [poleX, poleTop + 72],
+      ],
+      '#f8fafc',
+      3.5,
+    );
+  },
+  CITY_CAPTURE_FLAG_RAISE(s) {
+    const { c, t, u, b, era } = s;
+    backdrop(s, 0.56);
+    clouds(s, 335, 5, 0.22);
+
+    // Ruined smoking city blocks across skyline with glowing ember windows
+    skyline(s, 1085, 0.34, '#1f2632');
+    for (const [rx, rw, ry] of [[30, 175, 560], [220, 145, 650], [725, 155, 620], [895, 165, 535]] as const) {
+      poly(
+        c,
+        [[rx, 1085], [rx, ry + 35], [rx + rw * 0.35, ry], [rx + rw * 0.72, ry + 48], [rx + rw, ry + 15], [rx + rw, 1085]],
+        '#2b3342',
+        4,
+      );
+      for (let wy = ry + 75; wy < 1010; wy += 95) {
+        const lit = (wy + rx) % 3 === 0;
+        rrect(c, rx + 24, wy, rw - 48, 44, 2, lit ? '#7c2d12' : '#0b1018', 2.4);
+        if (lit) glowAt(c, rx + rw * 0.5, wy + 22, 42, '#f97316', 0.28);
+      }
+      // Rising smoke columns from bombed city blocks
+      for (let sm = 0; sm < 5; sm++) {
+        const sp = (t * 0.36 + sm * 0.2 + rx * 0.002) % 1;
+        c.fillStyle = `rgba(30, 35, 45, ${0.46 * (1 - sp)})`;
+        c.beginPath();
+        c.arc(rx + rw * 0.5 + Math.sin(t + sm) * 18 + sp * 42, ry - sp * 260, 26 + sp * 46, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+
+    ground(s, 1085, -0.05);
+    roadBand(s, 1175, 225);
+
+    // Central broken masonry rubble mound where Faction A flag is hoisted
+    poly(
+      c,
+      [[270, 1142], [395, 1048], [520, 995], [645, 1032], [775, 1142]],
+      '#474b54',
+      4,
+    );
+    poly(
+      c,
+      [[380, 1110], [495, 1020], [600, 1048], [670, 1128]],
+      '#5b606b',
+      3,
+    );
+    // Exposed rebar rods jutting out of rubble
+    c.strokeStyle = '#1e293b';
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(435, 1048);
+    c.lineTo(405, 1004);
+    c.moveTo(615, 1042);
+    c.lineTo(652, 1002);
+    c.stroke();
+
+    // Flagpole hoisting smoothly from tilted 0.62 rad -> planted vertical at u = 0.55
+    const hoistP = easeOutBack(clamp01(u / 0.56));
+    const poleTilt = lerp(0.62, 0.03, clamp01(hoistP));
+    const basePoleX = 525;
+    const basePoleY = 1024;
+    const staffLen = 295;
+    const tipX = basePoleX + Math.sin(poleTilt) * staffLen;
+    const tipY = basePoleY - Math.cos(poleTilt) * staffLen;
+
+    // Squad of 3 articulated soldiers hoisting/planting Faction A flag on the rubble mound
+    soldier(s, b, 438, 1068, 0.96, 0.3, 'none', false);
+    soldier(s, b, 505, 1040, 1.02, 1.1, 'none', false);
+    soldier(s, b, 590, 1054, 0.96, 2.0, 'rifle', true);
+
+    // Arms reaching to grip hoisting pole cleanly
+    drawArticulatedLimb25D(c, 444, 1004, 476, 982, lerp(488, basePoleX + 12, 0.7), lerp(972, basePoleY - 78, 0.7), 5.5, b.armor, INK);
+    drawArticulatedLimb25D(c, 512, 976, 526, 950, basePoleX + Math.sin(poleTilt) * 110, basePoleY - Math.cos(poleTilt) * 110, 5.5, b.armor, INK);
+
+    // Flagstaff & billowing Faction A banner
+    c.save();
+    c.translate(basePoleX, basePoleY);
+    c.rotate(poleTilt);
+    c.strokeStyle = INK;
+    c.lineWidth = 8;
+    c.beginPath();
+    c.moveTo(0, 14);
+    c.lineTo(0, -staffLen);
+    c.stroke();
+    c.strokeStyle = '#cbd5e1';
+    c.lineWidth = 4;
+    c.stroke();
+    drawWavingFlag(c, b, 4, -staffLen + 8, 136, 86, t, { side: 'blue' });
+    c.restore();
+
+    // Dust & gold ember burst when flag plants firmly into the rubble mound (u = 0.52..0.82)
+    if (u >= 0.52 && u < 0.85) {
+      const pp = (u - 0.52) / 0.33;
+      glowAt(c, basePoleX, basePoleY, 95 * (1 - pp * 0.4), '#fbbf24', 0.72 * (1 - pp));
+      ring(c, basePoleX, basePoleY, 20 + pp * 95, '#e2e8f0', 0.8 * (1 - pp), 3.5);
+      dust(c, basePoleX, basePoleY, 0.9 * (1 - pp), 6);
+    }
+    void tipX;
+    void tipY;
+
+    // Foreground street armor holding the captured avenue
+    tank(s, b, 215, 1188, 0.95, false, -0.08, true);
+    if (era === 'MODERN') {
+      ifv(s, b, 845, 1192, 0.88, true);
+    } else {
+      tank(s, b, 855, 1192, 0.82, true, -0.06, false);
+    }
+  },
+  SIM_CHOPPER_MAYDAY(s) {
+    const { c, t, u, b, r } = s;
+    // Dramatic dusk valley exterior backdrop
+    backdrop(s, 0.58);
+    clouds(s, 330, 5, 0.20);
+    mountains(s, 1035, '#2b3342', 265, 3.8, true);
+    ground(s, 1040, 0.04);
+    roadBand(s, 1165, 155);
+
+    // Enemy RPG team silhouetted on lower-left ridge firing upward
+    const rpgX = 185;
+    const rpgY = 1135;
+    poly(c, [[45, 1190], [160, 1110], [275, 1142], [320, 1195]], '#353942', 3.5);
+    soldier(s, r, rpgX, rpgY, 0.96, 0.4, 'none', false);
+    // Aimed RPG tube pointing up toward flight corridor
+    c.save();
+    c.translate(rpgX + 6, rpgY - 52);
+    c.rotate(-0.68);
+    rrect(c, -26, -5, 76, 10, 3, '#334155', 2.5);
+    poly(c, [[50, -8], [68, 0], [50, 8]], '#4d5d42', 2);
+    c.restore();
+
+    // Helicopter trajectory:
+    // Phase 1 (u = 0..0.44): Cruise across dusk valley
+    // Phase 2 (u = 0.44..0.58): RPG strike + steel-spark flash + blackout/power-loss flicker
+    // Phase 3 (u = 0.46..0.94): Nose-down spin/tumble crash toward valley floor trailing thick black smoke
+    const hitU = 0.44;
+    const crashU = 0.92;
+    let hx: number;
+    let hy: number;
+    let hRot = -0.06;
+    let hScale = 1.15;
+
+    if (u < hitU) {
+      const p1 = u / hitU;
+      hx = lerp(240, 590, p1);
+      hy = lerp(575, 655, p1) + Math.sin(t * 3.4) * 6;
+      hRot = -0.05 + Math.sin(t * 2.2) * 0.02;
+    } else {
+      const pFall = clamp01((u - hitU) / (crashU - hitU));
+      const easeFall = pFall * pFall * (1.25 - 0.25 * pFall);
+      hx = lerp(590, 865, pFall);
+      hy = lerp(655, 1075, easeFall);
+      // Violent nose-down pitch + rolling spin wobble during mayday descent
+      hRot = lerp(-0.05, 0.92, clamp01(pFall * 1.15)) + Math.sin((u - hitU) * 34) * 0.22 * (1 - pFall * 0.35);
+      hScale = lerp(1.15, 0.86, pFall);
+    }
+
+    // RPG launch flash & upward rocket streak (u = 0.16..0.44)
+    if (u >= 0.16 && u < hitU) {
+      const rp = (u - 0.16) / (hitU - 0.16);
+      if (rp < 0.25) {
+        glowAt(c, rpgX - 24, rpgY - 62, 62 * (1 - rp * 3), '#fbbf24', 0.82);
+        dust(c, rpgX - 38, rpgY - 58, 0.9 * (1 - rp * 3), 4);
+      }
+      const rx = lerp(rpgX + 42, hx - 12, rp);
+      const ry = lerp(rpgY - 72, hy + 6, rp) - Math.sin(rp * Math.PI) * 35;
+      c.strokeStyle = 'rgba(226, 232, 240, 0.62)';
+      c.lineWidth = 4.5;
+      c.beginPath();
+      c.moveTo(rpgX + 42, rpgY - 72);
+      c.lineTo(rx, ry);
+      c.stroke();
+      missile(c, rx, ry, Math.atan2(hy - (rpgY - 72), hx - (rpgX + 42)), 0.72, '#f97316', t, true, r);
+    }
+
+    // Thick black smoke trail & burning embers behind tumbling helicopter (u >= 0.44)
+    if (u >= hitU) {
+      const trailSteps = 14;
+      for (let i = 0; i < trailSteps; i++) {
+        const backFrac = i / trailSteps;
+        const pastU = Math.max(hitU, u - backFrac * 0.26);
+        const pf = clamp01((pastU - hitU) / (crashU - hitU));
+        const px = lerp(590, 865, pf) + Math.sin(t * 2 + i) * 14 * backFrac;
+        const py = lerp(655, 1075, pf * pf * (1.25 - 0.25 * pf)) - backFrac * 55;
+        const smokeAlpha = Math.max(0.06, (0.68 - backFrac * 0.56) * (u > crashU ? 0.85 : 1));
+        c.fillStyle = i < 3 ? `rgba(234, 88, 12, ${smokeAlpha * 0.85})` : `rgba(20, 22, 28, ${smokeAlpha})`;
+        c.beginPath();
+        c.arc(px, py, 16 + backFrac * 48, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+
+    // Render helicopter fuselage (visible until final ground impact at crashU)
+    if (u < crashU + 0.04) {
+      const powerLossDark = u >= hitU + 0.02 && u < hitU + 0.16 && Math.sin(t * 58) > 0;
+      c.save();
+      c.translate(hx, hy);
+      c.rotate(hRot);
+      // After impact, rotor sputters slowly instead of full-speed blur
+      const rotorRate = u < hitU ? 1 : 0.22;
+      heli({ ...s, t: t * rotorRate }, b, 0, 0, hScale, false);
+      if (u >= hitU) {
+        // Fuselage fire & sparks while spiraling down
+        glowAt(c, -22, 4, 48 * hScale, '#f97316', 0.78);
+        sparks(c, -18, 2, t * 1.4, 8, '#fde047', 65);
+      }
+      if (powerLossDark) {
+        // Brief blackout / power-loss strobe on fuselage
+        c.fillStyle = 'rgba(4, 6, 12, 0.55)';
+        c.beginPath();
+        c.ellipse(0, 0, 145 * hScale, 55 * hScale, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+    }
+
+    // Bright steel-spark RPG impact flash + shockwave ring (u = 0.44..0.56)
+    if (u >= hitU && u < hitU + 0.14) {
+      const ip = (u - hitU) / 0.14;
+      glowAt(c, hx - 10, hy + 4, 175 * (1 - ip * 0.3), '#fff7ed', 0.95 * (1 - ip));
+      glowAt(c, hx - 10, hy + 4, 130, '#fb923c', 0.88 * (1 - ip));
+      ring(c, hx - 10, hy + 4, 24 + ip * 155, '#fde047', 1 - ip, 5);
+      sparks(c, hx - 10, hy + 4, t, 22, '#fef08a', 170);
+    }
+
+    // Brief whole-frame electrical power-loss flicker pulse (u = 0.46..0.58)
+    if (u >= 0.46 && u < 0.58) {
+      const fp = (u - 0.46) / 0.12;
+      const flickerA = Math.max(0, Math.sin(fp * Math.PI * 3) * 0.28 * (1 - fp));
+      if (flickerA > 0.02) {
+        c.fillStyle = `rgba(4, 6, 12, ${flickerA})`;
+        c.fillRect(0, 0, SCENE_W, SCENE_H);
+      }
+    }
+
+    // Final ground crash fireball & towering black smoke plume at valley ridge (u >= 0.88)
+    if (u >= 0.88) {
+      const cp = clamp01((u - 0.88) / 0.12);
+      const cx = 865;
+      const cy = 1075;
+      glowAt(c, cx, cy - 20, 210 * (0.6 + cp * 0.6), '#f97316', 0.92 * (1 - cp * 0.35));
+      glowAt(c, cx, cy - 20, 110, '#fef08a', 0.88 * (1 - cp * 0.5));
+      ring(c, cx, cy, 34 + cp * 185, '#fdba74', 1 - cp * 0.7, 5.5);
+      sparks(c, cx, cy - 25, t, 20, '#fde047', 160);
+      for (let sm = 0; sm < 7; sm++) {
+        c.fillStyle = `rgba(18, 20, 26, ${0.72 - sm * 0.08})`;
+        c.beginPath();
+        c.arc(cx + Math.sin(t + sm) * 18, cy - 35 - sm * 42 * cp, 38 + sm * 18, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+  },
 };
 
 function marchBase(s: S, horizon: number) {
@@ -16724,37 +19136,51 @@ function warBase(s: S) {
   c.fillStyle = wallG;
   c.fillRect(52, 260, SCENE_W - 104, 1260);
 
-  // Wall paneling grid & recessed seams
+  // Wall paneling grid & deep cel-shaded 2-tone bevels
   for (let i = 0; i < 4; i++) {
     const px = 76 + i * 238;
     rrect(c, px, 315, 214, 460, 4, isNeon ? '#160934' : isFlir ? '#0b1017' : '#161f2e', 3);
-    c.strokeStyle = isNeon ? 'rgba(0,245,255,0.18)' : isFlir ? 'rgba(255,176,32,0.12)' : 'rgba(180,205,240,0.08)';
+    // Hard-edge recessed inner top-left shadow & bottom-right catchlight bevel
+    c.fillStyle = 'rgba(0,0,0,0.32)';
+    c.fillRect(px + 6, 321, 202, 12);
+    c.fillRect(px + 6, 321, 10, 448);
+    c.strokeStyle = isNeon ? 'rgba(0,245,255,0.28)' : isFlir ? 'rgba(255,176,32,0.18)' : 'rgba(180,205,240,0.16)';
     c.lineWidth = 2;
-    c.strokeRect(px + 8, 323, 198, 444);
+    c.beginPath();
+    c.moveTo(px + 12, 767);
+    c.lineTo(px + 206, 767);
+    c.lineTo(px + 206, 327);
+    c.stroke();
+    c.strokeStyle = isNeon ? 'rgba(0,245,255,0.18)' : isFlir ? 'rgba(255,176,32,0.12)' : 'rgba(180,205,240,0.08)';
+    c.strokeRect(px + 12, 327, 190, 434);
   }
 
-  // Lower wainscot paneling + chair rail
+  // Lower wainscot paneling + chair rail + glowing command console rim bounce
   c.fillStyle = isNeon ? '#12052c' : isFlir ? '#070b11' : '#1c1511';
   c.fillRect(52, 795, SCENE_W - 104, 340);
   for (let i = 0; i < 6; i++) {
     const wx = 72 + i * 158;
-    rrect(c, wx, 818, 142, 240, 3, isNeon ? '#1a0a3c' : isFlir ? '#0d131c' : '#241a14', 2.5);
-    c.strokeStyle = isNeon ? 'rgba(255,42,133,0.18)' : 'rgba(215,175,120,0.1)';
-    c.lineWidth = 1.5;
-    c.strokeRect(wx + 8, 826, 126, 224);
+    rrect(c, wx, 818, 142, 240, 3, isNeon ? '#1a0a3c' : isFlir ? '#0d131c' : '#241a14', 2.8);
+    c.fillStyle = 'rgba(0,0,0,0.28)';
+    c.fillRect(wx + 5, 822, 132, 9);
+    c.strokeStyle = isNeon ? 'rgba(255,42,133,0.22)' : 'rgba(215,175,120,0.15)';
+    c.lineWidth = 1.6;
+    c.strokeRect(wx + 8, 828, 126, 222);
   }
   c.fillStyle = isNeon ? '#00f5ff' : isFlir ? '#334155' : '#364152';
   c.fillRect(52, 788, SCENE_W - 104, isNeon ? 5 : 12);
-  c.fillStyle = 'rgba(255,255,255,0.16)';
+  c.fillStyle = 'rgba(255,255,255,0.22)';
   c.fillRect(52, 788, SCENE_W - 104, 3);
 
   // Subtle single-nation illuminated command accent strip on top wall
   c.fillStyle = withAlpha(b.primary, 0.35);
   c.fillRect(360, 290, 360, 6);
-  glowAt(c, CX, 294, 180, b.highlight, 0.16);
+  glowAt(c, CX, 294, 210, b.highlight, 0.22);
 
-  // Overhead spotlight fixture bar & subtle volumetric spotlight beams
+  // Overhead spotlight fixture bar & volumetric additive spotlight cones
   rrect(c, 220, 264, 640, 20, 6, isNeon ? '#261447' : '#1c222d', 3);
+  c.save();
+  c.globalCompositeOperation = 'lighter';
   for (const sx of [320, CX, 760]) {
     c.fillStyle = isNeon ? '#00f5ff' : isFlir ? '#fef08a' : '#fff1cc';
     c.beginPath();
@@ -16763,19 +19189,20 @@ function warBase(s: S) {
     const beamG = c.createLinearGradient(sx, 284, sx, 1140);
     beamG.addColorStop(
       0,
-      isNeon ? 'rgba(0,245,255,0.18)' : isFlir ? 'rgba(255,176,32,0.16)' : 'rgba(255,232,185,0.16)',
+      isNeon ? 'rgba(0,245,255,0.22)' : isFlir ? 'rgba(255,176,32,0.18)' : 'rgba(255,232,185,0.2)',
     );
-    beamG.addColorStop(0.55, isNeon ? 'rgba(255,42,133,0.08)' : 'rgba(180,210,255,0.06)');
+    beamG.addColorStop(0.55, isNeon ? 'rgba(255,42,133,0.09)' : 'rgba(180,210,255,0.07)');
     beamG.addColorStop(1, 'rgba(180,210,255,0)');
     c.fillStyle = beamG;
     c.beginPath();
     c.moveTo(sx - 24, 284);
     c.lineTo(sx + 24, 284);
-    c.lineTo(sx + 210, 1140);
-    c.lineTo(sx - 210, 1140);
+    c.lineTo(sx + 225, 1140);
+    c.lineTo(sx - 225, 1140);
     c.closePath();
     c.fill();
   }
+  c.restore();
 
   // ONE nation's command room: faction b flag ONLY (with grounded shadow)
   c.fillStyle = 'rgba(0,0,0,0.48)';

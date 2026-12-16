@@ -540,27 +540,56 @@ export function renderNewspaperBroadsheet(
   spec: NewspaperSpec,
   t: number,
 ): void {
-  // Tactical dark desk backdrop
-  const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 90, w * 0.5, h * 0.5, h * 0.65);
-  bg.addColorStop(0, '#1e2736');
-  bg.addColorStop(0.6, '#111722');
-  bg.addColorStop(1, '#070a0f');
+  // Tactical dark desk backdrop with 2-tier tactical grid & warm lamp falloff
+  const bg = ctx.createRadialGradient(w * 0.5, h * 0.42, 90, w * 0.5, h * 0.48, Math.max(w, h) * 0.68);
+  bg.addColorStop(0, '#242d3b');
+  bg.addColorStop(0.55, '#121824');
+  bg.addColorStop(1, '#06090e');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = 'rgba(148,163,184,0.06)';
+  // Minor 30px tactical desk grid
+  ctx.strokeStyle = 'rgba(148,163,184,0.04)';
   ctx.lineWidth = 1;
-  for (let x = 0; x < w; x += 60) {
+  for (let x = 0; x < w; x += 30) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
     ctx.lineTo(x, h);
     ctx.stroke();
   }
-  for (let y = 0; y < h; y += 60) {
+  for (let y = 0; y < h; y += 30) {
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(w, y);
     ctx.stroke();
+  }
+
+  // Major 120px tactical desk grid + intersection crosshairs
+  ctx.strokeStyle = 'rgba(148,163,184,0.095)';
+  ctx.lineWidth = 1.25;
+  for (let x = 0; x < w; x += 120) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.stroke();
+  }
+  for (let y = 0; y < h; y += 120) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(245, 184, 46, 0.16)';
+  ctx.lineWidth = 1.5;
+  for (let x = 120; x < w; x += 120) {
+    for (let y = 120; y < h; y += 120) {
+      ctx.beginPath();
+      ctx.moveTo(x - 5, y);
+      ctx.lineTo(x + 5, y);
+      ctx.moveTo(x, y - 5);
+      ctx.lineTo(x, y + 5);
+      ctx.stroke();
+    }
   }
 
   const sheet = buildNewspaperOffscreen(spec);
@@ -614,4 +643,26 @@ export function renderNewspaperBroadsheet(
   }
 
   ctx.restore();
+
+  // Warm overhead tungsten desk-lamp light pool ('lighter' additive + outer amber-dark falloff vignette)
+  ctx.save();
+  const lampX = w * 0.5;
+  const lampY = h * (isLandscape ? 0.44 : 0.38);
+  const lampR = Math.max(w, h) * 0.52;
+  ctx.globalCompositeOperation = 'lighter';
+  const lampPool = ctx.createRadialGradient(lampX, lampY, 30, lampX, lampY, lampR);
+  lampPool.addColorStop(0, 'rgba(254, 240, 199, 0.16)');
+  lampPool.addColorStop(0.38, 'rgba(245, 158, 11, 0.09)');
+  lampPool.addColorStop(0.72, 'rgba(180, 83, 9, 0.03)');
+  lampPool.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = lampPool;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+
+  const vig = ctx.createRadialGradient(lampX, lampY, lampR * 0.55, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(0.7, 'rgba(18, 12, 6, 0.18)');
+  vig.addColorStop(1, 'rgba(4, 6, 10, 0.55)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
 }
