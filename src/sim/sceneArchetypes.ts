@@ -1594,9 +1594,10 @@ function jet(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = 
     }
 
     if (burn > 0) {
-      const exhaustX = fighterFamily === 'su30' ? -58 : -56;
-      const nozzles = fighterFamily === 'su30' ? [0, 5] : [4];
-      glowAt(c, exhaustX - 10, 4, 54 * burn, '#fb923c', 0.36 * Math.min(1.2, burn));
+      const exhaustX = fighterFamily === 'su30' ? -68 : -61;
+      const nozzles = fighterFamily === 'su30' ? [8.5, 11.5] : [7.1];
+      const glowY = fighterFamily === 'su30' ? 10 : 7.1;
+      glowAt(c, exhaustX - 10, glowY, 54 * burn, '#fb923c', 0.36 * Math.min(1.2, burn));
       for (const nozzleY of nozzles) {
         const plumeLen = 54 * burn * flicker;
         const g = c.createLinearGradient(exhaustX, nozzleY, exhaustX - plumeLen, nozzleY);
@@ -3607,11 +3608,11 @@ function satellite(s: S, th: FactionTheme, x: number, y: number, k: number, rot:
     // Gold thermal-foil optical recon satellite bus
     c.drawImage(satRig.bus, -busW * 0.5, -busH * 0.5, busW, busH);
 
-    // Faction status beacon
-    glowAt(c, -8, -busH * 0.52, 20, th.visor, 0.55);
+    // Faction status beacon anchored to vertical antenna mast tip
+    glowAt(c, -37.4, -25.5, 20, th.visor, 0.55);
     c.fillStyle = th.visor;
     c.beginPath();
-    c.arc(-8, -busH * 0.52, 5.5 + Math.sin(t * 3.5) * 1.1, 0, Math.PI * 2);
+    c.arc(-37.4, -25.5, 5.2 + Math.sin(t * 3.5) * 1.1, 0, Math.PI * 2);
     c.fill();
 
     c.restore();
