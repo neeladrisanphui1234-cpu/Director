@@ -5145,7 +5145,11 @@ function armor(s: S) {
         }
       }
 
-      drawMountedFlag(c, r, 865, 1180, 46, t, { mount: 'pole', staffHeight: 175, flip: true, side: 'red' });
+      drawCoalitionFlagCluster(c, samDef, samCombatants.defenderCodes, 865, 1180, 44, t, {
+        staffHeight: 175,
+        flip: true,
+        maxFlags: 4,
+      });
 
       if (jetAlive) {
         jet(s, b, jx, jy, 0.78, true, 0.9);
@@ -8459,100 +8463,12 @@ function drawForegroundFrame25D(s: S, kind: ArchetypeKind, isInterior: boolean):
 
 
 function drawOutcomeVariantOverlay(
-  c: CanvasRenderingContext2D,
-  outcome: OutcomeVariant,
-  u: number,
-  effT: number,
+  _c: CanvasRenderingContext2D,
+  _outcome: OutcomeVariant,
+  _u: number,
+  _effT: number,
 ): void {
-  if (outcome === 'auto' || outcome === 'abort_pre_impact') return;
-  c.save();
-  if (outcome === 'lock') {
-    const cx = SCENE_W * 0.5;
-    const cy = SCENE_H * 0.44;
-    const r = 74 + Math.sin(effT * 8) * 6;
-    c.strokeStyle = 'rgba(34, 197, 94, 0.85)';
-    c.lineWidth = 3;
-    c.setLineDash([12, 8]);
-    c.beginPath();
-    c.arc(cx, cy, r, effT * 1.5, effT * 1.5 + Math.PI * 2);
-    c.stroke();
-    c.setLineDash([]);
-    c.beginPath();
-    c.moveTo(cx - r - 18, cy);
-    c.lineTo(cx - r + 10, cy);
-    c.moveTo(cx + r - 10, cy);
-    c.lineTo(cx + r + 18, cy);
-    c.moveTo(cx, cy - r - 18);
-    c.lineTo(cx, cy - r + 10);
-    c.moveTo(cx, cy + r - 10);
-    c.lineTo(cx, cy + r + 18);
-    c.stroke();
-  } else if (outcome === 'pass_by') {
-    const px = -120 + (u / 0.54) * (SCENE_W + 240);
-    const py = SCENE_H * 0.36 - (u / 0.54) * 90;
-    c.strokeStyle = 'rgba(248, 250, 252, 0.72)';
-    c.lineWidth = 5;
-    c.beginPath();
-    c.moveTo(Math.max(0, px - 260), py + 24);
-    c.lineTo(px, py);
-    c.stroke();
-    c.fillStyle = '#f97316';
-    c.beginPath();
-    c.arc(px, py, 9, 0, Math.PI * 2);
-    c.fill();
-  } else if (outcome === 'intercepted' && u > 0.52) {
-    const iu = clamp01((u - 0.52) / 0.48);
-    const cx = SCENE_W * 0.54;
-    const cy = SCENE_H * 0.34;
-    c.strokeStyle = 'rgba(56, 189, 248, 0.85)';
-    c.lineWidth = 4;
-    c.beginPath();
-    c.moveTo(SCENE_W * 0.2, SCENE_H * 0.85);
-    c.lineTo(cx, cy);
-    c.stroke();
-    const rad = 18 + iu * 110;
-    c.fillStyle = `rgba(251, 146, 60, ${0.85 * (1 - iu * 0.6)})`;
-    c.beginPath();
-    c.arc(cx, cy, rad, 0, Math.PI * 2);
-    c.fill();
-    c.strokeStyle = `rgba(254, 240, 138, ${1 - iu})`;
-    c.lineWidth = 6;
-    c.beginPath();
-    c.arc(cx, cy, rad * 1.25, 0, Math.PI * 2);
-    c.stroke();
-  } else if (outcome === 'direct_hit' && u > 0.58) {
-    const hu = clamp01((u - 0.58) / 0.42);
-    const cx = SCENE_W * 0.5;
-    const cy = SCENE_H * 0.58;
-    const rad = 24 + hu * 145;
-    c.fillStyle = `rgba(239, 68, 68, ${0.82 * (1 - hu * 0.5)})`;
-    c.beginPath();
-    c.arc(cx, cy, rad, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = `rgba(253, 224, 71, ${0.9 * (1 - hu * 0.7)})`;
-    c.beginPath();
-    c.arc(cx, cy, rad * 0.52, 0, Math.PI * 2);
-    c.fill();
-  } else if (outcome === 'miss' && u > 0.35) {
-    const mu = clamp01((u - 0.35) / 0.65);
-    const mx = SCENE_W * (0.25 + mu * 0.7);
-    const my = SCENE_H * (0.55 - mu * 0.38);
-    c.strokeStyle = 'rgba(244, 63, 94, 0.78)';
-    c.lineWidth = 4;
-    c.setLineDash([10, 6]);
-    c.beginPath();
-    c.moveTo(SCENE_W * 0.25, SCENE_H * 0.55);
-    c.quadraticCurveTo(SCENE_W * 0.55, SCENE_H * 0.52, mx, my);
-    c.stroke();
-    c.setLineDash([]);
-    for (let fi = 0; fi < 4; fi++) {
-      c.fillStyle = 'rgba(253, 224, 71, 0.85)';
-      c.beginPath();
-      c.arc(SCENE_W * 0.52 + fi * 24 - mu * 40, SCENE_H * 0.48 + fi * 18 + mu * 60, 6, 0, Math.PI * 2);
-      c.fill();
-    }
-  }
-  c.restore();
+  return;
 }
 
 export function drawArchetype(
