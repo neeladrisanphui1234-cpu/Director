@@ -179,6 +179,8 @@ export type SceneTransitionStyle =
   | 'glitch_cut'
   | 'crossfade';
 
+export type MoodContinuityMode = 'auto' | 'dark_dusk' | 'midnight';
+
 export interface VoxStyleConfig {
   arrowStyle: MapArrowStyle;
   badgeStyle: FactionBadgeStyle;
@@ -188,6 +190,10 @@ export interface VoxStyleConfig {
   era?: HistoricalEra;
   aspectRatio?: AspectRatioMode;
   renderMode?: RenderMode;
+  coalitionA?: string[];
+  coalitionB?: string[];
+  attackerSide?: 'A' | 'B';
+  moodPalette?: MoodContinuityMode;
 }
 
 export const DEFAULT_VOX_STYLE: VoxStyleConfig = {
@@ -198,6 +204,8 @@ export const DEFAULT_VOX_STYLE: VoxStyleConfig = {
   era: 'MODERN',
   aspectRatio: '9:16',
   renderMode: '2D',
+  attackerSide: 'B',
+  moodPalette: 'auto',
 };
 
 export interface ProductionRenderOptions extends SceneRenderOptions {
@@ -228,6 +236,10 @@ export interface ProductionRenderOptions extends SceneRenderOptions {
   clipEndSec?: number;
   visualFilter?: VisualFilterMode;
   outcomeVariant?: OutcomeVariant;
+  coalitionA?: string[];
+  coalitionB?: string[];
+  attackerSide?: 'A' | 'B';
+  moodPalette?: MoodContinuityMode;
   debrisStyle?: MaterialDebrisStyle;
   captionPos?: CaptionPositionMode;
   glitch?: boolean;
@@ -250,6 +262,9 @@ export interface ShotCue {
   /** Optional post visual filter override ("none" | "nvg_green" | "thermal_flir" | "gritty_16mm" | "comic_contrast" | "desaturated_flashback"). */
   visualFilter?: VisualFilterMode;
   outcomeVariant?: OutcomeVariant;
+  coalitionA?: string[];
+  coalitionB?: string[];
+  attackerSide?: 'A' | 'B';
   /** Optional material-specific debris style override. */
   debrisStyle?: MaterialDebrisStyle;
   /** Caption placement: defaults strictly to "top" (y=0.15 below HUD) rather than "bottom". */
@@ -1209,7 +1224,7 @@ function drawBaseSceneWithOverlays(
   const activeNewspaperSpec =
     opts.newspaperSpec ??
     (isNewspaperSceneId(effectiveSceneId)
-      ? buildNewspaperSpecForScene(effectiveSceneId, opts.titleOverride || undefined)
+      ? buildNewspaperSpecForScene(effectiveSceneId, opts.narration || opts.titleOverride || undefined)
       : undefined);
   const activeChartSpec =
     opts.chartSpec ??
@@ -1324,6 +1339,10 @@ function drawBaseSceneWithOverlays(
       cameraMode: opts.cameraMode,
       visualFilter: activeVisualFilter,
       outcomeVariant: opts.outcomeVariant,
+      coalitionA: opts.coalitionA ?? vox.coalitionA,
+      coalitionB: opts.coalitionB ?? vox.coalitionB,
+      attackerSide: opts.attackerSide ?? vox.attackerSide ?? 'B',
+      moodPalette: opts.moodPalette ?? vox.moodPalette ?? 'auto',
       debrisStyle: opts.debrisStyle,
       captionPos: activeCaptionPos,
       glitch: activeGlitch,
@@ -1446,6 +1465,11 @@ function buildShotRenderOpts(
     clipStartSec: shot.clipStartSec,
     clipEndSec: shot.clipEndSec,
     visualFilter: shot.visualFilter,
+    outcomeVariant: shot.outcomeVariant,
+    coalitionA: shot.coalitionA ?? voxStyle.coalitionA,
+    coalitionB: shot.coalitionB ?? voxStyle.coalitionB,
+    attackerSide: shot.attackerSide ?? voxStyle.attackerSide,
+    moodPalette: voxStyle.moodPalette,
     debrisStyle: shot.debrisStyle,
     captionPos: shot.captionPos ?? 'top',
     glitch: Boolean(shot.glitch),
@@ -1753,9 +1777,17 @@ export function collectTimelineExportEvents(
       effectiveId === 'URBAN_BREACH_CONVOY' ||
       effectiveId === 'SIM_NIGHT_VISION'
     ) {
+      const beatOutcome: OutcomeVariant = shot.outcomeVariant ?? 'auto';
+      const suppressBlast =
+        beatOutcome === 'abort_pre_impact' ||
+        beatOutcome === 'pass_by' ||
+        beatOutcome === 'lock' ||
+        beatOutcome === 'miss';
       if (effectiveId === 'DESTROYER_CIWS_INTERCEPT') {
         push(beatStart + beatDur * 0.25, 'missile_launch', i + 1, effectiveId, 'CIWS rotary tracer stream engages sea-skimming missile', 2);
-        push(beatStart + beatDur * 0.6, 'intercept_blast', i + 1, effectiveId, 'CIWS mid-air intercept & ocean plume', 1);
+        if (!suppressBlast) {
+          push(beatStart + beatDur * 0.6, 'intercept_blast', i + 1, effectiveId, 'CIWS mid-air intercept & ocean plume', 1);
+        }
       } else if (effectiveId === 'OIL_REFINERY_INFERNO') {
         push(beatStart + beatDur * 0.25, 'missile_launch', i + 1, effectiveId, 'Incoming strike toward storage tank', 2);
         push(beatStart + beatDur * 0.6, 'intercept_blast', i + 1, effectiveId, 'Secondary storage tank detonation & debris', 1);
@@ -1832,7 +1864,9 @@ export function collectTimelineExportEvents(
       effectiveId === 'HELICOPTER_GUNSHIP_STRIKE'
     ) {
       push(beatStart + beatDur * 0.22, 'missile_launch', i + 1, effectiveId, 'Missile / ordnance launch', 2);
-      if (effectiveId === 'SAM_DISH_LOCK' || effectiveId === 'SEAD_RADAR_LOCK') {
+      const samOut: OutcomeVariant = shot.outcomeVariant ?? 'auto';
+      const samSuppress = samOut === 'abort_pre_impact' || samOut === 'pass_by' || samOut === 'lock' || samOut === 'miss';
+      if ((effectiveId === 'SAM_DISH_LOCK' || effectiveId === 'SEAD_RADAR_LOCK') && !samSuppress) {
         push(beatStart + beatDur * 0.68, 'intercept_blast', i + 1, effectiveId, 'Mid-air intercept blast', 1);
       }
     } else if (effectiveId === 'ANTI_TANK_AMBUSH') {
@@ -1848,7 +1882,11 @@ export function collectTimelineExportEvents(
       effectiveId === 'HYPERSONIC_DROP' ||
       effectiveId === 'BUNKER_BUSTER_DROP'
     ) {
-      push(beatStart + beatDur * 0.62, 'intercept_blast', i + 1, effectiveId, 'Target intercept / strike blast', 1);
+      const strikeOut: OutcomeVariant = shot.outcomeVariant ?? 'auto';
+      const strikeSuppress = strikeOut === 'abort_pre_impact' || strikeOut === 'pass_by' || strikeOut === 'lock' || strikeOut === 'miss';
+      if (!strikeSuppress) {
+        push(beatStart + beatDur * 0.62, 'intercept_blast', i + 1, effectiveId, 'Target intercept / strike blast', 1);
+      }
     }
 
     beatStart += beatDur;

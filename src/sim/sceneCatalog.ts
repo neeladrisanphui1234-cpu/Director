@@ -61,7 +61,7 @@ export const SCENE_IDS = [
   'AIRSPACE_INTERCEPT_ESCORT', 'MARITIME_WATER_CANNON', 'MISSILE_PARADE_ERECT', 'BRIDGE_PONTOON_CROSSING',
   'RADAR_BORDER_WALL', 'DIPLOMATIC_EMBASSY_EVAC', 'NIGHT_CURFEW_BLACKOUT', 'DUAL_FLAG_SHOWDOWN',
   // 65–68 War Rooms & Palaces
-  'WAR_ROOM_TABLE_SLAM', 'EMERGENCY_CABINET_HUDDLE', 'RED_PHONE_HOTLINE', 'GENERAL_MAP_PIN_STRIKE',
+  'WAR_ROOM_TABLE_SLAM', 'EMERGENCY_CABINET_HUDDLE', 'RED_PHONE_HOTLINE', 'GENERAL_MAP_PIN_STRIKE', 'MAP_PIN_STRIKE',
   // 69–71 Industry & Scramble
   'SHELL_FACTORY_LINE', 'JET_HANGAR_SCRAMBLE', 'PORT_BLOCKADE_YARD',
   // 72–74 Media & Cyber Panic
@@ -185,7 +185,7 @@ const ROWS: Row[] = [
   ['PARATROOPER_PARADE_LOAD', 'MARCHES', 'air_orbital', 'dawn', 7, 'Paratrooper Load', 'AIRLIFT · RAMP BOARDING', 'paratroopers file into a heavy military transport aircraft'],
   ['FLEET_SORTIE_LINE', 'MARCHES', 'naval_chokepoint', 'dawn', 7, 'Fleet Sortie Line', 'SURFACE ACTION GROUP · UNDERWAY', 'warship task force steams out in line-ahead formation'],
   ['SUB_SURFACE_TRANSIT', 'MARCHES', 'naval_chokepoint', 'day', 7, 'Sub Surface Transit', 'ATTACK SUB · ESCORT CORRIDOR', 'submarine runs surfaced through a contested strait'],
-  ['FIGHTER_WING_FLYPAST', 'MARCHES', 'air_orbital', 'day', 6, 'Fighter Wing Flypast', 'FIVE-SHIP WEDGE · CONTRAILS', 'fighter squadron flies overhead in tight five-ship formation'],
+  ['FIGHTER_WING_FLYPAST', 'MARCHES', 'air_orbital', 'dusk', 6, 'Fighter Wing Flypast', 'FIVE-SHIP WEDGE · CONTRAILS', 'fighter squadron flies overhead in tight five-ship formation'],
   ['HELO_ASSAULT_WAVE', 'MARCHES', 'air_orbital', 'dusk', 7, 'Helo Assault Wave', 'AIR ASSAULT · LOW LEVEL', 'attack and transport helicopters sweep low over mountain ridges'],
   ['RAIL_ARMOR_DEPLOYMENT', 'MARCHES', 'marching_columns', 'storm', 7, 'Rail Armor Deploy', 'HEAVY FLATCAR · MAIN BATTLE TANKS', 'main battle tanks roll toward the front by heavy rail'],
   ['LOGISTICS_FUEL_CONVOY', 'MARCHES', 'marching_columns', 'dusk', 7, 'Logistics Fuel Convoy', 'SUPPLY LINE · TANKERS & TROOPS', 'armored fuel tankers and supply trucks push forward'],
@@ -209,6 +209,7 @@ const ROWS: Row[] = [
   ['EMERGENCY_CABINET_HUDDLE', 'WAR_ROOMS', 'war_room_palace', 'night', 6, 'Emergency Cabinet', '03:00 BRIEFING · ROUND TABLE', 'ministers and generals huddle around an emergency dossier'],
   ['RED_PHONE_HOTLINE', 'WAR_ROOMS', 'war_room_palace', 'night', 6, 'Red Phone Hotline', 'DIRECT LINE · ESCALATION CHECK', 'secure red hotline rings inside high command'],
   ['GENERAL_MAP_PIN_STRIKE', 'WAR_ROOMS', 'war_room_palace', 'night', 6, 'Map Pin Strike Order', 'TARGET MARKED · OPERATION GREENLIT', 'commander drives a target pin into an enemy grid sector'],
+  ['MAP_PIN_STRIKE', 'WAR_ROOMS', 'aftermath_map', 'night', 6, 'Tactical Ballistic Map', 'VECTOR TRACK · RANGE TELEMETRY', 'dark tactical ballistic trajectory map showing missile range, arc, and radar pulses'],
 
   // 69–71 Industry & Scramble
   ['SHELL_FACTORY_LINE', 'INDUSTRY_SCRAMBLE', 'industry_civilian', 'dusk', 7, 'Shell Factory Line', 'WAR ECONOMY · 24/7 PRODUCTION', 'artillery shells roll continuously along an automated assembly belt'],
@@ -874,6 +875,8 @@ const DIRECT_TACTICAL_PRESET_IDS = new Set<string>([
   'CITY_CAPTURE_FLAG_RAISE',
   'TANK_FENDER_CAM',
   'MISSILE_TRACER_CAM',
+  'GENERAL_MAP_PIN_STRIKE',
+  'MAP_PIN_STRIKE',
   'JET_DOGFIGHT_3D',
   'FPS_BREACH_3D',
   'VIDEO_CLIP',
@@ -940,6 +943,7 @@ const WWI_REMAP_MAP: Partial<Record<SceneId, { target: SceneId; reason: string }
   LNG_VALVE_SHUTOFF: { target: 'OIL_REFINERY_INFERNO', reason: 'LNG pipeline blocked in WWI -> fuel depot fire' },
   COVERT_OPS_WAR_ROOM: { target: 'RED_PHONE_HOTLINE', reason: 'Holographic war room blocked in WWI -> field telegraph room' },
   WAR_ROOM_TABLE_SLAM: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Holographic table blocked in WWI -> emergency cabinet' },
+  MAP_PIN_STRIKE: { target: 'GENERAL_MAP_PIN_STRIKE', reason: 'Digital ballistic map blocked in WWI -> strategic wall map' },
   DEFCON_BOARD_FLIP: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'DEFCON board blocked in WWI -> emergency cabinet' },
   ESCALATION_METER: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Modern DEFCON meter blocked in WWI -> emergency cabinet' },
   UN_COUNCIL_VETO: { target: 'CEASEFIRE_TABLE_SIGNING', reason: 'UN Council did not exist in WWI -> armistice table' },
@@ -1052,6 +1056,7 @@ const WWII_REMAP_MAP: Partial<Record<SceneId, { target: SceneId; reason: string 
   SATELLITE_RECON_ORBIT: { target: 'GENERAL_MAP_PIN_STRIKE', reason: 'Recon satellite blocked in WWII -> photo-recon map strike' },
   RADAR_JAMMING_BLACKOUT: { target: 'EMERGENCY_CABINET_HUDDLE', reason: 'Digital radar jamming blocked in WWII -> Enigma war room' },
   SPECIAL_FORCES_HALO_DROP: { target: 'PARATROOPER_PARADE_LOAD', reason: 'HALO parafoil drop blocked in WWII -> airborne paratroopers' },
+  MAP_PIN_STRIKE: { target: 'GENERAL_MAP_PIN_STRIKE', reason: 'Digital ballistic map blocked in WWII -> Enigma map pin strike' },
 };
 
 export function isSceneAllowedInEra(sceneId: string, era: HistoricalEra = 'MODERN'): boolean {

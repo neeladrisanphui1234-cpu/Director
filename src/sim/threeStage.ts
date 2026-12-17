@@ -68,6 +68,7 @@ export function isThreeStageScene(
     sceneId === 'STAT_BAR_DUEL' ||
     sceneId === 'SIM_SHELL_XRAY' ||
     sceneId === 'ESCALATION_METER' ||
+    sceneId === 'SILO_HATCH_UNSEAL' ||
     sceneId === 'VIDEO_CLIP' ||
     sceneId.startsWith('NEWSPAPER_') ||
     sceneId.startsWith('MAP_')

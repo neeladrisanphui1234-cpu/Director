@@ -1,4 +1,4 @@
-import { geoOrthographic, geoPath } from 'd3-geo';
+import { geoMercator, geoOrthographic, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import worldAtlas from 'world-atlas/countries-110m.json';
 
@@ -7,10 +7,11 @@ const NATURAL_EARTH_COUNTRIES = feature(
   (worldAtlas as unknown as { objects: { countries: Parameters<typeof feature>[1] } }).objects.countries,
 );
 
+import { getCountryAssetPack } from './coalitionUtils';
 import { resolveCountryHardware, type CountryHardwareProfile } from './countryHardware';
 import { drawStaticFlagRect, withAlpha } from './factionFlags';
 import { resolveFactionTheme } from './factionThemes';
-import type { Faction, FactionTheme, MapSpec, MapUnitKind, StylePreset } from './types';
+import type { Faction, FactionTheme, MapSpec, MapUnitKind, OutcomeVariant, StylePreset } from './types';
 
 export type MapRegionKey =
   | 'INDIA'
@@ -1128,3 +1129,408 @@ export function renderVoxGlobeMapBeat(
   ctx.restore();
   return { x: toScreen.x, y: toScreen.y };
 }
+
+function haversineDistanceKm(lon1: number, lat1: number, lon2: number, lat2: number): number {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * DEG2RAD;
+  const dLon = (lon2 - lon1) * DEG2RAD;
+  const a =
+    Math.sin(dLat * 0.5) * Math.sin(dLat * 0.5) +
+    Math.cos(lat1 * DEG2RAD) * Math.cos(lat2 * DEG2RAD) * Math.sin(dLon * 0.5) * Math.sin(dLon * 0.5);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a))));
+}
+
+function resolveCountryCityEndpoint(
+  theme: FactionTheme,
+  isoHint?: string,
+  narration?: string,
+  fallbackReg?: MapRegionPolygon,
+): { iso: string; city: string; lat: number; lon: number } {
+  const candidateCodes = [
+    isoHint,
+    theme.id,
+    theme.name,
+  ].filter((x): x is string => Boolean(x && x.trim()));
+
+  for (const code of candidateCodes) {
+    const pack = getCountryAssetPack(code);
+    if (pack && pack.cities.length > 0) {
+      let chosen = pack.cities[0];
+      if (narration) {
+        const lower = narration.toLowerCase();
+        const mentioned = pack.cities.find((c) => lower.includes(c.city.toLowerCase().split('/')[0].trim()));
+        if (mentioned) chosen = mentioned;
+      }
+      return {
+        iso: pack.code,
+        city: chosen.city.split('/')[0].trim().toUpperCase(),
+        lat: chosen.lat,
+        lon: chosen.lon,
+      };
+    }
+  }
+
+  const reg = fallbackReg ?? WORLD_COUNTRY_POLYGONS[resolveMapRegionKey(isoHint ?? theme.id ?? theme.name)];
+  return {
+    iso: (isoHint || theme.id || reg.key).slice(0, 2).toUpperCase(),
+    city: reg.label,
+    lat: reg.center[1],
+    lon: reg.center[0],
+  };
+}
+
+/**
+ * Animated dark 2D tactical ballistic trajectory map for MAP_PIN_STRIKE
+ * using real city lat/lon coordinates from WORLD_MASTER_COUNTRY_ASSETS.
+ */
+export function drawTacticalBallisticMap2D(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  opts: {
+    u: number;
+    t: number;
+    attackerTheme: FactionTheme;
+    defenderTheme: FactionTheme;
+    attackerIso?: string;
+    defenderIso?: string;
+    narration?: string;
+    outcomeVariant?: OutcomeVariant;
+    stylePreset?: StylePreset;
+  },
+): void {
+  const {
+    u,
+    t,
+    attackerTheme,
+    defenderTheme,
+    attackerIso,
+    defenderIso,
+    narration,
+    outcomeVariant = 'auto',
+    stylePreset = 'BORDERLANDS_INK',
+  } = opts;
+
+  const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
+  const isFlir = stylePreset === 'FLIR_RECON';
+
+  const orig = resolveCountryCityEndpoint(
+    attackerTheme,
+    attackerIso,
+    narration,
+    WORLD_COUNTRY_POLYGONS[resolveMapRegionKey(attackerIso ?? attackerTheme.id)],
+  );
+  const dest = resolveCountryCityEndpoint(
+    defenderTheme,
+    defenderIso,
+    narration,
+    WORLD_COUNTRY_POLYGONS[resolveMapRegionKey(defenderIso ?? defenderTheme.id)],
+  );
+
+  const distKm = Math.max(120, haversineDistanceKm(orig.lon, orig.lat, dest.lon, dest.lat));
+  const midLon = (orig.lon + dest.lon) * 0.5;
+  const midLat = (orig.lat + dest.lat) * 0.5;
+  const angSpan = Math.max(8, greatCircleDistanceDeg([orig.lon, orig.lat], [dest.lon, dest.lat]));
+
+  const cx = width * 0.5;
+  const cy = height * 0.49;
+  const baseDim = Math.min(width, height * 0.62);
+  const projScale = Math.max(240, Math.min(2200, (baseDim * 42) / angSpan));
+
+  const proj = geoMercator()
+    .center([midLon, midLat])
+    .scale(projScale)
+    .translate([cx, cy]);
+
+  ctx.save();
+
+  // Dark obsidian command-map background
+  const bg = ctx.createRadialGradient(cx, cy, 40, cx, cy, Math.max(width, height) * 0.72);
+  bg.addColorStop(0, isNeon ? '#14082c' : isFlir ? '#0b121c' : '#0b1628');
+  bg.addColorStop(0.6, isNeon ? '#080318' : '#070e1a');
+  bg.addColorStop(1, '#03060c');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  // Fine tactical grid overlay
+  ctx.strokeStyle = isNeon ? 'rgba(0, 245, 255, 0.08)' : isFlir ? 'rgba(255, 176, 32, 0.07)' : 'rgba(56, 189, 248, 0.07)';
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx < width; gx += 54) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, height);
+    ctx.stroke();
+  }
+  for (let gy = 0; gy < height; gy += 54) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(width, gy);
+    ctx.stroke();
+  }
+
+  // Natural Earth real-world coastline landmasses
+  const nePath = geoPath(proj, ctx);
+  ctx.save();
+  ctx.translate(6, 9);
+  ctx.beginPath();
+  nePath(NATURAL_EARTH_COUNTRIES as unknown as Parameters<typeof nePath>[0]);
+  ctx.fillStyle = 'rgba(2, 5, 10, 0.75)';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.beginPath();
+  nePath(NATURAL_EARTH_COUNTRIES as unknown as Parameters<typeof nePath>[0]);
+  ctx.fillStyle = isNeon ? '#1b113d' : isFlir ? '#15202e' : '#142235';
+  ctx.fill();
+  ctx.strokeStyle = isNeon ? 'rgba(0, 245, 255, 0.42)' : isFlir ? 'rgba(255, 176, 32, 0.4)' : 'rgba(96, 165, 250, 0.38)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Lat/lon tactical graticule lines
+  ctx.strokeStyle = isNeon ? 'rgba(255, 42, 133, 0.14)' : 'rgba(148, 163, 184, 0.11)';
+  ctx.lineWidth = 1.1;
+  const minLon = Math.floor((midLon - 45) / 5) * 5;
+  const maxLon = Math.ceil((midLon + 45) / 5) * 5;
+  const minLat = Math.max(-75, Math.floor((midLat - 35) / 5) * 5);
+  const maxLat = Math.min(75, Math.ceil((midLat + 35) / 5) * 5);
+  for (let lon = minLon; lon <= maxLon; lon += 5) {
+    const pTop = proj([lon, maxLat]);
+    const pBot = proj([lon, minLat]);
+    if (pTop && pBot) {
+      ctx.beginPath();
+      ctx.moveTo(pTop[0], pTop[1]);
+      ctx.lineTo(pBot[0], pBot[1]);
+      ctx.stroke();
+    }
+  }
+  for (let lat = minLat; lat <= maxLat; lat += 5) {
+    const pLeft = proj([minLon, lat]);
+    const pRight = proj([maxLon, lat]);
+    if (pLeft && pRight) {
+      ctx.beginPath();
+      ctx.moveTo(pLeft[0], pLeft[1]);
+      ctx.lineTo(pRight[0], pRight[1]);
+      ctx.stroke();
+    }
+  }
+
+  const origXY = proj([orig.lon, orig.lat]) ?? [width * 0.28, height * 0.44];
+  const destXY = proj([dest.lon, dest.lat]) ?? [width * 0.72, height * 0.56];
+  const ox = origXY[0];
+  const oy = origXY[1];
+  const dx = destXY[0];
+  const dy = destXY[1];
+  const chord = Math.max(40, Math.hypot(dx - ox, dy - oy));
+  const arcHeight = Math.min(260, Math.max(95, chord * 0.44));
+
+  // Expanding concentric origin & target radar pulses
+  const origCol = isNeon ? '#00f5ff' : isFlir ? '#fbbf24' : '#f97316';
+  const destCol = isNeon ? '#ff2a85' : isFlir ? '#fef08a' : '#ef4444';
+
+  for (let ri = 0; ri < 3; ri++) {
+    const p0 = (t * 0.65 + ri / 3) % 1;
+    ctx.strokeStyle = withAlpha(origCol, 0.75 * (1 - p0));
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(ox, oy, 12 + p0 * 88, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const p1 = (t * 0.8 + ri / 3 + 0.15) % 1;
+    ctx.strokeStyle = withAlpha(destCol, 0.82 * (1 - p1));
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(dx, dy, 14 + p1 * 110, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Faint predicted ballistic corridor dotted guide
+  ctx.save();
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.16)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([10, 12]);
+  ctx.beginPath();
+  for (let i = 0; i <= 48; i++) {
+    const f = i / 48;
+    const [lon, lat] = slerpLonLat([orig.lon, orig.lat], [dest.lon, dest.lat], f);
+    const pt = proj([lon, lat]) ?? [ox + (dx - ox) * f, oy + (dy - oy) * f];
+    const py = pt[1] - Math.sin(f * Math.PI) * arcHeight;
+    if (i === 0) ctx.moveTo(pt[0], py);
+    else ctx.lineTo(pt[0], py);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Compute flight progression according to outcomeVariant
+  const maxFlight =
+    outcomeVariant === 'lock'
+      ? 0.22
+      : outcomeVariant === 'abort_pre_impact' || outcomeVariant === 'pass_by'
+        ? 0.62
+        : outcomeVariant === 'intercepted'
+          ? 0.66
+          : outcomeVariant === 'miss'
+            ? 1.08
+            : 0.9;
+  const flightP = Math.min(maxFlight, Math.max(0.06, easeInOutCubic(Math.min(1, u * 1.12)) * maxFlight));
+
+  // Ground-track shadow arc on Earth surface
+  ctx.strokeStyle = 'rgba(2, 6, 12, 0.62)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  for (let i = 0; i <= 44; i++) {
+    const f = (i / 44) * flightP;
+    const [lon, lat] = slerpLonLat([orig.lon, orig.lat], [dest.lon, dest.lat], f);
+    const pt = proj([lon, lat]) ?? [ox + (dx - ox) * f, oy + (dy - oy) * f];
+    if (i === 0) ctx.moveTo(pt[0], pt[1]);
+    else ctx.lineTo(pt[0], pt[1]);
+  }
+  ctx.stroke();
+
+  // Glowing animated dashed ballistic trajectory arc
+  const arcPts: Array<[number, number]> = [];
+  for (let i = 0; i <= 48; i++) {
+    const f = (i / 48) * flightP;
+    const [lon, lat] = slerpLonLat([orig.lon, orig.lat], [dest.lon, dest.lat], f);
+    const pt = proj([lon, lat]) ?? [ox + (dx - ox) * f, oy + (dy - oy) * f];
+    const lift = Math.sin(Math.min(1, f) * Math.PI) * arcHeight;
+    arcPts.push([pt[0], pt[1] - lift]);
+  }
+
+  ctx.save();
+  ctx.strokeStyle = isNeon ? '#00f5ff' : isFlir ? '#ffb020' : '#fb923c';
+  ctx.shadowColor = isNeon ? '#00f5ff' : '#f97316';
+  ctx.shadowBlur = 16;
+  ctx.lineWidth = 5.5;
+  ctx.lineCap = 'round';
+  ctx.setLineDash([18, 11]);
+  ctx.lineDashOffset = -t * 72;
+  ctx.beginPath();
+  arcPts.forEach(([px, py], idx) => {
+    if (idx === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+  ctx.restore();
+
+  const head = arcPts[arcPts.length - 1];
+  const prev = arcPts[Math.max(0, arcPts.length - 3)];
+  const headAng = Math.atan2(head[1] - prev[1], head[0] - prev[0]);
+
+  // Defensive SM-3 / interceptor counter-arc if outcomeVariant === 'intercepted'
+  if (outcomeVariant === 'intercepted' && u > 0.42) {
+    const ip = Math.min(1, (u - 0.42) / 0.36);
+    const ix = dx + (head[0] - dx) * ip;
+    const iy = dy + (head[1] - dy) * ip;
+    ctx.save();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(dx, dy);
+    ctx.lineTo(ix, iy);
+    ctx.stroke();
+    if (ip > 0.88) {
+      const bp = Math.min(1, (u - 0.7) / 0.3);
+      ctx.strokeStyle = withAlpha('#fde047', 1 - bp);
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(head[0], head[1], 16 + bp * 72, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Moving warhead chevron marker
+  ctx.save();
+  ctx.translate(head[0], head[1]);
+  ctx.rotate(headAng);
+  ctx.fillStyle = '#fde047';
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(18, 0);
+  ctx.lineTo(-14, -10);
+  ctx.lineTo(-8, 0);
+  ctx.lineTo(-14, 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Origin & Target floating country pin cards
+  const pinConfigs = [
+    { x: ox, y: oy, info: orig, theme: attackerTheme, isDest: false, accent: origCol },
+    { x: dx, y: dy, info: dest, theme: defenderTheme, isDest: true, accent: destCol },
+  ];
+  for (const pin of pinConfigs) {
+    ctx.save();
+    ctx.translate(pin.x, pin.y);
+    // Center dot
+    ctx.fillStyle = pin.accent;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Flag + City badge clear of arc overlap
+    const cardW = 216;
+    const cardH = 48;
+    const offsetY = pin.isDest ? 28 : 28;
+    const offsetX = pin.x > width * 0.72 ? -cardW + 24 : pin.x < width * 0.28 ? -24 : -cardW * 0.5;
+    ctx.fillStyle = 'rgba(7, 11, 20, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(offsetX, offsetY, cardW, cardH, 8);
+    ctx.fill();
+    ctx.strokeStyle = pin.accent;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    drawStaticFlagRect(ctx, pin.theme, offsetX + 10, offsetY + 12, 36, 24, pin.isDest ? 'blue' : 'red');
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 18px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${pin.info.iso} · ${pin.info.city}`.slice(0, 16), offsetX + 54, offsetY + cardH * 0.5 + 1);
+    ctx.restore();
+  }
+
+  // Bottom tactical distance & T+ flight time readout panel (safely clear of lower vignette & top HUD)
+  const totalEstSec = Math.max(180, Math.min(900, Math.round(distKm / 2.25)));
+  const elapsedSec = Math.round(totalEstSec * Math.min(1, flightP));
+  const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+  const ss = String(elapsedSec % 60).padStart(2, '0');
+  const distStr = distKm.toLocaleString('en-US');
+
+  const panelW = Math.min(width - 96, 860);
+  const panelH = 82;
+  const panelX = (width - panelW) * 0.5;
+  const panelY = height > width ? 1380 : height - 150;
+
+  ctx.fillStyle = 'rgba(7, 11, 20, 0.92)';
+  ctx.beginPath();
+  ctx.roundRect(panelX, panelY, panelW, panelH, 12);
+  ctx.fill();
+  ctx.strokeStyle = isNeon ? '#00f5ff' : 'rgba(249, 115, 22, 0.72)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 22px "JetBrains Mono", monospace';
+  ctx.fillStyle = '#fb923c';
+  ctx.textAlign = 'left';
+  ctx.fillText(`RANGE: ${distStr} KM`, panelX + 26, panelY + panelH * 0.5 + 1);
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${orig.iso} → ${dest.iso}`, panelX + panelW * 0.52, panelY + panelH * 0.5 + 1);
+
+  ctx.fillStyle = outcomeVariant === 'intercepted' ? '#38bdf8' : '#fde047';
+  ctx.textAlign = 'right';
+  ctx.fillText(`T+ ${mm}:${ss}`, panelX + panelW - 26, panelY + panelH * 0.5 + 1);
+
+  ctx.restore();
+}
+

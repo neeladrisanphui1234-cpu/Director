@@ -42,6 +42,8 @@ import {
 import { buildNewspaperSpecForScene, isNewspaperSceneId } from '../sim/newspaperRenderer';
 import { buildChartSpecForScene, isChartSceneId } from '../sim/chartRenderer';
 import { isThreeStageScene } from '../sim/threeStage';
+import { COALITION_PRESETS, type CoalitionPreset } from '../sim/coalitionUtils';
+import { WORLD_MASTER_COUNTRY_ASSETS } from '../sim/worldMasterCountryAssets';
 import {
   COUNTRIES,
   FACTION_PRESETS,
@@ -93,6 +95,7 @@ import {
   resolveShotThemes,
   shotListDuration,
   type FactionBadgeStyle,
+  type MoodContinuityMode,
   type PacingPresetId,
   type SceneTransitionStyle,
   type ShotCue,
@@ -297,18 +300,44 @@ const OUTCOME_VARIANT_OPTIONS: Array<{ id: OutcomeVariant; label: string }> = [
   { id: 'auto', label: 'Outcome: Auto' },
   { id: 'lock', label: 'Lock / Tension' },
   { id: 'pass_by', label: 'Pass By (No Hit)' },
+  { id: 'abort_pre_impact', label: 'Cut Before Impact' },
   { id: 'intercepted', label: 'Intercepted' },
   { id: 'direct_hit', label: 'Direct Hit' },
   { id: 'miss', label: 'Miss / Evade' },
 ];
 
 function normalizeOutcomeVariant(raw?: string): OutcomeVariant | undefined {
-  const v = (raw ?? '').trim().toLowerCase();
-  if (v === 'auto' || v === 'lock' || v === 'pass_by' || v === 'intercepted' || v === 'direct_hit' || v === 'miss') {
+  const v = (raw ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (
+    v === 'auto' ||
+    v === 'lock' ||
+    v === 'pass_by' ||
+    v === 'abort_pre_impact' ||
+    v === 'intercepted' ||
+    v === 'direct_hit' ||
+    v === 'miss'
+  ) {
     return v;
   }
   return undefined;
 }
+
+function normalizeAttackerSide(raw?: string): 'A' | 'B' | undefined {
+  const v = (raw ?? '').trim().toUpperCase();
+  if (v === 'A' || v === 'BLUE') return 'A';
+  if (v === 'B' || v === 'RED') return 'B';
+  return undefined;
+}
+
+function normalizeIsoArray(raw?: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const list = raw
+    .map((x) => String(x ?? '').trim().toUpperCase())
+    .filter((x) => Boolean(x));
+  return list.length ? Array.from(new Set(list)) : undefined;
+}
+
+const COALITION_ISO_CODES = Object.keys(WORLD_MASTER_COUNTRY_ASSETS);
 
 const VISUAL_FILTER_OPTIONS: Array<{ id: VisualFilterMode; label: string }> = [
   { id: 'none', label: 'Filter: Clean' },
@@ -433,6 +462,8 @@ export function ProductionTab({
     era: 'MODERN',
     aspectRatio: '9:16',
     renderMode: readStoredRenderMode(),
+    attackerSide: 'B',
+    moodPalette: 'auto',
   }));
 
   const applyRenderMode = useCallback((nextMode: RenderMode) => {
@@ -885,6 +916,10 @@ export function ProductionTab({
         aspectRatio: aspectRatioRef.current,
         renderMode: renderModeRef.current,
         cameraPreset: cameraPresetRef.current,
+        coalitionA: voxStyleRef.current.coalitionA,
+        coalitionB: voxStyleRef.current.coalitionB,
+        attackerSide: voxStyleRef.current.attackerSide,
+        moodPalette: voxStyleRef.current.moodPalette,
         showEntryTransition: false,
       });
       syncSingleSceneSfx(t);
@@ -944,6 +979,71 @@ export function ProductionTab({
 
   const handleSwapSides = () => {
     applyThemesUpdate({ blue: themesRef.current.red, red: themesRef.current.blue });
+    const nextCoalitionA = voxStyleRef.current.coalitionB;
+    const nextCoalitionB = voxStyleRef.current.coalitionA;
+    const nextAtk: 'A' | 'B' = (voxStyleRef.current.attackerSide ?? 'B') === 'A' ? 'B' : 'A';
+    voxStyleRef.current = {
+      ...voxStyleRef.current,
+      coalitionA: nextCoalitionA,
+      coalitionB: nextCoalitionB,
+      attackerSide: nextAtk,
+    };
+    setVoxStyle((prev) => ({
+      ...prev,
+      coalitionA: nextCoalitionA,
+      coalitionB: nextCoalitionB,
+      attackerSide: nextAtk,
+    }));
+  };
+
+  const handleSelectCoalitionPreset = (preset: CoalitionPreset) => {
+    const leadA = resolveFactionTheme(preset.coalitionA[0]);
+    const leadB = resolveFactionTheme(preset.coalitionB[0]);
+    if (leadA && leadB) {
+      applyThemesUpdate({ blue: leadA, red: leadB });
+    }
+    const nextLabel = preset.label.toUpperCase();
+    const nextAttackerSide: 'A' | 'B' = voxStyleRef.current.attackerSide ?? 'B';
+    voxStyleRef.current = {
+      ...voxStyleRef.current,
+      coalitionA: [...preset.coalitionA],
+      coalitionB: [...preset.coalitionB],
+      attackerSide: nextAttackerSide,
+      theaterLabel: nextLabel,
+    };
+    setVoxStyle((prev) => ({
+      ...prev,
+      coalitionA: [...preset.coalitionA],
+      coalitionB: [...preset.coalitionB],
+      attackerSide: nextAttackerSide,
+      theaterLabel: nextLabel,
+    }));
+    setStatus(`Coalition loaded: ${preset.label} (Attacker: Side ${nextAttackerSide})`);
+  };
+
+  const toggleCoalitionIso = (side: 'A' | 'B', iso: string) => {
+    const normIso = iso.trim().toUpperCase();
+    const curList =
+      side === 'A'
+        ? (voxStyleRef.current.coalitionA ?? [])
+        : (voxStyleRef.current.coalitionB ?? []);
+    const exists = curList.includes(normIso);
+    const nextList = exists
+      ? curList.filter((code) => code !== normIso)
+      : [...curList, normIso];
+    const leadTheme = nextList[0] ? resolveFactionTheme(nextList[0]) : undefined;
+    if (leadTheme) {
+      applyThemesUpdate({
+        ...themesRef.current,
+        [side === 'A' ? 'blue' : 'red']: leadTheme,
+      });
+    }
+    const nextPatch =
+      side === 'A'
+        ? { coalitionA: nextList.length ? nextList : undefined }
+        : { coalitionB: nextList.length ? nextList : undefined };
+    voxStyleRef.current = { ...voxStyleRef.current, ...nextPatch };
+    setVoxStyle((prev) => ({ ...prev, ...nextPatch }));
   };
 
   const handlePickCountry = (country: CountryPreset) => {
@@ -1097,6 +1197,10 @@ export function ProductionTab({
             theaterLabel?: string;
             factionA?: string;
             factionB?: string;
+            coalitionA?: string[];
+            coalitionB?: string[];
+            attackerSide?: string;
+            moodPalette?: string;
             flags?: string[];
             theater?: string;
             stylePreset?: string;
@@ -1115,6 +1219,9 @@ export function ProductionTab({
               clipEndSec?: number;
               visualFilter?: string;
               outcomeVariant?: string;
+              coalitionA?: string[];
+              coalitionB?: string[];
+              attackerSide?: string;
               debrisStyle?: string;
               captionPos?: string;
               glitch?: boolean;
@@ -1167,6 +1274,15 @@ export function ProductionTab({
             applyRenderMode(manifestRenderMode);
           }
 
+          const manifestCoalitionA = normalizeIsoArray(manifest.coalitionA);
+          const manifestCoalitionB = normalizeIsoArray(manifest.coalitionB);
+          const manifestAttackerSide = normalizeAttackerSide(manifest.attackerSide);
+          const rawMood = (manifest.moodPalette ?? '').trim().toLowerCase();
+          const manifestMood: MoodContinuityMode | undefined =
+            rawMood === 'dark_dusk' || rawMood === 'midnight' || rawMood === 'auto'
+              ? (rawMood as MoodContinuityMode)
+              : undefined;
+
           const beats = Array.isArray(manifest.beats) ? manifest.beats : [];
           const firstBeatFlags =
             beats[0] && Array.isArray(beats[0].flags) && beats[0].flags.length
@@ -1174,13 +1290,35 @@ export function ProductionTab({
               : [];
 
           const rootFlagA =
+            manifestCoalitionA?.[0] ??
             (Array.isArray(manifest.flags) && manifest.flags[0] ? String(manifest.flags[0]) : undefined) ??
             manifest.factionA ??
             firstBeatFlags[0];
           const rootFlagB =
+            manifestCoalitionB?.[0] ??
             (Array.isArray(manifest.flags) && manifest.flags[1] ? String(manifest.flags[1]) : undefined) ??
             manifest.factionB ??
             firstBeatFlags[1];
+
+          const syncedCoalitionA =
+            manifestCoalitionA ?? (manifest.factionA ? [manifest.factionA.trim().toUpperCase()] : undefined);
+          const syncedCoalitionB =
+            manifestCoalitionB ?? (manifest.factionB ? [manifest.factionB.trim().toUpperCase()] : undefined);
+
+          voxStyleRef.current = {
+            ...voxStyleRef.current,
+            coalitionA: syncedCoalitionA,
+            coalitionB: syncedCoalitionB,
+            attackerSide: manifestAttackerSide ?? voxStyleRef.current.attackerSide ?? 'B',
+            ...(manifestMood ? { moodPalette: manifestMood } : {}),
+          };
+          setVoxStyle((prev) => ({
+            ...prev,
+            coalitionA: syncedCoalitionA,
+            coalitionB: syncedCoalitionB,
+            attackerSide: manifestAttackerSide ?? prev.attackerSide ?? 'B',
+            ...(manifestMood ? { moodPalette: manifestMood } : {}),
+          }));
 
           const manifestHwA = manifest.hardwareA ?? manifest.hardware?.blue;
           const manifestHwB = manifest.hardwareB ?? manifest.hardware?.red;
@@ -1373,6 +1511,9 @@ export function ProductionTab({
               clipEndSec,
               visualFilter: normalizeVisualFilter(beat.visualFilter),
               outcomeVariant: normalizeOutcomeVariant(beat.outcomeVariant),
+              coalitionA: normalizeIsoArray(beat.coalitionA) ?? syncedCoalitionA,
+              coalitionB: normalizeIsoArray(beat.coalitionB) ?? syncedCoalitionB,
+              attackerSide: normalizeAttackerSide(beat.attackerSide) ?? manifestAttackerSide,
               debrisStyle: normalizeDebrisStyle(beat.debrisStyle),
               captionPos: normalizeCaptionPos(beat.captionPos) ?? 'top',
               glitch: Boolean(beat.glitch),
@@ -1633,7 +1774,17 @@ export function ProductionTab({
     const activeShots: ShotCue[] =
       mode === 'sequence' && pacedShots.length
         ? pacedShots
-        : [{ sceneId, durationSec: singleSceneDuration, renderMode: renderModeRef.current, cameraPreset: cameraPresetRef.current }];
+        : [
+            {
+              sceneId,
+              durationSec: singleSceneDuration,
+              renderMode: renderModeRef.current,
+              cameraPreset: cameraPresetRef.current,
+              coalitionA: voxStyleRef.current.coalitionA,
+              coalitionB: voxStyleRef.current.coalitionB,
+              attackerSide: voxStyleRef.current.attackerSide,
+            },
+          ];
     const ctrl = new AbortController();
     exportAbortRef.current = ctrl;
     setExporting(true);
@@ -1787,6 +1938,11 @@ export function ProductionTab({
           renderMode: beat.renderMode ?? renderModeRef.current,
           cameraMode: beat.cameraMode,
           grade: beat.grade,
+          outcomeVariant: beat.outcomeVariant,
+          coalitionA: beat.coalitionA ?? voxStyleRef.current.coalitionA,
+          coalitionB: beat.coalitionB ?? voxStyleRef.current.coalitionB,
+          attackerSide: beat.attackerSide ?? voxStyleRef.current.attackerSide,
+          moodPalette: voxStyleRef.current.moodPalette,
           sceneSpec: beat.sceneSpec,
           mapSpec: beat.mapSpec,
           newspaperSpec: beat.newspaperSpec,
@@ -2484,6 +2640,139 @@ export function ProductionTab({
                         </div>
                       </div>
                     ))}
+                  </div>
+
+                  {/* Multi-Nation Coalition Presets, Attacker Side & ISO Chips */}
+                  <div className="space-y-2 border-t border-white/10 pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                        Coalition Presets &amp; Attacker Side
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex items-center overflow-hidden rounded-lg border border-white/15 bg-black/40">
+                          {(['A', 'B'] as const).map((atk) => {
+                            const active = (voxStyle.attackerSide ?? 'B') === atk;
+                            return (
+                              <button
+                                key={`proj-atk-${atk}`}
+                                type="button"
+                                disabled={exporting}
+                                onClick={() => {
+                                  voxStyleRef.current = { ...voxStyleRef.current, attackerSide: atk };
+                                  setVoxStyle((prev) => ({ ...prev, attackerSide: atk }));
+                                }}
+                                className={`px-2 py-1 text-[10px] font-semibold whitespace-nowrap transition ${
+                                  active
+                                    ? atk === 'A'
+                                      ? 'bg-sky-500/25 text-sky-200'
+                                      : 'bg-rose-500/25 text-rose-200'
+                                    : 'text-slate-400 hover:bg-white/10'
+                                }`}
+                              >
+                                Atk: Side {atk}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <select
+                          value={voxStyle.moodPalette ?? 'auto'}
+                          disabled={exporting}
+                          onChange={(e) => {
+                            const nextMood = e.target.value as MoodContinuityMode;
+                            voxStyleRef.current = { ...voxStyleRef.current, moodPalette: nextMood };
+                            setVoxStyle((prev) => ({ ...prev, moodPalette: nextMood }));
+                          }}
+                          title="Scene Lighting Continuity"
+                          className="min-h-[26px] rounded-lg border border-white/15 bg-black/55 px-2 text-[10px] font-medium text-amber-200"
+                        >
+                          <option value="auto">Mood: Auto</option>
+                          <option value="dark_dusk">Mood: Dark Dusk</option>
+                          <option value="midnight">Mood: Midnight</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {COALITION_PRESETS.map((preset) => {
+                        const isMatch =
+                          JSON.stringify(voxStyle.coalitionA ?? []) === JSON.stringify(preset.coalitionA) &&
+                          JSON.stringify(voxStyle.coalitionB ?? []) === JSON.stringify(preset.coalitionB);
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            disabled={exporting}
+                            onClick={() => handleSelectCoalitionPreset(preset)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition ${
+                              isMatch
+                                ? 'border-amber-400/75 bg-amber-500/20 text-amber-100'
+                                : 'border-white/10 bg-black/35 text-slate-300 hover:bg-white/10'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                      {(voxStyle.coalitionA?.length || voxStyle.coalitionB?.length) && (
+                        <button
+                          type="button"
+                          disabled={exporting}
+                          onClick={() => {
+                            voxStyleRef.current = {
+                              ...voxStyleRef.current,
+                              coalitionA: undefined,
+                              coalitionB: undefined,
+                            };
+                            setVoxStyle((prev) => ({
+                              ...prev,
+                              coalitionA: undefined,
+                              coalitionB: undefined,
+                            }));
+                          }}
+                          className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-slate-400 whitespace-nowrap hover:bg-white/15"
+                        >
+                          Reset 1v1
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {(['A', 'B'] as const).map((side) => {
+                        const selectedList = side === 'A' ? (voxStyle.coalitionA ?? []) : (voxStyle.coalitionB ?? []);
+                        return (
+                          <div key={`coalition-chips-${side}`} className="space-y-1">
+                            <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
+                              <span>
+                                Coalition {side} ({selectedList.length ? selectedList.join('+') : '1v1 Lead'})
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {COALITION_ISO_CODES.map((iso) => {
+                                const active = selectedList.includes(iso);
+                                return (
+                                  <button
+                                    key={`chip-${side}-${iso}`}
+                                    type="button"
+                                    disabled={exporting}
+                                    onClick={() => toggleCoalitionIso(side, iso)}
+                                    title={WORLD_MASTER_COUNTRY_ASSETS[iso]?.name ?? iso}
+                                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold whitespace-nowrap transition ${
+                                      active
+                                        ? side === 'A'
+                                          ? 'border-sky-400 bg-sky-500/25 text-sky-100'
+                                          : 'border-rose-400 bg-rose-500/25 text-rose-100'
+                                        : 'border-white/10 bg-black/35 text-slate-400 hover:bg-white/10 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    {iso}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* Historical Era, Aspect Ratio & 2D/3D Render Mode Switchers */}
@@ -3498,6 +3787,36 @@ export function ProductionTab({
                                   </option>
                                 ))}
                               </select>
+
+                              <div
+                                className="flex items-center overflow-hidden rounded border border-white/15 bg-black/55 font-mono text-[10px]"
+                                title="Per-beat Attacker Side (prevents flag flips)"
+                              >
+                                {(['A', 'B'] as const).map((atk) => {
+                                  const effAtk = s.attackerSide ?? voxStyle.attackerSide ?? 'B';
+                                  const isSel = effAtk === atk;
+                                  return (
+                                    <button
+                                      key={`beat-atk-${idx}-${atk}`}
+                                      type="button"
+                                      disabled={exporting}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        updateBeat({ attackerSide: atk });
+                                      }}
+                                      className={`px-1.5 py-0.5 whitespace-nowrap transition ${
+                                        isSel
+                                          ? atk === 'A'
+                                            ? 'bg-sky-500/30 font-semibold text-sky-100'
+                                            : 'bg-rose-500/30 font-semibold text-rose-100'
+                                          : 'text-slate-400 hover:bg-white/10'
+                                      }`}
+                                    >
+                                      Atk:{atk}
+                                    </button>
+                                  );
+                                })}
+                              </div>
 
                               {(() => {
                                 const supports3d = isThreeStageScene(s.sceneId, {

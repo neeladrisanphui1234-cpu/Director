@@ -30,10 +30,14 @@ function splitScriptSentences(text: string): string[] {
 function deriveHeadlineFromText(text: string, fallbackHeadline: string): string {
   const cleaned = text.replace(/\s+/g, ' ').trim();
   if (!cleaned) return fallbackHeadline;
-  const firstClause = cleaned.split(/[.!?—:;]/)[0]?.trim() || cleaned;
-  const words = firstClause.split(/\s+/);
-  if (words.length <= 7) return firstClause.toUpperCase();
-  return `${words.slice(0, 7).join(' ').toUpperCase()}`;
+  const firstSentence = cleaned.split(/[.!?]/)[0]?.trim() || cleaned;
+  const firstClause =
+    firstSentence.length <= 105
+      ? firstSentence
+      : firstSentence.split(/[—:;]/)[0]?.trim() || firstSentence;
+  const words = firstClause.split(/\s+/).filter(Boolean);
+  if (words.length <= 16) return firstClause.toUpperCase();
+  return words.slice(0, 14).join(' ').toUpperCase();
 }
 
 export function buildNewspaperSpecForScene(
@@ -227,15 +231,14 @@ export function buildNewspaperSpecForScene(
   }
 
   const sentences = splitScriptSentences(script);
-  const words = script.split(/\s+/);
   let subhead = base.subhead;
   let rawSide = base.sideBody;
   let rawLeft = script;
   let rawRight = base.bodyRight;
 
   if (sentences.length >= 3) {
-    subhead = sentences[0].toUpperCase();
-    rawSide = sentences[1];
+    subhead = sentences[1].toUpperCase();
+    rawSide = sentences[2];
     const rest = sentences.slice(2).join(' ');
     const mid = Math.ceil(rest.length / 2);
     const splitAt = rest.indexOf(' ', mid);
@@ -247,17 +250,12 @@ export function buildNewspaperSpecForScene(
       rawRight = base.bodyRight;
     }
   } else if (sentences.length === 2) {
-    subhead = sentences[0].toUpperCase();
+    subhead = sentences[1].toUpperCase();
     rawSide = sentences[1];
     rawLeft = script;
     rawRight = base.bodyRight;
-  } else if (words.length > 10) {
-    subhead = `${words.slice(0, Math.min(11, words.length)).join(' ').toUpperCase()}`;
-    rawSide = base.sideBody;
-    rawLeft = script;
-    rawRight = base.bodyRight;
   } else {
-    subhead = script.toUpperCase();
+    subhead = base.subhead;
     rawSide = base.sideBody;
     rawLeft = script;
     rawRight = base.bodyRight;
@@ -278,7 +276,12 @@ export function buildNewspaperSpecForScene(
   };
 }
 
-const cache = new Map<string, HTMLCanvasElement>();
+interface CachedBroadsheet {
+  canvas: HTMLCanvasElement;
+  underlineLocalY: number;
+}
+
+const cache = new Map<string, CachedBroadsheet>();
 
 function wrapTextLines(
   ctx: CanvasRenderingContext2D,
@@ -301,7 +304,7 @@ function wrapTextLines(
   return lines;
 }
 
-function buildNewspaperOffscreen(spec: NewspaperSpec): HTMLCanvasElement {
+function buildNewspaperOffscreen(spec: NewspaperSpec): CachedBroadsheet {
   const key = JSON.stringify(spec);
   const hit = cache.get(key);
   if (hit) return hit;
@@ -388,35 +391,83 @@ function buildNewspaperOffscreen(spec: NewspaperSpec): HTMLCanvasElement {
   dp.textAlign = 'center';
   dp.fillText((spec.edition ?? 'VOL. XLVII · NO. 104').toUpperCase(), PW / 2, 158);
   dp.textAlign = 'right';
-  dp.fillText('06:15 IST · 50 PAISE', PW - 62, 158);
+  dp.fillText('06:15 HRS · EXTRA', PW - 62, 158);
 
-  // Banner Headline (up to 2 lines)
+  // Auto-scaled Banner Headline (1–3 full lines inside PW - 130 with zero mid-sentence cutoff)
+  const headText = spec.headline.toUpperCase();
+  const maxHeadW = PW - 130;
+  let headFontPx = 52;
+  let hLines: string[] = [];
+  for (const sz of [52, 46, 40]) {
+    dp.font = `900 ${sz}px Georgia, "Liberation Serif", serif`;
+    const candidate = wrapTextLines(dp, headText, maxHeadW);
+    headFontPx = sz;
+    hLines = candidate;
+    if (candidate.length <= 2) break;
+  }
+  if (hLines.length > 2) {
+    for (const sz of [38, 34, 30]) {
+      dp.font = `900 ${sz}px Georgia, "Liberation Serif", serif`;
+      const candidate = wrapTextLines(dp, headText, maxHeadW);
+      headFontPx = sz;
+      hLines = candidate;
+      if (candidate.length <= 3) break;
+    }
+  }
+  hLines = hLines.slice(0, 3);
+  const headStartY = 220;
+  const headLineH = Math.round(headFontPx * 1.12);
+
   dp.textAlign = 'center';
   dp.fillStyle = '#14110e';
-  dp.font = '900 52px Georgia, "Liberation Serif", serif';
-  const hLines = wrapTextLines(dp, spec.headline.toUpperCase(), PW - 140).slice(0, 2);
+  dp.font = `900 ${headFontPx}px Georgia, "Liberation Serif", serif`;
   hLines.forEach((ln, idx) => {
-    dp.fillText(ln, PW / 2, 224 + idx * 58);
+    dp.fillText(ln, PW / 2, headStartY + idx * headLineH);
   });
 
-  const subY = 224 + hLines.length * 58 - 10;
+  const lastHeadlineBaseline = headStartY + Math.max(0, hLines.length - 1) * headLineH;
+  const underlineLocalY = lastHeadlineBaseline + Math.round(headFontPx * 0.34);
+
+  // Auto-wrapped Subhead (up to 2 lines cleanly below underline)
+  let subLines: string[] = [];
+  let subFontPx = 21;
   if (spec.subhead) {
-    dp.font = 'italic bold 22px Georgia, "Liberation Serif", serif';
-    dp.fillStyle = '#362d22';
-    dp.fillText(spec.subhead.toUpperCase(), PW / 2, subY, PW - 130);
+    const subText = spec.subhead.toUpperCase();
+    for (const sz of [21, 18.5]) {
+      dp.font = `italic bold ${sz}px Georgia, "Liberation Serif", serif`;
+      const cand = wrapTextLines(dp, subText, PW - 130);
+      subFontPx = sz;
+      subLines = cand;
+      if (cand.length <= 2) break;
+    }
+    subLines = subLines.slice(0, 2);
   }
-  const ruleY = subY + 18;
+
+  const subStartY = underlineLocalY + 34;
+  const subLineH = Math.round(subFontPx * 1.24);
+  if (subLines.length > 0) {
+    dp.font = `italic bold ${subFontPx}px Georgia, "Liberation Serif", serif`;
+    dp.fillStyle = '#362d22';
+    subLines.forEach((sln, idx) => {
+      dp.fillText(sln, PW / 2, subStartY + idx * subLineH);
+    });
+  }
+
+  const ruleY =
+    subLines.length > 0
+      ? subStartY + (subLines.length - 1) * subLineH + 18
+      : underlineLocalY + 26;
   dp.lineWidth = 1.5;
   dp.beginPath();
   dp.moveTo(56, ruleY);
   dp.lineTo(PW - 56, ruleY);
   dp.stroke();
 
-  // Halftone Engraved Photo Box
+  // Halftone Engraved Photo Box (height balances dynamically so 2-col body always fits cleanly)
   const hx = 62;
-  const hy = ruleY + 20;
+  const hy = ruleY + 18;
   const hw = 480;
-  const hh = 310;
+  const hh = Math.max(245, Math.min(310, 680 - hy));
   dp.save();
   dp.beginPath();
   dp.rect(hx, hy, hw, hh);
@@ -469,7 +520,7 @@ function buildNewspaperOffscreen(spec: NewspaperSpec): HTMLCanvasElement {
   dp.fillText((spec.sideHeading ?? 'URGENT DISPATCH').toUpperCase(), rx, hy + 20, rw);
   dp.font = '18px Georgia, serif';
   const sideText = spec.sideBody ?? 'Forward batteries shifted to live tracking within ninety seconds of the border flare discharge while diplomatic lines remained silent.';
-  const sideLines = wrapTextLines(dp, sideText, rw).slice(0, 11);
+  const sideLines = wrapTextLines(dp, sideText, rw).slice(0, Math.max(8, Math.floor((hh - 30) / 24)));
   sideLines.forEach((ln, i) => dp.fillText(ln, rx, hy + 52 + i * 24));
 
   // Bottom 2-column body (rich 8-10 lines per column, bounded neatly inside frame)
@@ -528,9 +579,10 @@ function buildNewspaperOffscreen(spec: NewspaperSpec): HTMLCanvasElement {
 
   dp.restore(); // end torn clip
 
+  const entry: CachedBroadsheet = { canvas: off, underlineLocalY };
   if (cache.size > 16) cache.clear();
-  cache.set(key, off);
-  return off;
+  cache.set(key, entry);
+  return entry;
 }
 
 export function renderNewspaperBroadsheet(
@@ -592,7 +644,8 @@ export function renderNewspaperBroadsheet(
     }
   }
 
-  const sheet = buildNewspaperOffscreen(spec);
+  const cached = buildNewspaperOffscreen(spec);
+  const sheet = cached.canvas;
 
   // Smooth roll-in / unfold ease-out (0.0 -> 0.42s), scaled cleanly for both 9:16 and 16:9
   const isLandscape = w > h;
@@ -616,12 +669,10 @@ export function renderNewspaperBroadsheet(
   ctx.drawImage(sheet, -sheet.width / 2, -sheet.height / 2);
   ctx.restore();
 
-  // RoughJS hand-drawn red marker double-underline beneath the headline (clear of masthead & stamp)
+  // RoughJS hand-drawn red marker double-underline placed dynamically right below the wrapped headline
   if (t > 0.35) {
     const scribbleP = Math.min(1, (t - 0.35) / 0.5);
-    const hlWords = spec.headline.trim().split(/\s+/).length;
-    const isTwoLineHeadline = spec.headline.trim().length > 22 && hlWords > 3;
-    const underlineY = -sheet.height / 2 + (isTwoLineHeadline ? 295 : 238);
+    const underlineY = -sheet.height / 2 + cached.underlineLocalY;
     ctx.save();
     ctx.globalAlpha = scribbleP;
     const rc = rough.canvas(ctx.canvas);

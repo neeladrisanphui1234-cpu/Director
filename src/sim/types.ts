@@ -898,4 +898,20 @@ export interface SimHudSnapshot {
   mapTransitionActive?: boolean;
 }
 
-export type OutcomeVariant = 'auto' | 'lock' | 'pass_by' | 'intercepted' | 'direct_hit' | 'miss';
+export type OutcomeVariant =
+  | 'auto'
+  | 'lock'
+  | 'pass_by'
+  | 'intercepted'
+  | 'direct_hit'
+  | 'miss'
+  | 'abort_pre_impact';
+
+export interface CoalitionConfig {
+  /** ISO country codes fighting together on Slot A (e.g. ['JP', 'KR', 'US']). */
+  coalitionA?: string[];
+  /** ISO country codes fighting together on Slot B (e.g. ['KP', 'CN', 'RU']). */
+  coalitionB?: string[];
+  /** Which coalition is the active attacker in the current beat (defaults to 'B'). */
+  attackerSide?: 'A' | 'B';
+}
