@@ -1,0 +1,8 @@
+{
+  "unit": "SAM_LAUNCHER",
+  "parts": {
+    "sam_missile.png": { "width": 960, "height": 176 },
+    "sam_pod.png": { "width": 959, "height": 359 },
+    "sam_chassis.png": { "width": 960, "height": 349 }
+  }
+}

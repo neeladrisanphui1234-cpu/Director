@@ -545,7 +545,29 @@ function inferEnvironmentFromKeywords(text: string, spec?: SceneSpec): SceneEnvi
   if (spec?.environment) return spec.environment;
   const u = text.toUpperCase();
   if (u.includes('ORBIT') || u.includes('SATELLITE') || u.includes('SPACE') || u.includes('EXO')) return 'space';
-  if (u.includes('SEA') || u.includes('NAVAL') || u.includes('CARRIER') || u.includes('SUB') || u.includes('SHIP') || u.includes('TORPEDO') || u.includes('HORMUZ') || u.includes('STRAIT')) return 'ocean';
+  if (
+    u.includes('SEA') ||
+    u.includes('NAVAL') ||
+    u.includes('CARRIER') ||
+    u.includes('SUB') ||
+    u.includes('SHIP') ||
+    u.includes('TORPEDO') ||
+    u.includes('HORMUZ') ||
+    u.includes('STRAIT') ||
+    u.includes('DESTROYER') ||
+    u.includes('FRIGATE') ||
+    u.includes('CORVETTE') ||
+    u.includes('FLEET') ||
+    u.includes('BOAT') ||
+    u.includes('VESSEL') ||
+    u.includes('MARITIME') ||
+    u.includes('TANKER') ||
+    u.includes('HARBOR') ||
+    u.includes('VIKRANT') ||
+    u.includes('TYPE 055')
+  ) {
+    return 'ocean';
+  }
   if (u.includes('JET') || u.includes('AIR') || u.includes('DOGFIGHT') || u.includes('BOMBER') || u.includes('AWACS') || u.includes('FLIGHT')) return 'air';
   if (u.includes('WAR ROOM') || u.includes('BUNKER') || u.includes('CABINET') || u.includes('COMMAND') || u.includes('SILO')) return 'war_room';
   if (u.includes('KITCHEN') || u.includes('COOK') || u.includes('CHAI') || u.includes('HOME') || u.includes('APARTMENT') || u.includes('LAUNDRY') || u.includes('HOUSE')) return 'domestic';

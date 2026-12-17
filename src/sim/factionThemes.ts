@@ -33,17 +33,39 @@ function mixHex(hexA: string, hexB: string, t: number): string {
   return toHex(r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t);
 }
 
+export interface TacticalArmorPalette {
+  armor: string;
+  armorHighlight: string;
+  armorShadow: string;
+}
+
+export const DEFAULT_TACTICAL_ARMOR: TacticalArmorPalette = {
+  armor: '#4d5866',
+  armorHighlight: '#6e7a8a',
+  armorShadow: '#2f3742',
+};
+
+export const COUNTRY_ARMOR_PALETTES: Record<string, TacticalArmorPalette> = {
+  JP: { armor: '#52606d', armorHighlight: '#7b8794', armorShadow: '#323f4b' },
+  KP: { armor: '#4a5240', armorHighlight: '#656e59', armorShadow: '#2d3326' },
+  KR: { armor: '#4b5548', armorHighlight: '#6b7667', armorShadow: '#2e352c' },
+  US: { armor: '#5f6c7b', armorHighlight: '#8592a2', armorShadow: '#3b4652' },
+  CN: { armor: '#4a5c6a', armorHighlight: '#6d8191', armorShadow: '#2d3a44' },
+  RU: { armor: '#465359', armorHighlight: '#65767e', armorShadow: '#2a3338' },
+  IN: { armor: '#5b634b', armorHighlight: '#7d856a', armorShadow: '#383e2e' },
+  PK: { armor: '#5d5b49', armorHighlight: '#7c7963', armorShadow: '#38372b' },
+};
+
 export function buildFactionTheme(
   id: string,
   name: string,
   primary: string,
-  accent?: string
+  accent?: string,
+  armorPalette: TacticalArmorPalette = DEFAULT_TACTICAL_ARMOR
 ): FactionTheme {
   const highlight = mixHex(primary, '#ffffff', 0.42);
   const shadow = mixHex(primary, '#090d16', 0.52);
-  const armor = mixHex('#1e293b', primary, 0.2);
-  const armorShadow = mixHex('#090d16', primary, 0.14);
-  const armorHighlight = accent ?? highlight;
+  const { armor, armorHighlight, armorShadow } = armorPalette;
   const visor = accent ?? highlight;
   const tracer = mixHex(primary, '#ffffff', 0.25);
 
@@ -432,11 +454,13 @@ export function countryToFactionTheme(countryOrIso: CountryPreset | string): Fac
       : countryOrIso;
   if (!country) return DEFAULT_FACTION_THEMES.blue;
 
+  const armorPalette = COUNTRY_ARMOR_PALETTES[country.iso] ?? DEFAULT_TACTICAL_ARMOR;
   const base = buildFactionTheme(
     `country:${country.iso}`,
     country.name,
     country.primary,
-    country.highlight
+    country.highlight,
+    armorPalette
   );
   return {
     ...base,

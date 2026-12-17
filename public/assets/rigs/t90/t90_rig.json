@@ -1,0 +1,8 @@
+{
+  "unit": "T-90",
+  "parts": {
+    "t90_barrel.png": { "width": 900, "height": 131 },
+    "t90_turret.png": { "width": 900, "height": 458 },
+    "t90_hull.png": { "width": 900, "height": 275 }
+  }
+}

@@ -33,6 +33,7 @@ import {
 import { drawStaticFlagRect, withAlpha } from '../sim/factionFlags';
 import { getCountryByThemeId, resolveFactionTheme } from '../sim/factionThemes';
 import { SCENE_H, SCENE_W, drawArchetype, type SceneRenderOptions } from '../sim/sceneArchetypes';
+import { preloadAllRigs } from '../sim/rigLoader';
 import { applyVisualFilterPass, spawnMaterialDebris } from '../sim/smart2d';
 import { isThreeStageScene, renderThreeStageFrame } from '../sim/threeStage';
 import {
@@ -2011,6 +2012,8 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
   if (!exportCanvas) {
     throw new Error('2D export canvas is unavailable.');
   }
+
+  await preloadAllRigs();
 
   const totalDurationSec = Math.max(0.5, shotListDuration(shots, pacing));
   const totalFrames = Math.max(1, Math.round(totalDurationSec * fps));
