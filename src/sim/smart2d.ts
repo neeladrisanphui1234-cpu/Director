@@ -114,6 +114,57 @@ export function applyCameraRig(
   ctx.translate(-cx, -cy);
 }
 
+const smartFilterScanPatternCache = new Map<string, CanvasPattern>();
+const smartFilterVignetteCache = new Map<string, HTMLCanvasElement>();
+
+function getSmartScanPattern(
+  ctx: CanvasRenderingContext2D,
+  key: string,
+  step: number,
+  bandH: number,
+  color: string,
+): CanvasPattern | null {
+  if (typeof document === 'undefined') return null;
+  const cached = smartFilterScanPatternCache.get(key);
+  if (cached) return cached;
+  const tile = document.createElement('canvas');
+  tile.width = 4;
+  tile.height = step;
+  const tctx = tile.getContext('2d');
+  if (!tctx) return null;
+  tctx.fillStyle = color;
+  tctx.fillRect(0, 0, 4, bandH);
+  const pat = ctx.createPattern(tile, 'repeat');
+  if (!pat) return null;
+  smartFilterScanPatternCache.set(key, pat);
+  return pat;
+}
+
+function getSmartFilterVignette(
+  key: string,
+  w: number,
+  h: number,
+  buildGrad: (vctx: CanvasRenderingContext2D) => CanvasGradient,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const fullKey = `${key}|${w}x${h}`;
+  const cached = smartFilterVignetteCache.get(fullKey);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const vctx = canvas.getContext('2d');
+  if (!vctx) return null;
+  vctx.fillStyle = buildGrad(vctx);
+  vctx.fillRect(0, 0, w, h);
+  if (smartFilterVignetteCache.size >= 8) {
+    const oldest = smartFilterVignetteCache.keys().next().value;
+    if (oldest !== undefined) smartFilterVignetteCache.delete(oldest);
+  }
+  smartFilterVignetteCache.set(fullKey, canvas);
+  return canvas;
+}
+
 /**
  * Post-render visual filter & optional glitch pass.
  * Glitch defaults strictly to `false` so zero random flicker ever appears unless enabled.
@@ -142,18 +193,29 @@ export function applyVisualFilterPass(
       ctx.fillRect(0, 0, w, h);
 
       ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = 'rgba(4, 18, 8, 0.2)';
       const offset = Math.floor((t * 36) % 6);
-      for (let sy = offset; sy < h; sy += 6) {
-        ctx.fillRect(0, sy, w, 2);
+      const pat = getSmartScanPattern(ctx, 'nvg', 6, 2, 'rgba(4, 18, 8, 0.2)');
+      if (pat) {
+        ctx.save();
+        ctx.translate(0, offset);
+        ctx.fillStyle = pat;
+        ctx.fillRect(0, -offset, w, h + 6);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = 'rgba(4, 18, 8, 0.2)';
+        for (let sy = offset; sy < h; sy += 6) {
+          ctx.fillRect(0, sy, w, 2);
+        }
       }
 
-      const vig = ctx.createRadialGradient(w * 0.5, h * 0.48, Math.min(w, h) * 0.34, w * 0.5, h * 0.48, Math.max(w, h) * 0.62);
-      vig.addColorStop(0, 'rgba(6, 20, 10, 0)');
-      vig.addColorStop(0.74, 'rgba(4, 14, 7, 0.42)');
-      vig.addColorStop(1, 'rgba(2, 6, 4, 0.9)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, w, h);
+      const vigCanvas = getSmartFilterVignette('nvg', w, h, (vctx) => {
+        const vig = vctx.createRadialGradient(w * 0.5, h * 0.48, Math.min(w, h) * 0.34, w * 0.5, h * 0.48, Math.max(w, h) * 0.62);
+        vig.addColorStop(0, 'rgba(6, 20, 10, 0)');
+        vig.addColorStop(0.74, 'rgba(4, 14, 7, 0.42)');
+        vig.addColorStop(1, 'rgba(2, 6, 4, 0.9)');
+        return vig;
+      });
+      if (vigCanvas) ctx.drawImage(vigCanvas, 0, 0);
     } else if (visualFilter === 'thermal_flir') {
       ctx.globalCompositeOperation = 'saturation';
       ctx.fillStyle = '#808080';
@@ -168,9 +230,15 @@ export function applyVisualFilterPass(
       ctx.fillRect(0, 0, w, h);
 
       ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = 'rgba(8, 12, 18, 0.22)';
-      for (let sy = 0; sy < h; sy += 8) {
-        ctx.fillRect(0, sy, w, 1.5);
+      const pat = getSmartScanPattern(ctx, 'flir', 8, 1.5, 'rgba(8, 12, 18, 0.22)');
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fillRect(0, 0, w, h);
+      } else {
+        ctx.fillStyle = 'rgba(8, 12, 18, 0.22)';
+        for (let sy = 0; sy < h; sy += 8) {
+          ctx.fillRect(0, sy, w, 1.5);
+        }
       }
     } else if (visualFilter === 'gritty_16mm') {
       ctx.globalCompositeOperation = 'multiply';
@@ -193,11 +261,13 @@ export function applyVisualFilterPass(
         ctx.arc(gx, gy, r, 0, Math.PI * 2);
         ctx.fill();
       }
-      const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.34, w * 0.5, h * 0.5, Math.max(w, h) * 0.68);
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, 'rgba(12, 9, 6, 0.46)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, w, h);
+      const vigCanvas = getSmartFilterVignette('16mm', w, h, (vctx) => {
+        const vig = vctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.34, w * 0.5, h * 0.5, Math.max(w, h) * 0.68);
+        vig.addColorStop(0, 'rgba(0,0,0,0)');
+        vig.addColorStop(1, 'rgba(12, 9, 6, 0.46)');
+        return vig;
+      });
+      if (vigCanvas) ctx.drawImage(vigCanvas, 0, 0);
     } else if (visualFilter === 'comic_contrast') {
       ctx.globalCompositeOperation = 'overlay';
       ctx.fillStyle = 'rgba(255, 250, 235, 0.16)';
@@ -217,11 +287,13 @@ export function applyVisualFilterPass(
       ctx.fillRect(0, 0, w, h);
 
       ctx.globalCompositeOperation = 'source-over';
-      const vig = ctx.createRadialGradient(w * 0.5, h * 0.48, Math.min(w, h) * 0.28, w * 0.5, h * 0.48, Math.max(w, h) * 0.65);
-      vig.addColorStop(0, 'rgba(15, 23, 42, 0)');
-      vig.addColorStop(1, 'rgba(15, 23, 42, 0.52)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, w, h);
+      const vigCanvas = getSmartFilterVignette('flashback', w, h, (vctx) => {
+        const vig = vctx.createRadialGradient(w * 0.5, h * 0.48, Math.min(w, h) * 0.28, w * 0.5, h * 0.48, Math.max(w, h) * 0.65);
+        vig.addColorStop(0, 'rgba(15, 23, 42, 0)');
+        vig.addColorStop(1, 'rgba(15, 23, 42, 0.52)');
+        return vig;
+      });
+      if (vigCanvas) ctx.drawImage(vigCanvas, 0, 0);
     }
     ctx.restore();
   }

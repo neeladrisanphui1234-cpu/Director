@@ -41,6 +41,7 @@ import {
 } from './smart2d';
 import {
   getDestroyerRigImages,
+  getEnvLayerImage,
   getFighterAirframeImage,
   getFighterMissileImage,
   getHypersonicRigImages,
@@ -52,6 +53,7 @@ import {
   getSamMissileImage,
   getSatelliteRigImages,
   getTankRigImages,
+  type EnvLayerKey,
   type FighterRigFamily,
   type TankRigFamily,
 } from './rigLoader';
@@ -283,45 +285,225 @@ function rrect(c: C, x: number, y: number, w: number, h: number, r: number, fill
   fs(c, fill, lw);
 }
 
-function backdrop(s: S, horizon = 0.62) {
-  const { c, p, t, stylePreset } = s;
-  const L = LIGHTS[p.light];
+// ───────────────────────── 60fps Offscreen Render Caches ─────────────────────────
+
+const glowSpriteCache = new Map<string, HTMLCanvasElement>();
+const MAX_GLOW_SPRITES = 48;
+
+function getCachedGlowSprite(color: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = glowSpriteCache.get(color);
+  if (cached) return cached;
+  const size = 128;
+  const half = size * 0.5;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const gctx = canvas.getContext('2d');
+  if (!gctx) return null;
+  const g = gctx.createRadialGradient(half, half, 0, half, half, half);
+  g.addColorStop(0, withAlpha(color, 1));
+  g.addColorStop(0.42, withAlpha(color, 0.45));
+  g.addColorStop(1, withAlpha(color, 0));
+  gctx.fillStyle = g;
+  gctx.fillRect(0, 0, size, size);
+  if (glowSpriteCache.size >= MAX_GLOW_SPRITES) {
+    const oldest = glowSpriteCache.keys().next().value;
+    if (oldest !== undefined) glowSpriteCache.delete(oldest);
+  }
+  glowSpriteCache.set(color, canvas);
+  return canvas;
+}
+
+const backdropStaticCache = new Map<string, HTMLCanvasElement>();
+const MAX_BACKDROP_CACHE = 12;
+
+function getCachedBackdropLayer(
+  stylePreset: StylePreset,
+  light: LightPreset,
+  horizon: number,
+  era: HistoricalEra,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${stylePreset}|${light}|${horizon.toFixed(3)}|${era === 'WWI' ? 'WWI' : 'STD'}`;
+  const cached = backdropStaticCache.get(key);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = SCENE_W;
+  canvas.height = SCENE_H;
+  const bctx = canvas.getContext('2d');
+  if (!bctx) return null;
+
+  const L = LIGHTS[light];
   const hy = SCENE_H * horizon;
 
   if (stylePreset === 'BLOOD_DRAGON_NEON') {
-    const g = c.createLinearGradient(0, 0, 0, SCENE_H);
+    const g = bctx.createLinearGradient(0, 0, 0, SCENE_H);
     g.addColorStop(0, '#070216');
     g.addColorStop(Math.max(0.08, horizon * 0.45), '#0b0320');
     g.addColorStop(Math.max(0.15, horizon - 0.14), '#2a0948');
     g.addColorStop(horizon, '#ff2a85');
     g.addColorStop(Math.min(0.98, horizon + 0.08), '#100526');
     g.addColorStop(1, '#050110');
-    c.fillStyle = g;
-    c.fillRect(0, 0, SCENE_W, SCENE_H);
+    bctx.fillStyle = g;
+    bctx.fillRect(0, 0, SCENE_W, SCENE_H);
 
-    // Segmented retro synthwave horizon sun
-    const sunX = p.light === 'dawn' ? 300 : p.light === 'dusk' ? 780 : CX;
+    const sunX = light === 'dawn' ? 300 : light === 'dusk' ? 780 : CX;
     const sunY = hy - 34;
     const sunR = 165;
-    glowAt(c, sunX, sunY, 520, '#ff2a85', 0.34);
-    c.save();
-    c.beginPath();
-    c.arc(sunX, sunY, sunR, 0, Math.PI * 2);
-    c.clip();
-    const sg = c.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
+    glowAt(bctx, sunX, sunY, 520, '#ff2a85', 0.34);
+    bctx.save();
+    bctx.beginPath();
+    bctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+    bctx.clip();
+    const sg = bctx.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
     sg.addColorStop(0, '#fde047');
     sg.addColorStop(0.45, '#ff6b35');
     sg.addColorStop(1, '#ff2a85');
-    c.fillStyle = sg;
-    c.fillRect(sunX - sunR, sunY - sunR, sunR * 2, sunR * 2);
-    c.fillStyle = '#180533';
+    bctx.fillStyle = sg;
+    bctx.fillRect(sunX - sunR, sunY - sunR, sunR * 2, sunR * 2);
+    bctx.fillStyle = '#180533';
     for (let bar = 0; bar < 7; bar++) {
       const by = sunY + 12 + bar * 22;
-      c.fillRect(sunX - sunR, by, sunR * 2, 4 + bar * 1.9);
+      bctx.fillRect(sunX - sunR, by, sunR * 2, 4 + bar * 1.9);
     }
-    c.restore();
+    bctx.restore();
+  } else if (stylePreset === 'WAR_DOC_MUTED') {
+    const g = bctx.createLinearGradient(0, 0, 0, SCENE_H);
+    g.addColorStop(0, '#181e26');
+    g.addColorStop(Math.max(0.08, horizon * 0.44), '#2c3540');
+    g.addColorStop(Math.max(0.15, horizon - 0.14), '#545e6a');
+    g.addColorStop(horizon, '#948e82');
+    g.addColorStop(Math.min(0.98, horizon + 0.08), '#2e3338');
+    g.addColorStop(1, '#15181c');
+    bctx.fillStyle = g;
+    bctx.fillRect(0, 0, SCENE_W, SCENE_H);
+    const sunX = light === 'dawn' ? 240 : light === 'dusk' ? 840 : CX;
+    glowAt(bctx, sunX, hy, 520, '#f59e0b', 0.18);
+  } else if (stylePreset === 'FLIR_RECON') {
+    const g = bctx.createLinearGradient(0, 0, 0, SCENE_H);
+    g.addColorStop(0, '#04070d');
+    g.addColorStop(Math.max(0.08, horizon * 0.45), '#0a101a');
+    g.addColorStop(Math.max(0.15, horizon - 0.14), '#16202e');
+    g.addColorStop(horizon, '#2a3748');
+    g.addColorStop(Math.min(0.98, horizon + 0.08), '#0c1118');
+    g.addColorStop(1, '#04060a');
+    bctx.fillStyle = g;
+    bctx.fillRect(0, 0, SCENE_W, SCENE_H);
+    glowAt(bctx, CX, hy, 480, '#ffb020', 0.12);
+  } else {
+    const g = bctx.createLinearGradient(0, 0, 0, SCENE_H);
+    g.addColorStop(0, shadeHex(L.top, -0.18));
+    g.addColorStop(Math.max(0.08, horizon * 0.42), L.top);
+    g.addColorStop(Math.max(0.15, horizon - 0.14), L.bot);
+    g.addColorStop(horizon, L.glow);
+    g.addColorStop(Math.min(0.98, horizon + 0.08), L.ground);
+    g.addColorStop(1, shadeHex(L.ground, -0.32));
+    bctx.fillStyle = g;
+    bctx.fillRect(0, 0, SCENE_W, SCENE_H);
 
-    // Neon stars
+    const sunX = light === 'dawn' ? 240 : light === 'dusk' ? 840 : CX;
+    glowAt(bctx, sunX, hy, 560, L.glow, light === 'night' || light === 'deep' ? 0.16 : 0.34);
+
+    const haze = bctx.createLinearGradient(0, hy - 220, 0, hy + 140);
+    haze.addColorStop(0, 'rgba(255,255,255,0)');
+    haze.addColorStop(0.55, withAlpha(L.glow, light === 'night' ? 0.08 : 0.22));
+    haze.addColorStop(1, 'rgba(255,255,255,0)');
+    bctx.fillStyle = haze;
+    bctx.fillRect(0, hy - 220, SCENE_W, 360);
+
+    if (era === 'WWI') {
+      const mist = bctx.createLinearGradient(0, hy - 140, 0, hy + 180);
+      mist.addColorStop(0, 'rgba(138, 108, 74, 0)');
+      mist.addColorStop(0.55, 'rgba(138, 108, 74, 0.24)');
+      mist.addColorStop(1, 'rgba(72, 56, 40, 0.14)');
+      bctx.fillStyle = mist;
+      bctx.fillRect(0, hy - 140, SCENE_W, 320);
+    }
+  }
+
+  if (backdropStaticCache.size >= MAX_BACKDROP_CACHE) {
+    const oldest = backdropStaticCache.keys().next().value;
+    if (oldest !== undefined) backdropStaticCache.delete(oldest);
+  }
+  backdropStaticCache.set(key, canvas);
+  return canvas;
+}
+
+const vignetteCache = new Map<string, HTMLCanvasElement>();
+const MAX_VIGNETTE_CACHE = 12;
+
+function getCachedVignetteCanvas(key: string, drawFn: (vctx: CanvasRenderingContext2D) => void): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = vignetteCache.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = SCENE_W;
+  canvas.height = SCENE_H;
+  const vctx = canvas.getContext('2d');
+  if (!vctx) return null;
+  drawFn(vctx);
+  if (vignetteCache.size >= MAX_VIGNETTE_CACHE) {
+    const oldest = vignetteCache.keys().next().value;
+    if (oldest !== undefined) vignetteCache.delete(oldest);
+  }
+  vignetteCache.set(key, canvas);
+  return canvas;
+}
+
+const stripGradCache = new Map<string, HTMLCanvasElement>();
+const MAX_STRIP_CACHE = 24;
+
+function getCachedVerticalStrip(
+  key: string,
+  height: number,
+  stops: ReadonlyArray<readonly [number, string]>,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = stripGradCache.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = height;
+  const sctx = canvas.getContext('2d');
+  if (!sctx) return null;
+  const g = sctx.createLinearGradient(0, 0, 0, height);
+  for (const [pos, col] of stops) g.addColorStop(pos, col);
+  sctx.fillStyle = g;
+  sctx.fillRect(0, 0, 1, height);
+  if (stripGradCache.size >= MAX_STRIP_CACHE) {
+    const oldest = stripGradCache.keys().next().value;
+    if (oldest !== undefined) stripGradCache.delete(oldest);
+  }
+  stripGradCache.set(key, canvas);
+  return canvas;
+}
+
+function backdrop(s: S, horizon = 0.62) {
+  const { c, p, t, stylePreset } = s;
+  const L = LIGHTS[p.light];
+  const hy = SCENE_H * horizon;
+
+  const cachedSky = getCachedBackdropLayer(stylePreset, p.light, horizon, s.era);
+  if (cachedSky) {
+    c.drawImage(cachedSky, 0, 0);
+  }
+
+  if (stylePreset === 'BLOOD_DRAGON_NEON') {
+    if (!cachedSky) {
+      const g = c.createLinearGradient(0, 0, 0, SCENE_H);
+      g.addColorStop(0, '#070216');
+      g.addColorStop(Math.max(0.08, horizon * 0.45), '#0b0320');
+      g.addColorStop(Math.max(0.15, horizon - 0.14), '#2a0948');
+      g.addColorStop(horizon, '#ff2a85');
+      g.addColorStop(Math.min(0.98, horizon + 0.08), '#100526');
+      g.addColorStop(1, '#050110');
+      c.fillStyle = g;
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+    }
+
+    // Neon stars (animated twinkle)
     for (let i = 0; i < 88; i++) {
       const x = (i * 197 + 31) % SCENE_W;
       const y = (i * 331 + 17) % (hy * 0.84);
@@ -335,17 +517,17 @@ function backdrop(s: S, horizon = 0.62) {
   }
 
   if (stylePreset === 'WAR_DOC_MUTED') {
-    const g = c.createLinearGradient(0, 0, 0, SCENE_H);
-    g.addColorStop(0, '#181e26');
-    g.addColorStop(Math.max(0.08, horizon * 0.44), '#2c3540');
-    g.addColorStop(Math.max(0.15, horizon - 0.14), '#545e6a');
-    g.addColorStop(horizon, '#948e82');
-    g.addColorStop(Math.min(0.98, horizon + 0.08), '#2e3338');
-    g.addColorStop(1, '#15181c');
-    c.fillStyle = g;
-    c.fillRect(0, 0, SCENE_W, SCENE_H);
-    const sunX = p.light === 'dawn' ? 240 : p.light === 'dusk' ? 840 : CX;
-    glowAt(c, sunX, hy, 520, '#f59e0b', 0.18);
+    if (!cachedSky) {
+      const g = c.createLinearGradient(0, 0, 0, SCENE_H);
+      g.addColorStop(0, '#181e26');
+      g.addColorStop(Math.max(0.08, horizon * 0.44), '#2c3540');
+      g.addColorStop(Math.max(0.15, horizon - 0.14), '#545e6a');
+      g.addColorStop(horizon, '#948e82');
+      g.addColorStop(Math.min(0.98, horizon + 0.08), '#2e3338');
+      g.addColorStop(1, '#15181c');
+      c.fillStyle = g;
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+    }
     // Heavy documentary drifting ash & smoke veil
     for (let i = 0; i < 24; i++) {
       const px = ((i * 163 + t * (22 + (i % 4) * 7)) % (SCENE_W + 60)) - 30;
@@ -359,40 +541,34 @@ function backdrop(s: S, horizon = 0.62) {
   }
 
   if (stylePreset === 'FLIR_RECON') {
-    const g = c.createLinearGradient(0, 0, 0, SCENE_H);
-    g.addColorStop(0, '#04070d');
-    g.addColorStop(Math.max(0.08, horizon * 0.45), '#0a101a');
-    g.addColorStop(Math.max(0.15, horizon - 0.14), '#16202e');
-    g.addColorStop(horizon, '#2a3748');
-    g.addColorStop(Math.min(0.98, horizon + 0.08), '#0c1118');
-    g.addColorStop(1, '#04060a');
-    c.fillStyle = g;
-    c.fillRect(0, 0, SCENE_W, SCENE_H);
-    glowAt(c, CX, hy, 480, '#ffb020', 0.12);
+    if (!cachedSky) {
+      const g = c.createLinearGradient(0, 0, 0, SCENE_H);
+      g.addColorStop(0, '#04070d');
+      g.addColorStop(Math.max(0.08, horizon * 0.45), '#0a101a');
+      g.addColorStop(Math.max(0.15, horizon - 0.14), '#16202e');
+      g.addColorStop(horizon, '#2a3748');
+      g.addColorStop(Math.min(0.98, horizon + 0.08), '#0c1118');
+      g.addColorStop(1, '#04060a');
+      c.fillStyle = g;
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+      glowAt(c, CX, hy, 480, '#ffb020', 0.12);
+    }
     return;
   }
 
-  const g = c.createLinearGradient(0, 0, 0, SCENE_H);
-  g.addColorStop(0, shadeHex(L.top, -0.18));
-  g.addColorStop(Math.max(0.08, horizon * 0.42), L.top);
-  g.addColorStop(Math.max(0.15, horizon - 0.14), L.bot);
-  g.addColorStop(horizon, L.glow);
-  g.addColorStop(Math.min(0.98, horizon + 0.08), L.ground);
-  g.addColorStop(1, shadeHex(L.ground, -0.32));
-  c.fillStyle = g;
-  c.fillRect(0, 0, SCENE_W, SCENE_H);
-
-  // Directional horizon atmospheric bloom
-  const sunX = p.light === 'dawn' ? 240 : p.light === 'dusk' ? 840 : CX;
-  glowAt(c, sunX, hy, 560, L.glow, p.light === 'night' || p.light === 'deep' ? 0.16 : 0.34);
-
-  // Atmospheric horizon haze band
-  const haze = c.createLinearGradient(0, hy - 220, 0, hy + 140);
-  haze.addColorStop(0, 'rgba(255,255,255,0)');
-  haze.addColorStop(0.55, withAlpha(L.glow, p.light === 'night' ? 0.08 : 0.22));
-  haze.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = haze;
-  c.fillRect(0, hy - 220, SCENE_W, 360);
+  if (!cachedSky) {
+    const g = c.createLinearGradient(0, 0, 0, SCENE_H);
+    g.addColorStop(0, shadeHex(L.top, -0.18));
+    g.addColorStop(Math.max(0.08, horizon * 0.42), L.top);
+    g.addColorStop(Math.max(0.15, horizon - 0.14), L.bot);
+    g.addColorStop(horizon, L.glow);
+    g.addColorStop(Math.min(0.98, horizon + 0.08), L.ground);
+    g.addColorStop(1, shadeHex(L.ground, -0.32));
+    c.fillStyle = g;
+    c.fillRect(0, 0, SCENE_W, SCENE_H);
+    const sunX = p.light === 'dawn' ? 240 : p.light === 'dusk' ? 840 : CX;
+    glowAt(c, sunX, hy, 560, L.glow, p.light === 'night' || p.light === 'deep' ? 0.16 : 0.34);
+  }
 
   if (p.light === 'night' || p.light === 'deep' || p.light === 'thermal') {
     for (let i = 0; i < 82; i++) {
@@ -418,15 +594,8 @@ function backdrop(s: S, horizon = 0.62) {
     c.fill();
   }
 
-  // Era sky ambiance: WWI sepia trench-smoke mist or WWII sweeping AA searchlight cones + distant flak
-  if (s.era === 'WWI') {
-    const mist = c.createLinearGradient(0, hy - 140, 0, hy + 180);
-    mist.addColorStop(0, 'rgba(138, 108, 74, 0)');
-    mist.addColorStop(0.55, 'rgba(138, 108, 74, 0.24)');
-    mist.addColorStop(1, 'rgba(72, 56, 40, 0.14)');
-    c.fillStyle = mist;
-    c.fillRect(0, hy - 140, SCENE_W, 320);
-  } else if (s.era === 'WWII') {
+  // Era sky ambiance: WWII sweeping AA searchlight cones + distant flak
+  if (s.era === 'WWII') {
     for (let i = 0; i < 4; i++) {
       const originX = 140 + i * 265;
       const sweep = Math.sin(t * (0.55 + i * 0.12) + i * 1.7) * 0.32;
@@ -457,14 +626,20 @@ function backdrop(s: S, horizon = 0.62) {
 
 function glowAt(c: C, x: number, y: number, r: number, color: string, a = 0.6) {
   if (r <= 0 || a <= 0.005) return;
+  const sprite = getCachedGlowSprite(color);
   c.save();
   c.globalCompositeOperation = 'lighter';
-  const g = c.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, withAlpha(color, Math.min(1, a)));
-  g.addColorStop(0.42, withAlpha(color, Math.min(0.7, a * 0.45)));
-  g.addColorStop(1, withAlpha(color, 0));
-  c.fillStyle = g;
-  c.fillRect(x - r, y - r, r * 2, r * 2);
+  if (sprite) {
+    c.globalAlpha *= Math.min(1, a);
+    c.drawImage(sprite, x - r, y - r, r * 2, r * 2);
+  } else {
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, withAlpha(color, Math.min(1, a)));
+    g.addColorStop(0.42, withAlpha(color, Math.min(0.7, a * 0.45)));
+    g.addColorStop(1, withAlpha(color, 0));
+    c.fillStyle = g;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
   c.restore();
 }
 
@@ -556,6 +731,103 @@ function clouds(s: S, y: number, n = 5, alpha = 0.18) {
   }
 }
 
+const envTintCache = new Map<string, HTMLCanvasElement>();
+
+function getTintedEnvLayer(img: HTMLImageElement, tintHex: string, tintStrength: number): CanvasImageSource {
+  if (typeof document === 'undefined' || tintStrength <= 0.01) return img;
+  const key = `${img.src}|${tintHex}|${tintStrength.toFixed(2)}`;
+  const cached = envTintCache.get(key);
+  if (cached) return cached;
+
+  const w = Math.min(1920, img.naturalWidth || img.width);
+  const h = Math.max(1, Math.round((w * (img.naturalHeight || img.height)) / Math.max(1, img.naturalWidth || img.width)));
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext('2d');
+  if (!octx) return img;
+
+  octx.drawImage(img, 0, 0, w, h);
+  octx.save();
+  octx.globalCompositeOperation = 'source-atop';
+  octx.fillStyle = tintHex;
+  octx.globalAlpha = Math.min(0.75, tintStrength);
+  octx.fillRect(0, 0, w, h);
+  octx.restore();
+
+  if (envTintCache.size >= 32) {
+    const oldest = envTintCache.keys().next().value;
+    if (oldest) envTintCache.delete(oldest);
+  }
+  envTintCache.set(key, off);
+  return off;
+}
+
+function resolveEnvMoodTint(s: S, overrideTint?: string, extraStrength = 0): { color: string; strength: number } {
+  const light = s.p.light;
+  const muted = s.stylePreset === 'WAR_DOC_MUTED';
+  let baseCol = '#3b4e63';
+  let baseStr = 0.12;
+  if (light === 'night' || light === 'deep') {
+    baseCol = '#0b162c';
+    baseStr = 0.5;
+  } else if (light === 'storm') {
+    baseCol = '#1e2d3f';
+    baseStr = 0.36;
+  } else if (light === 'dusk') {
+    baseCol = '#47262d';
+    baseStr = 0.28;
+  } else if (light === 'dawn') {
+    baseCol = '#4d3338';
+    baseStr = 0.22;
+  } else if (light === 'thermal') {
+    baseCol = '#2c221a';
+    baseStr = 0.34;
+  }
+  if (muted) {
+    baseCol = overrideTint || '#373e47';
+    baseStr = Math.max(baseStr, 0.34);
+  } else if (overrideTint) {
+    baseCol = overrideTint;
+  }
+  return { color: baseCol, strength: Math.min(0.72, baseStr + extraStrength) };
+}
+
+function drawEnvLayer(
+  s: S,
+  layer: EnvLayerKey,
+  baseY: number,
+  opts?: {
+    targetHeight?: number;
+    parallaxSpeed?: number;
+    seed?: number;
+    alpha?: number;
+    tintColor?: string;
+    tintStrength?: number;
+  },
+): boolean {
+  const { c, t, stylePreset } = s;
+  if (stylePreset === 'BLOOD_DRAGON_NEON' || stylePreset === 'FLIR_RECON') return false;
+  const rawImg = getEnvLayerImage(layer);
+  if (!rawImg) return false;
+
+  const natW = rawImg.naturalWidth || rawImg.width || 1920;
+  const natH = rawImg.naturalHeight || rawImg.height || 438;
+  const targetHeight = opts?.targetHeight ?? Math.round(SCENE_W * (natH / 1280));
+  const mood = resolveEnvMoodTint(s, opts?.tintColor, opts?.tintStrength ?? 0);
+  const srcImg = getTintedEnvLayer(rawImg, mood.color, mood.strength);
+  const srcW = Math.min(natW - 180, Math.round(natW * 0.64));
+  const maxPan = Math.max(0, natW - 160 - srcW);
+  const panFrac = 0.5 + 0.5 * Math.sin(t * (opts?.parallaxSpeed ?? 0.05) + (opts?.seed ?? 1.0));
+  const sx = Math.round(40 + panFrac * Math.max(0, maxPan - 40));
+
+  c.save();
+  c.globalAlpha = opts?.alpha ?? 0.94;
+  c.drawImage(srcImg, sx, 0, srcW, natH, 0, baseY - targetHeight + 6, SCENE_W, targetHeight);
+  c.restore();
+  return true;
+}
+
 function mountains(s: S, base: number, rawColor: string, amp: number, seed: number, snow = false) {
   const { c, t, p, stylePreset } = s;
   const L = LIGHTS[p.light];
@@ -568,6 +840,52 @@ function mountains(s: S, base: number, rawColor: string, amp: number, seed: numb
       : isFlir
         ? '#16202e'
         : rawColor;
+
+  const variantId = String(p.variant || '');
+  const isDesertBiome = /DESERT/i.test(variantId) || rawColor === '#8c6239' || rawColor === '#6e523a';
+  const isSnowBiome = /FROZEN|ARCTIC/i.test(variantId);
+  const isBorderOrDmz = /BORDER|DMZ|SILO_HATCH|SENTRY|CHECKPOINT|PATROL|RAILWAY|ANTI_TANK|CREEK/i.test(variantId);
+  const isGroundArmorSamIfv = /TANK|ARMORED|SAM_|IFV|MLRS|HOWITZER|MORTAR|TRENCH|BRIDGE|TROOP|CONVOY|PATRIOT|INFANTRY|MOBILE_SAM|FENDER_CAM/i.test(
+    variantId,
+  );
+
+  if (!isNeon && !isFlir) {
+    const mtnH = Math.max(240, Math.min(430, Math.round(amp * 1.4)));
+    const mtnDrawn = drawEnvLayer(s, 'mountain', base + 8, {
+      targetHeight: mtnH,
+      seed,
+      parallaxSpeed: 0.04,
+      alpha: 0.92,
+      tintColor: isDesertBiome ? '#8c6239' : isSnowBiome ? '#6d829c' : undefined,
+      tintStrength: isDesertBiome ? 0.34 : isSnowBiome ? 0.24 : 0,
+    });
+    if (mtnDrawn) {
+      // Soft atmospheric mist band between far mountain range and midground ridge
+      const midMist = c.createLinearGradient(0, base - mtnH * 0.52, 0, base + 14);
+      midMist.addColorStop(0, 'rgba(255,255,255,0)');
+      midMist.addColorStop(0.62, withAlpha(L.glow, p.light === 'night' ? 0.1 : 0.2));
+      midMist.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = midMist;
+      c.fillRect(0, base - mtnH * 0.52, SCENE_W, mtnH * 0.52 + 14);
+
+      if ((isBorderOrDmz || isGroundArmorSamIfv) && !isDesertBiome && !isSnowBiome && seed < 5.8) {
+        drawEnvLayer(s, 'forest', base + 10, {
+          targetHeight: Math.max(155, Math.min(240, Math.round(amp * 0.78))),
+          seed: seed + 1.9,
+          parallaxSpeed: 0.07,
+          alpha: 0.95,
+        });
+      }
+
+      const mist = c.createLinearGradient(0, base - 72, 0, base + 18);
+      mist.addColorStop(0, 'rgba(255,255,255,0)');
+      mist.addColorStop(0.7, withAlpha(L.glow, p.light === 'night' ? 0.1 : 0.22));
+      mist.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = mist;
+      c.fillRect(0, base - 72, SCENE_W, 90);
+      return;
+    }
+  }
 
   // Plane 2: Distant smoking city / airfield / industrial port silhouettes with warm amber horizon glow
   if (!isFlir) {
@@ -807,31 +1125,46 @@ function sea(s: S, y: number, rawTop: string, rawBot: string, amp = 8) {
     c.stroke();
   }
 
-  // Horizon water glint & soft horizontal sea mist band
-  const sheen = c.createLinearGradient(0, y - 14, 0, y + 96);
-  sheen.addColorStop(0, 'rgba(255,255,255,0)');
-  sheen.addColorStop(
-    0.2,
-    withAlpha(
-      isNeon ? '#00f5ff' : isFlir ? '#ffb020' : L.glow,
-      p.light === 'night' ? 0.2 : 0.36,
-    ),
-  );
-  sheen.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = sheen;
-  c.fillRect(0, y - 14, SCENE_W, 110);
+  // Horizon water glint & soft horizontal sea mist band (cached 1px vertical gradient strips)
+  const sheenColor = isNeon ? '#00f5ff' : isFlir ? '#ffb020' : L.glow;
+  const sheenAlpha = p.light === 'night' ? 0.2 : 0.36;
+  const sheenStrip = getCachedVerticalStrip(`sheen|${sheenColor}|${sheenAlpha}`, 110, [
+    [0, 'rgba(255,255,255,0)'],
+    [0.2, withAlpha(sheenColor, sheenAlpha)],
+    [1, 'rgba(255,255,255,0)'],
+  ]);
+  if (sheenStrip) {
+    c.drawImage(sheenStrip, 0, y - 14, SCENE_W, 110);
+  } else {
+    const sheen = c.createLinearGradient(0, y - 14, 0, y + 96);
+    sheen.addColorStop(0, 'rgba(255,255,255,0)');
+    sheen.addColorStop(0.2, withAlpha(sheenColor, sheenAlpha));
+    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = sheen;
+    c.fillRect(0, y - 14, SCENE_W, 110);
+  }
+
+  const seaMistStrip = getCachedVerticalStrip(`seaMist|${isNeon ? 'neon' : 'std'}`, 30, [
+    [0, 'rgba(255,255,255,0)'],
+    [0.5, withAlpha(isNeon ? '#00f5ff' : '#cbd5e1', 0.11)],
+    [1, 'rgba(255,255,255,0)'],
+  ]);
 
   // Plane 3 & 4: Layered waves separated by soft mist bands + trailing surface wake foam streaks
   for (let k = 0; k < 7; k++) {
     const wy = y + 24 + k * 48;
     const wAmp = amp * (0.65 + k * 0.12);
     if (k === 2 || k === 4) {
-      const seaMist = c.createLinearGradient(0, wy - 14, 0, wy + 16);
-      seaMist.addColorStop(0, 'rgba(255,255,255,0)');
-      seaMist.addColorStop(0.5, withAlpha(isNeon ? '#00f5ff' : '#cbd5e1', 0.11));
-      seaMist.addColorStop(1, 'rgba(255,255,255,0)');
-      c.fillStyle = seaMist;
-      c.fillRect(0, wy - 14, SCENE_W, 30);
+      if (seaMistStrip) {
+        c.drawImage(seaMistStrip, 0, wy - 14, SCENE_W, 30);
+      } else {
+        const seaMist = c.createLinearGradient(0, wy - 14, 0, wy + 16);
+        seaMist.addColorStop(0, 'rgba(255,255,255,0)');
+        seaMist.addColorStop(0.5, withAlpha(isNeon ? '#00f5ff' : '#cbd5e1', 0.11));
+        seaMist.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = seaMist;
+        c.fillRect(0, wy - 14, SCENE_W, 30);
+      }
     }
 
     c.strokeStyle = 'rgba(4,12,24,0.36)';
@@ -935,7 +1268,20 @@ function drawBeatOneHook(s: S, realT: number, opts: SceneRenderOptions) {
 }
 
 function vignette(c: C, a = 0.55) {
-  // Soft 9:16 edge framing vignette that keeps the central subject bright and clean
+  const key = `vig|${a.toFixed(2)}`;
+  const cached = getCachedVignetteCanvas(key, (vctx) => {
+    const g = vctx.createRadialGradient(CX, CY, 490, CX, CY, 1280);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.58, 'rgba(4,8,16,0.06)');
+    g.addColorStop(0.84, `rgba(4,8,16,${a * 0.55})`);
+    g.addColorStop(1, `rgba(2,5,12,${a})`);
+    vctx.fillStyle = g;
+    vctx.fillRect(0, 0, SCENE_W, SCENE_H);
+  });
+  if (cached) {
+    c.drawImage(cached, 0, 0);
+    return;
+  }
   const g = c.createRadialGradient(CX, CY, 490, CX, CY, 1280);
   g.addColorStop(0, 'rgba(0,0,0,0)');
   g.addColorStop(0.58, 'rgba(4,8,16,0.06)');
@@ -1242,11 +1588,23 @@ function foregroundChaos25D(s: S, intensity = 0.72, isNightOptics = false) {
   // Stray edge-to-edge foreground bullets disabled here; combat tracers must originate from active firing weapons only.
 
   if (isNightOptics || p.light === 'night' || p.light === 'thermal') {
-    const og = c.createRadialGradient(CX, CY, 520, CX, CY, 1180);
-    og.addColorStop(0, 'rgba(0,0,0,0)');
-    og.addColorStop(1, isNightOptics ? 'rgba(4,28,12,0.34)' : 'rgba(2,6,14,0.28)');
-    c.fillStyle = og;
-    c.fillRect(0, 0, SCENE_W, SCENE_H);
+    const key = `optics|${isNightOptics ? 'nvg' : 'std'}`;
+    const cached = getCachedVignetteCanvas(key, (vctx) => {
+      const og = vctx.createRadialGradient(CX, CY, 520, CX, CY, 1180);
+      og.addColorStop(0, 'rgba(0,0,0,0)');
+      og.addColorStop(1, isNightOptics ? 'rgba(4,28,12,0.34)' : 'rgba(2,6,14,0.28)');
+      vctx.fillStyle = og;
+      vctx.fillRect(0, 0, SCENE_W, SCENE_H);
+    });
+    if (cached) {
+      c.drawImage(cached, 0, 0);
+    } else {
+      const og = c.createRadialGradient(CX, CY, 520, CX, CY, 1180);
+      og.addColorStop(0, 'rgba(0,0,0,0)');
+      og.addColorStop(1, isNightOptics ? 'rgba(4,28,12,0.34)' : 'rgba(2,6,14,0.28)');
+      c.fillStyle = og;
+      c.fillRect(0, 0, SCENE_W, SCENE_H);
+    }
   }
   c.restore();
 }
@@ -3716,6 +4074,27 @@ function skyline(s: S, base: number, litChance: number, tint: string) {
         : stylePreset === 'FLIR_RECON'
           ? '#0f1724'
           : tint;
+
+  if (
+    drawEnvLayer(s, 'city', base + 6, {
+      targetHeight: 345,
+      alpha: 0.94,
+      tintColor: effTint,
+      tintStrength: s.p.light === 'night' ? 0.14 : 0.08,
+      seed: base * 0.01,
+      parallaxSpeed: 0.04,
+    })
+  ) {
+    if (litChance > 0.08 && s.p.light === 'night') {
+      const haze = c.createLinearGradient(0, base - 160, 0, base + 10);
+      haze.addColorStop(0, 'rgba(255,217,138,0)');
+      haze.addColorStop(1, `rgba(255,217,138,${Math.min(0.22, litChance * 0.35)})`);
+      c.fillStyle = haze;
+      c.fillRect(0, base - 160, SCENE_W, 170);
+    }
+    return;
+  }
+
   // Distant background skyline silhouette layer for atmospheric depth
   let bx = -10;
   let bi = 0;
@@ -4868,6 +5247,7 @@ function naval(s: S) {
     case 'CIWS_SPIN_UP': {
       backdrop(s, 0.58);
       clouds(s, 420, 4, 0.18);
+      drawEnvLayer(s, 'naval', 1228, { targetHeight: 184, alpha: 0.68, seed: 3.1, parallaxSpeed: 0.06 });
       sea(s, 1220, '#27678a', '#081f32', 6);
 
       const firing = u > 0.38;
@@ -5659,6 +6039,7 @@ function armor(s: S) {
       c.translate(blastImpulseX, blastImpulseY);
       backdrop(s, 0.58);
       clouds(s, 360, 4, 0.16);
+      drawEnvLayer(s, 'city', 1206, { targetHeight: 230, alpha: 0.48, seed: 3.4, parallaxSpeed: 0.04 });
       parallaxMidground25D(s, 1205, { samSilhouettes: true, smokePlumes: 3, shiftDir: 1 });
       mountains(s, 1215, '#35404d', 340, 2.7, true);
       ground(s, 1205, -0.05);
@@ -8964,30 +9345,40 @@ function drawCinematicRimAndMood25D(
   c.save();
 
   if (profile === 'sicario_dusk') {
-    // Sicario warm dusk rim band behind ground horizon (y = 820..1210) + ink foreground contrast
     c.globalCompositeOperation = 'screen';
-    const rim = c.createRadialGradient(CX, 1020, 40, CX, 1020, 620);
-    rim.addColorStop(0, 'rgba(251, 146, 60, 0.22)');
-    rim.addColorStop(0.5, 'rgba(234, 88, 12, 0.11)');
-    rim.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    c.fillStyle = rim;
-    c.fillRect(0, 420, SCENE_W, 790);
+    const cachedRim = getCachedVignetteCanvas('rim|sicario_dusk', (vctx) => {
+      const rim = vctx.createRadialGradient(CX, 1020, 40, CX, 1020, 620);
+      rim.addColorStop(0, 'rgba(251, 146, 60, 0.22)');
+      rim.addColorStop(0.5, 'rgba(234, 88, 12, 0.11)');
+      rim.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      vctx.fillStyle = rim;
+      vctx.fillRect(0, 420, SCENE_W, 790);
+    });
+    if (cachedRim) {
+      c.drawImage(cachedRim, 0, 420, SCENE_W, 790, 0, 420, SCENE_W, 790);
+    }
 
     c.globalCompositeOperation = 'source-over';
-    const foot = c.createLinearGradient(0, 1500, 0, SCENE_H);
-    foot.addColorStop(0, 'rgba(5, 8, 15, 0)');
-    foot.addColorStop(1, 'rgba(5, 8, 15, 0.42)');
-    c.fillStyle = foot;
-    c.fillRect(0, 1500, SCENE_W, SCENE_H - 1500);
+    const footStrip = getCachedVerticalStrip('rim|sicario_foot', SCENE_H - 1500, [
+      [0, 'rgba(5, 8, 15, 0)'],
+      [1, 'rgba(5, 8, 15, 0.42)'],
+    ]);
+    if (footStrip) {
+      c.drawImage(footStrip, 0, 1500, SCENE_W, SCENE_H - 1500);
+    }
   } else if (profile === 'crimson_tide') {
-    // Crimson Tide deep cyan sonar underlight + rhythmic red battle-stations side wash
     c.globalCompositeOperation = 'screen';
-    const cyanUnder = c.createRadialGradient(CX, 900, 50, CX, 900, 520);
-    cyanUnder.addColorStop(0, 'rgba(34, 211, 238, 0.14)');
-    cyanUnder.addColorStop(0.6, 'rgba(6, 182, 212, 0.06)');
-    cyanUnder.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    c.fillStyle = cyanUnder;
-    c.fillRect(0, 400, SCENE_W, 820);
+    const cachedCyan = getCachedVignetteCanvas('rim|crimson_cyan', (vctx) => {
+      const cyanUnder = vctx.createRadialGradient(CX, 900, 50, CX, 900, 520);
+      cyanUnder.addColorStop(0, 'rgba(34, 211, 238, 0.14)');
+      cyanUnder.addColorStop(0.6, 'rgba(6, 182, 212, 0.06)');
+      cyanUnder.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      vctx.fillStyle = cyanUnder;
+      vctx.fillRect(0, 400, SCENE_W, 820);
+    });
+    if (cachedCyan) {
+      c.drawImage(cachedCyan, 0, 400, SCENE_W, 820, 0, 400, SCENE_W, 820);
+    }
 
     const redPulse = 0.08 + 0.16 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.9), 2);
     const leftWash = c.createLinearGradient(0, 0, 290, 0);
@@ -9002,7 +9393,6 @@ function drawCinematicRimAndMood25D(
     c.fillStyle = rightWash;
     c.fillRect(SCENE_W - 290, 370, 290, 860);
   } else if (profile === 'top_gun_86') {
-    // Diagonal volumetric aerial light shaft + high-altitude rim glow
     c.globalCompositeOperation = 'screen';
     const sx = 240 + Math.sin(t * 0.45) * 90;
     const shaft = c.createLinearGradient(sx, 380, sx + 480, 1180);
@@ -9019,26 +9409,41 @@ function drawCinematicRimAndMood25D(
     c.fill();
   } else if (profile === 'patlabor_eva') {
     c.globalCompositeOperation = 'screen';
-    const coolRim = c.createRadialGradient(CX, 790, 60, CX, 790, 560);
-    coolRim.addColorStop(0, 'rgba(56, 189, 248, 0.12)');
-    coolRim.addColorStop(0.65, 'rgba(245, 158, 11, 0.05)');
-    coolRim.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    c.fillStyle = coolRim;
-    c.fillRect(0, 380, SCENE_W, 830);
+    const cachedCool = getCachedVignetteCanvas('rim|patlabor_eva', (vctx) => {
+      const coolRim = vctx.createRadialGradient(CX, 790, 60, CX, 790, 560);
+      coolRim.addColorStop(0, 'rgba(56, 189, 248, 0.12)');
+      coolRim.addColorStop(0.65, 'rgba(245, 158, 11, 0.05)');
+      coolRim.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      vctx.fillStyle = coolRim;
+      vctx.fillRect(0, 380, SCENE_W, 830);
+    });
+    if (cachedCool) {
+      c.drawImage(cachedCool, 0, 380, SCENE_W, 830, 0, 380, SCENE_W, 830);
+    }
   } else if (profile === 'shinkai_slice') {
     c.globalCompositeOperation = 'screen';
-    const warmShaft = c.createLinearGradient(120, 390, 840, 1150);
-    warmShaft.addColorStop(0, 'rgba(254, 240, 138, 0.12)');
-    warmShaft.addColorStop(1, 'rgba(254, 240, 138, 0)');
-    c.fillStyle = warmShaft;
-    c.fillRect(0, 380, SCENE_W, 820);
+    const cachedShinkai = getCachedVignetteCanvas('rim|shinkai_slice', (vctx) => {
+      const warmShaft = vctx.createLinearGradient(120, 390, 840, 1150);
+      warmShaft.addColorStop(0, 'rgba(254, 240, 138, 0.12)');
+      warmShaft.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      vctx.fillStyle = warmShaft;
+      vctx.fillRect(0, 380, SCENE_W, 820);
+    });
+    if (cachedShinkai) {
+      c.drawImage(cachedShinkai, 0, 380, SCENE_W, 820, 0, 380, SCENE_W, 820);
+    }
   } else {
     c.globalCompositeOperation = 'screen';
-    const steelRim = c.createRadialGradient(CX, 920, 60, CX, 920, 540);
-    steelRim.addColorStop(0, 'rgba(148, 163, 184, 0.11)');
-    steelRim.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    c.fillStyle = steelRim;
-    c.fillRect(0, 390, SCENE_W, 820);
+    const cachedSteel = getCachedVignetteCanvas('rim|default_steel', (vctx) => {
+      const steelRim = vctx.createRadialGradient(CX, 920, 60, CX, 920, 540);
+      steelRim.addColorStop(0, 'rgba(148, 163, 184, 0.11)');
+      steelRim.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      vctx.fillStyle = steelRim;
+      vctx.fillRect(0, 390, SCENE_W, 820);
+    });
+    if (cachedSteel) {
+      c.drawImage(cachedSteel, 0, 390, SCENE_W, 820, 0, 390, SCENE_W, 820);
+    }
   }
 
   c.restore();
@@ -9121,13 +9526,22 @@ function drawForegroundFrame25D(s: S, kind: ArchetypeKind, isInterior: boolean):
   const rimCol = isNeon ? '#00f5ff' : stylePreset === 'FLIR_RECON' ? '#ffb020' : 'rgba(148,163,184,0.34)';
 
   c.save();
-  // Subtle lower depth shadow anchor gradient along y = 1728..1920
-  const footGrad = c.createLinearGradient(0, 1728, 0, SCENE_H);
-  footGrad.addColorStop(0, 'rgba(4,6,12,0)');
-  footGrad.addColorStop(0.55, 'rgba(4,6,12,0.52)');
-  footGrad.addColorStop(1, 'rgba(3,5,10,0.88)');
-  c.fillStyle = footGrad;
-  c.fillRect(0, 1728, SCENE_W, SCENE_H - 1728);
+  // Subtle lower depth shadow anchor gradient along y = 1728..1920 (cached 1px vertical strip)
+  const footStrip = getCachedVerticalStrip('fg|foot_anchor', SCENE_H - 1728, [
+    [0, 'rgba(4,6,12,0)'],
+    [0.55, 'rgba(4,6,12,0.52)'],
+    [1, 'rgba(3,5,10,0.88)'],
+  ]);
+  if (footStrip) {
+    c.drawImage(footStrip, 0, 1728, SCENE_W, SCENE_H - 1728);
+  } else {
+    const footGrad = c.createLinearGradient(0, 1728, 0, SCENE_H);
+    footGrad.addColorStop(0, 'rgba(4,6,12,0)');
+    footGrad.addColorStop(0.55, 'rgba(4,6,12,0.52)');
+    footGrad.addColorStop(1, 'rgba(3,5,10,0.88)');
+    c.fillStyle = footGrad;
+    c.fillRect(0, 1728, SCENE_W, SCENE_H - 1728);
+  }
 
   if (isInterior) {
     // Dark foreground desk / console / window-sill silhouettes with glowing indicator rim
@@ -9917,12 +10331,12 @@ function truck(
 const IFV_RIG_SPEC = {
   hullW: 224,
   hullRatio: 301 / 900,
-  ringXFrac: 0.492,
+  ringXFrac: 0.495,
   ringYFrac: 0.19,
   turretW: 118,
   turretRatio: 495 / 900,
-  turretPivotXFrac: 0.49,
-  turretPivotYFrac: 0.965,
+  turretPivotXFrac: 0.47,
+  turretPivotYFrac: 0.955,
   mantletXFrac: 0.805,
   mantletYFrac: 0.625,
   barrelW: 114,
@@ -9935,16 +10349,16 @@ const IFV_RIG_SPEC = {
 const MLRS_RIG_SPEC = {
   chassisW: 326,
   chassisRatio: 374 / 900,
-  ringXFrac: 0.27,
-  ringYFrac: 0.42,
+  ringXFrac: 0.292,
+  ringYFrac: 0.445,
   podW: 204,
   podRatio: 365 / 900,
-  podPivotXFrac: 0.36,
-  podPivotYFrac: 0.86,
-  podMuzzleXFrac: 0.93,
-  podMuzzleYFrac: 0.48,
+  podPivotXFrac: 0.34,
+  podPivotYFrac: 0.9,
+  podMuzzleXFrac: 0.88,
+  podMuzzleYFrac: 0.56,
   podExhaustXFrac: 0.04,
-  podExhaustYFrac: 0.48,
+  podExhaustYFrac: 0.56,
   rocketW: 112,
   rocketRatio: 186 / 900,
 } as const;
@@ -19428,14 +19842,17 @@ const PASS3: Record<string, (s: S) => void> = {
   },
   DESTROYER_CIWS_INTERCEPT(s) {
     const { c, t, u, b, r } = s;
+    const isNeon = s.stylePreset === 'BLOOD_DRAGON_NEON';
+    const isFlir = s.stylePreset === 'FLIR_RECON';
     backdrop(s, 0.56);
     clouds(s, 360, 4, 0.18);
+    drawEnvLayer(s, 'naval', 1124, { targetHeight: 196, alpha: 0.8, seed: 1.4, parallaxSpeed: 0.08 });
     sea(s, 1115, '#133e59', '#051320', 7);
 
     // Hero Faction A destroyer with tighter CIWS focal framing & waterline shadow
     const shipX = 335;
     const shipY = 1098;
-    const useDestroyerRig = s.era === 'MODERN' && s.stylePreset !== 'BLOOD_DRAGON_NEON' && s.stylePreset !== 'FLIR_RECON' && getDestroyerRigImages() !== null;
+    const useDestroyerRig = s.era === 'MODERN' && !isNeon && !isFlir && getDestroyerRigImages() !== null;
     drawContactShadow(c, shipX + 10, shipY + 34, 210, 16, 0.42);
     ship(s, b, shipX, shipY, 1.44, false, { forceDestroyer: true });
 
@@ -19498,7 +19915,32 @@ const PASS3: Record<string, (s: S) => void> = {
     }
 
     if (!isIntercept) {
-      missile(c, curX, curY, Math.atan2(hitY - startY, hitX - startX), 0.96, r.primary, t, true, r);
+      const mAng = Math.atan2(hitY - startY, hitX - startX);
+      const hyperWarhead = s.era === 'MODERN' && !isNeon && !isFlir ? getHypersonicWarheadImage() : null;
+      if (hyperWarhead) {
+        const whW = 148;
+        const whH = whW * (256 / 900);
+        c.save();
+        c.translate(curX, curY);
+        c.rotate(mAng);
+        const flen = 96 + Math.sin(t * 58) * 16;
+        glowAt(c, -whW * 0.56, 0, 56, '#ff8a2a', 0.68);
+        const fg = c.createLinearGradient(-whW * 0.44, 0, -whW * 0.44 - flen, 0);
+        fg.addColorStop(0, '#fff7d6');
+        fg.addColorStop(0.35, 'rgba(255,150,40,0.94)');
+        fg.addColorStop(1, 'rgba(255,80,20,0)');
+        c.fillStyle = fg;
+        c.beginPath();
+        c.moveTo(-whW * 0.44, -9);
+        c.lineTo(-whW * 0.44 - flen, 0);
+        c.lineTo(-whW * 0.44, 9);
+        c.closePath();
+        c.fill();
+        c.drawImage(hyperWarhead, -whW * 0.5, -whH * 0.5, whW, whH);
+        c.restore();
+      } else {
+        missile(c, curX, curY, mAng, 0.96, r.primary, t, true, r);
+      }
       if (isFire) {
         // Dense golden CIWS rotary tracer stream from actual CIWS barrel tip into incoming anti-ship missile
         for (let tr = 0; tr < 9; tr++) {
@@ -19531,24 +19973,24 @@ const PASS3: Record<string, (s: S) => void> = {
         spawnMaterialDebris(c, hitX + 24, 1118, wp, 'water_plume');
       }
     }
-
-    // Foreground ship deck railing / girder stanchion silhouette passing the lens
-    drawForegroundSilhouette(c, SCENE_W, SCENE_H, t, 'truss');
   },
   HARBOR_BLOCKADE_MINES(s) {
     const { c, t, u, b, r } = s;
     backdrop(s, 0.48);
     clouds(s, 330, 4, 0.18);
-    // Distant port skyline cranes on upper shore (y = 850..960)
-    skyline(s, 945, 0.22, '#223044');
-    for (const cx of [180, 420, 760]) {
-      c.strokeStyle = '#64748b';
-      c.lineWidth = 4;
-      c.beginPath();
-      c.moveTo(cx, 945);
-      c.lineTo(cx, 815);
-      c.lineTo(cx + 68, 835);
-      c.stroke();
+    // Distant naval port horizon behind blockade warships (procedural cranes fallback if PNG missing)
+    const navalPortDrawn = drawEnvLayer(s, 'naval', 958, { targetHeight: 215, alpha: 0.9, seed: 2.1, parallaxSpeed: 0.06 });
+    if (!navalPortDrawn) {
+      skyline(s, 945, 0.22, '#223044');
+      for (const cx of [180, 420, 760]) {
+        c.strokeStyle = '#64748b';
+        c.lineWidth = 4;
+        c.beginPath();
+        c.moveTo(cx, 945);
+        c.lineTo(cx, 815);
+        c.lineTo(cx + 68, 835);
+        c.stroke();
+      }
     }
 
     // Sea surface at y = 945 with clear abyssal cross-section below (y = 945..SCENE_H)

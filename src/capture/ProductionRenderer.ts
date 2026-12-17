@@ -908,6 +908,57 @@ function applyArchetypeCameraTransform(
   ctx.translate(-cx, -cy);
 }
 
+const postPassScanPatternCache = new Map<string, CanvasPattern>();
+const postPassVignetteCache = new Map<string, HTMLCanvasElement>();
+
+function getScanlinePattern(
+  ctx: CanvasRenderingContext2D,
+  key: string,
+  step: number,
+  bandH: number,
+  color: string,
+): CanvasPattern | null {
+  if (typeof document === 'undefined') return null;
+  const cached = postPassScanPatternCache.get(key);
+  if (cached) return cached;
+  const tile = document.createElement('canvas');
+  tile.width = 4;
+  tile.height = step;
+  const tctx = tile.getContext('2d');
+  if (!tctx) return null;
+  tctx.fillStyle = color;
+  tctx.fillRect(0, 0, 4, bandH);
+  const pattern = ctx.createPattern(tile, 'repeat');
+  if (!pattern) return null;
+  postPassScanPatternCache.set(key, pattern);
+  return pattern;
+}
+
+function getPostPassVignette(
+  key: string,
+  w: number,
+  h: number,
+  buildGrad: (vctx: CanvasRenderingContext2D) => CanvasGradient,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const fullKey = `${key}|${w}x${h}`;
+  const cached = postPassVignetteCache.get(fullKey);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const vctx = canvas.getContext('2d');
+  if (!vctx) return null;
+  vctx.fillStyle = buildGrad(vctx);
+  vctx.fillRect(0, 0, w, h);
+  if (postPassVignetteCache.size >= 8) {
+    const oldest = postPassVignetteCache.keys().next().value;
+    if (oldest !== undefined) postPassVignetteCache.delete(oldest);
+  }
+  postPassVignetteCache.set(fullKey, canvas);
+  return canvas;
+}
+
 function applyBeatGradePostPass(
   ctx: CanvasRenderingContext2D,
   grade: BeatGrade | undefined,
@@ -933,25 +984,38 @@ function applyBeatGradePostPass(
     ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = 'rgba(4, 14, 6, 0.22)';
     const offset = Math.floor((t * 40) % 6);
-    for (let sy = offset; sy < h; sy += 6) {
-      ctx.fillRect(0, sy, w, 2);
+    const pat = getScanlinePattern(ctx, 'nvg', 6, 2, 'rgba(4, 14, 6, 0.22)');
+    if (pat) {
+      ctx.save();
+      ctx.translate(0, offset);
+      ctx.fillStyle = pat;
+      ctx.fillRect(0, -offset, w, h + 6);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = 'rgba(4, 14, 6, 0.22)';
+      for (let sy = offset; sy < h; sy += 6) {
+        ctx.fillRect(0, sy, w, 2);
+      }
     }
 
-    const vig = ctx.createRadialGradient(
-      w * 0.5,
-      h * 0.46,
-      Math.min(w, h) * 0.32,
-      w * 0.5,
-      h * 0.46,
-      Math.max(w, h) * 0.6,
-    );
-    vig.addColorStop(0, 'rgba(7, 26, 12, 0)');
-    vig.addColorStop(0.75, 'rgba(5, 16, 8, 0.44)');
-    vig.addColorStop(1, 'rgba(2, 6, 4, 0.92)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, w, h);
+    const vigCanvas = getPostPassVignette('nvg', w, h, (vctx) => {
+      const vig = vctx.createRadialGradient(
+        w * 0.5,
+        h * 0.46,
+        Math.min(w, h) * 0.32,
+        w * 0.5,
+        h * 0.46,
+        Math.max(w, h) * 0.6,
+      );
+      vig.addColorStop(0, 'rgba(7, 26, 12, 0)');
+      vig.addColorStop(0.75, 'rgba(5, 16, 8, 0.44)');
+      vig.addColorStop(1, 'rgba(2, 6, 4, 0.92)');
+      return vig;
+    });
+    if (vigCanvas) {
+      ctx.drawImage(vigCanvas, 0, 0);
+    }
   } else if (grade === 'FLIR_WHOT' && !alreadyAppliedBySim) {
     ctx.globalCompositeOperation = 'saturation';
     ctx.fillStyle = '#808080';
@@ -966,9 +1030,15 @@ function applyBeatGradePostPass(
     ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = 'rgba(10, 14, 20, 0.24)';
-    for (let sy = 0; sy < h; sy += 8) {
-      ctx.fillRect(0, sy, w, 1.5);
+    const pat = getScanlinePattern(ctx, 'flir', 8, 1.5, 'rgba(10, 14, 20, 0.24)');
+    if (pat) {
+      ctx.fillStyle = pat;
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      ctx.fillStyle = 'rgba(10, 14, 20, 0.24)';
+      for (let sy = 0; sy < h; sy += 8) {
+        ctx.fillRect(0, sy, w, 1.5);
+      }
     }
   } else if (grade === 'NOIR_BORDER') {
     ctx.globalCompositeOperation = 'saturation';
@@ -980,18 +1050,22 @@ function applyBeatGradePostPass(
     ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = 'source-over';
-    const vig = ctx.createRadialGradient(
-      w * 0.5,
-      h * 0.5,
-      Math.min(w, h) * 0.3,
-      w * 0.5,
-      h * 0.5,
-      Math.max(w, h) * 0.65,
-    );
-    vig.addColorStop(0, 'rgba(5, 8, 14, 0)');
-    vig.addColorStop(1, 'rgba(5, 8, 14, 0.58)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, w, h);
+    const vigCanvas = getPostPassVignette('noir', w, h, (vctx) => {
+      const vig = vctx.createRadialGradient(
+        w * 0.5,
+        h * 0.5,
+        Math.min(w, h) * 0.3,
+        w * 0.5,
+        h * 0.5,
+        Math.max(w, h) * 0.65,
+      );
+      vig.addColorStop(0, 'rgba(5, 8, 14, 0)');
+      vig.addColorStop(1, 'rgba(5, 8, 14, 0.58)');
+      return vig;
+    });
+    if (vigCanvas) {
+      ctx.drawImage(vigCanvas, 0, 0);
+    }
 
     // Crisp cinematic Noir frame border & corner brackets
     ctx.fillStyle = INK;

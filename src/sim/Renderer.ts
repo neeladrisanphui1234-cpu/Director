@@ -1,6 +1,18 @@
 import { BattleEngine, CAMERA_PIVOT_Y, CANVAS_H, CANVAS_W, WORLD_W } from './BattleEngine';
 import { drawCountryRoundel, resolveCountryHardware } from './countryHardware';
 import { drawMastFlag, drawMountedFlag, drawTurretFlag } from './factionFlags';
+import {
+  getDestroyerRigImages,
+  getFighterAirframeImage,
+  getIfvRigImages,
+  getMlrsLauncherImages,
+  getSamLauncherImages,
+  getSamMissileImage,
+  getTankRigImages,
+  preloadAllRigs,
+  type FighterRigFamily,
+  type TankRigFamily,
+} from './rigLoader';
 import type {
   CalloutBubble,
   DestructibleBuilding,
@@ -15,6 +27,160 @@ import type {
 
 const INK = '#090d16';
 
+const EASTERN_TANK_ISOS = new Set(['RU', 'IN', 'KP', 'UA']);
+const WESTERN_TANK_ISOS = new Set(['US', 'JP', 'KR', 'DE', 'FR', 'GB', 'UK', 'CA', 'IL', 'TW']);
+const PLA_TANK_ISOS = new Set(['CN', 'PK']);
+
+const WESTERN_JET_ISOS = new Set(['US', 'JP', 'KR', 'DE', 'FR', 'GB', 'UK', 'CA', 'IL', 'TW']);
+const EASTERN_JET_ISOS = new Set(['RU', 'IN', 'KP', 'UA', 'CN', 'PK']);
+
+function normalizeThemeIso(pal: FactionTheme): string {
+  return (pal.id || '').trim().toUpperCase().replace(/^COUNTRY:/, '');
+}
+
+function resolveLiveTankFamily(pal: FactionTheme): TankRigFamily {
+  const iso = normalizeThemeIso(pal);
+  if (EASTERN_TANK_ISOS.has(iso)) return 't90';
+  if (WESTERN_TANK_ISOS.has(iso)) return 'abrams';
+  if (PLA_TANK_ISOS.has(iso)) return 'type99a';
+
+  const hw = resolveCountryHardware(pal);
+  if (hw.key === 'RUSSIA' || hw.key === 'INDIA' || hw.key === 'NORTH_KOREA' || hw.key === 'UKRAINE' || hw.key === 'IRAN') {
+    return 't90';
+  }
+  if (hw.key === 'CHINA' || hw.key === 'PAKISTAN' || hw.tank === 'ztz_wedge' || hw.tank === 'alkhalid_wedge') {
+    return 'type99a';
+  }
+  if (
+    hw.key === 'USA' ||
+    hw.key === 'NATO' ||
+    hw.key === 'JAPAN' ||
+    hw.key === 'SOUTH_KOREA' ||
+    hw.key === 'TAIWAN' ||
+    hw.key === 'ISRAEL' ||
+    hw.tank === 'abrams_angular' ||
+    pal.id === 'cyan_gold' ||
+    pal.id === 'nato'
+  ) {
+    return 'abrams';
+  }
+  return 't90';
+}
+
+function resolveLiveFighterFamily(pal: FactionTheme): FighterRigFamily {
+  const iso = normalizeThemeIso(pal);
+  if (WESTERN_JET_ISOS.has(iso)) return 'f35';
+  if (EASTERN_JET_ISOS.has(iso)) return 'su30';
+
+  const hw = resolveCountryHardware(pal);
+  if (
+    hw.key === 'RUSSIA' ||
+    hw.key === 'INDIA' ||
+    hw.key === 'NORTH_KOREA' ||
+    hw.key === 'UKRAINE' ||
+    hw.key === 'CHINA' ||
+    hw.key === 'PAKISTAN' ||
+    hw.key === 'IRAN' ||
+    hw.fighter === 'twin_flanker' ||
+    hw.fighter === 'canard_stealth' ||
+    pal.id === 'crimson'
+  ) {
+    return 'su30';
+  }
+  return 'f35';
+}
+
+const LIVE_TANK_SPECS: Record<
+  TankRigFamily,
+  {
+    hullW: number;
+    hullRatio: number;
+    ringXFrac: number;
+    ringYFrac: number;
+    turretW: number;
+    turretRatio: number;
+    turretPivotXFrac: number;
+    turretPivotYFrac: number;
+    mantletXFrac: number;
+    mantletYFrac: number;
+    barrelW: number;
+    barrelRatio: number;
+    barrelPivotXFrac: number;
+    barrelPivotYFrac: number;
+    barrelBoreEndFrac: number;
+  }
+> = {
+  t90: {
+    hullW: 118,
+    hullRatio: 275 / 900,
+    ringXFrac: 0.49,
+    ringYFrac: 0.145,
+    turretW: 78,
+    turretRatio: 458 / 900,
+    turretPivotXFrac: 0.51,
+    turretPivotYFrac: 0.945,
+    mantletXFrac: 0.82,
+    mantletYFrac: 0.66,
+    barrelW: 70,
+    barrelRatio: 131 / 900,
+    barrelPivotXFrac: 0.06,
+    barrelPivotYFrac: 0.508,
+    barrelBoreEndFrac: 0.9922,
+  },
+  abrams: {
+    hullW: 120,
+    hullRatio: 285 / 900,
+    ringXFrac: 0.465,
+    ringYFrac: 0.145,
+    turretW: 88,
+    turretRatio: 421 / 900,
+    turretPivotXFrac: 0.582,
+    turretPivotYFrac: 0.965,
+    mantletXFrac: 0.915,
+    mantletYFrac: 0.625,
+    barrelW: 76,
+    barrelRatio: 141 / 900,
+    barrelPivotXFrac: 0.095,
+    barrelPivotYFrac: 0.5,
+    barrelBoreEndFrac: 0.9922,
+  },
+  type99a: {
+    hullW: 118,
+    hullRatio: 274 / 900,
+    ringXFrac: 0.48,
+    ringYFrac: 0.145,
+    turretW: 86,
+    turretRatio: 549 / 900,
+    turretPivotXFrac: 0.582,
+    turretPivotYFrac: 0.968,
+    mantletXFrac: 0.885,
+    mantletYFrac: 0.715,
+    barrelW: 72,
+    barrelRatio: 131 / 899,
+    barrelPivotXFrac: 0.065,
+    barrelPivotYFrac: 0.5,
+    barrelBoreEndFrac: 0.9922,
+  },
+};
+
+const LIVE_IFV_SPEC = {
+  hullW: 112,
+  hullRatio: 301 / 900,
+  ringXFrac: 0.495,
+  ringYFrac: 0.19,
+  turretW: 59,
+  turretRatio: 495 / 900,
+  turretPivotXFrac: 0.47,
+  turretPivotYFrac: 0.955,
+  mantletXFrac: 0.805,
+  mantletYFrac: 0.625,
+  barrelW: 57,
+  barrelRatio: 138 / 900,
+  barrelPivotXFrac: 0.11,
+  barrelPivotYFrac: 0.46,
+  barrelBoreEndFrac: 0.985,
+} as const;
+
 export class BattleRenderer {
   private fxBaseCanvas: HTMLCanvasElement | null = null;
   private fxTintCanvas: HTMLCanvasElement | null = null;
@@ -23,6 +189,10 @@ export class BattleRenderer {
   private nvgNoisePattern: CanvasPattern | null = null;
   private nvgNoiseCanvas: HTMLCanvasElement | null = null;
   private halftonePattern: CanvasPattern | null = null;
+
+  constructor() {
+    preloadAllRigs();
+  }
 
   private getEffectiveScenario(engine: BattleEngine): ScenarioConfig {
     let s = engine.scenario;
@@ -1456,13 +1626,13 @@ export class BattleRenderer {
     } else if (u.kind === 'aa_turret') {
       this.drawAATurret(ctx, u, pal);
     } else if (u.kind === 'sam_dome') {
-      this.drawSamDome(ctx, u, pal);
+      this.drawSamDome(ctx, u, pal, preset);
     } else if (u.kind === 'nuclear_silo') {
       this.drawNuclearSilo(ctx, u, pal, engine.scenarioElapsed);
     } else if (u.kind === 'warship') {
-      this.drawWarship(ctx, u, pal, engine.scenarioElapsed, !this.getEffectiveScenario(engine).hasOceanChannel);
+      this.drawWarship(ctx, u, pal, engine.scenarioElapsed, !this.getEffectiveScenario(engine).hasOceanChannel, preset);
     } else if (u.kind === 'coastal_battery') {
-      this.drawCoastalBattery(ctx, u, pal);
+      this.drawCoastalBattery(ctx, u, pal, preset);
     } else if (u.kind === 'drone') {
       this.drawDrone(ctx, u, pal, engine);
     } else if (u.kind === 'chopper') {
@@ -1852,6 +2022,156 @@ export class BattleRenderer {
     const suspensionPitch =
       -u.facing * Math.min(0.095, u.recoil * 0.0042) +
       Math.sin(u.walkPhase * 1.35) * (u.moveSpeed > 0 ? 0.012 : 0);
+
+    if (!isNeon && !isFlir) {
+      if (!isHeavy) {
+        const ifvRig = getIfvRigImages();
+        if (ifvRig) {
+          const hullW = LIVE_IFV_SPEC.hullW;
+          const hullH = hullW * LIVE_IFV_SPEC.hullRatio;
+          const hullX = -hullW * 0.5;
+          const hullY = -hullH + 1;
+          const ringX = hullX + LIVE_IFV_SPEC.ringXFrac * hullW;
+          const ringY = hullY + LIVE_IFV_SPEC.ringYFrac * hullH;
+          const turretW = LIVE_IFV_SPEC.turretW;
+          const turretH = turretW * LIVE_IFV_SPEC.turretRatio;
+          const turretX = ringX - LIVE_IFV_SPEC.turretPivotXFrac * turretW;
+          const turretY = ringY - LIVE_IFV_SPEC.turretPivotYFrac * turretH;
+          const mantletX = turretX + LIVE_IFV_SPEC.mantletXFrac * turretW;
+          const mantletY = turretY + LIVE_IFV_SPEC.mantletYFrac * turretH;
+          const barrelW = LIVE_IFV_SPEC.barrelW;
+          const barrelH = barrelW * LIVE_IFV_SPEC.barrelRatio;
+          let rawLocal = u.facing === 1 ? u.turretAngle : Math.PI - u.turretAngle;
+          while (rawLocal > Math.PI) rawLocal -= Math.PI * 2;
+          while (rawLocal < -Math.PI) rawLocal += Math.PI * 2;
+          const localGun = Math.max(-0.55, Math.min(0.22, rawLocal));
+          const recoilSlide = Math.min(0, -u.recoil * 0.65);
+
+          ctx.save();
+          ctx.translate(0, -10);
+          ctx.rotate(suspensionPitch * 0.7);
+          ctx.translate(0, 10);
+          ctx.scale(u.facing, 1);
+
+          ctx.drawImage(ifvRig.hull, hullX, hullY, hullW, hullH);
+          ctx.drawImage(ifvRig.turret, turretX, turretY, turretW, turretH);
+
+          ctx.save();
+          ctx.translate(mantletX, mantletY);
+          ctx.rotate(localGun);
+          ctx.drawImage(
+            ifvRig.barrel,
+            -LIVE_IFV_SPEC.barrelPivotXFrac * barrelW + recoilSlide,
+            -LIVE_IFV_SPEC.barrelPivotYFrac * barrelH,
+            barrelW,
+            barrelH,
+          );
+          if (u.muzzleFlashTimer > 0) {
+            const tipX = (LIVE_IFV_SPEC.barrelBoreEndFrac - LIVE_IFV_SPEC.barrelPivotXFrac) * barrelW + recoilSlide;
+            this.drawMuzzleCone(ctx, tipX, 0, 32, isWarDoc ? '#f59e0b' : '#fb923c');
+          }
+          ctx.restore();
+
+          if (u.hitFlash > 0.2) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.55;
+            ctx.drawImage(ifvRig.hull, hullX, hullY, hullW, hullH);
+            ctx.drawImage(ifvRig.turret, turretX, turretY, turretW, turretH);
+            ctx.restore();
+          }
+
+          drawCountryRoundel(ctx, resolveCountryHardware(pal), -hullW * 0.1, hullY + hullH * 0.36, 4.0);
+          ctx.restore();
+
+          if (u.reloadProgress > 0.05) {
+            ctx.fillStyle = '#090d16';
+            ctx.fillRect(-12, turretY - 8, 24, 3.5);
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(-11, turretY - 7, 22 * (1 - u.reloadProgress), 1.8);
+          }
+          if (u.alive) {
+            drawTurretFlag(ctx, pal, -u.facing * 12, turretY + 4, 0.48, time, u.facing === -1, u.faction);
+          }
+          return;
+        }
+      }
+
+      const rigFamily = resolveLiveTankFamily(pal);
+      const tankRig = getTankRigImages(rigFamily);
+      if (tankRig) {
+        const spec = LIVE_TANK_SPECS[rigFamily];
+        const rigScale = isHeavy ? 1.06 : 0.96;
+        const hullW = spec.hullW;
+        const hullH = hullW * spec.hullRatio;
+        const hullX = -hullW * 0.5;
+        const hullY = -hullH + 1;
+        const ringX = hullX + spec.ringXFrac * hullW;
+        const ringY = hullY + spec.ringYFrac * hullH;
+        const turretW = spec.turretW;
+        const turretH = turretW * spec.turretRatio;
+        const turretX = ringX - spec.turretPivotXFrac * turretW;
+        const turretY = ringY - spec.turretPivotYFrac * turretH;
+        const mantletX = turretX + spec.mantletXFrac * turretW;
+        const mantletY = turretY + spec.mantletYFrac * turretH;
+        const barrelW = spec.barrelW;
+        const barrelH = barrelW * spec.barrelRatio;
+        let rawLocal = u.facing === 1 ? u.turretAngle : Math.PI - u.turretAngle;
+        while (rawLocal > Math.PI) rawLocal -= Math.PI * 2;
+        while (rawLocal < -Math.PI) rawLocal += Math.PI * 2;
+        const localGun = Math.max(-0.52, Math.min(0.22, rawLocal));
+        const recoilSlide = Math.min(0, -u.recoil * 0.8);
+
+        ctx.save();
+        ctx.scale(rigScale, rigScale);
+        ctx.translate(0, -12);
+        ctx.rotate(suspensionPitch);
+        ctx.translate(0, 12);
+        ctx.scale(u.facing, 1);
+
+        ctx.drawImage(tankRig.hull, hullX, hullY, hullW, hullH);
+        ctx.drawImage(tankRig.turret, turretX, turretY, turretW, turretH);
+
+        ctx.save();
+        ctx.translate(mantletX, mantletY);
+        ctx.rotate(localGun);
+        ctx.drawImage(
+          tankRig.barrel,
+          -spec.barrelPivotXFrac * barrelW + recoilSlide,
+          -spec.barrelPivotYFrac * barrelH,
+          barrelW,
+          barrelH,
+        );
+        if (u.muzzleFlashTimer > 0) {
+          const tipX = (spec.barrelBoreEndFrac - spec.barrelPivotXFrac) * barrelW + recoilSlide;
+          this.drawMuzzleCone(ctx, tipX, 0, 48, isWarDoc ? '#f59e0b' : '#fb923c');
+        }
+        ctx.restore();
+
+        if (u.hitFlash > 0.2) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.55;
+          ctx.drawImage(tankRig.hull, hullX, hullY, hullW, hullH);
+          ctx.drawImage(tankRig.turret, turretX, turretY, turretW, turretH);
+          ctx.restore();
+        }
+
+        drawCountryRoundel(ctx, resolveCountryHardware(pal), turretX + turretW * 0.34, turretY + turretH * 0.54, 4.2);
+        ctx.restore();
+
+        if (u.reloadProgress > 0.05) {
+          ctx.fillStyle = '#090d16';
+          ctx.fillRect(-14, (turretY - 8) * rigScale, 26, 4);
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(-13, (turretY - 7) * rigScale, 24 * (1 - u.reloadProgress), 2);
+        }
+        if (u.alive) {
+          drawTurretFlag(ctx, pal, -u.facing * 18, (turretY + 4) * rigScale, 0.52, time, u.facing === -1, u.faction);
+        }
+        return;
+      }
+    }
 
     ctx.save();
     ctx.scale(sc, sc);
@@ -2273,8 +2593,41 @@ export class BattleRenderer {
   }
 
   /** Layered Radar SAM Dome with country-accurate interceptor launcher (Akash / Patriot / S-400 / HQ-9) */
-  private drawSamDome(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme): void {
+  private drawSamDome(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme, preset: StylePreset = 'BORDERLANDS_INK'): void {
     const hw = resolveCountryHardware(pal);
+    const samRig = preset !== 'BLOOD_DRAGON_NEON' && preset !== 'FLIR_RECON' ? getSamLauncherImages() : null;
+    if (samRig) {
+      const chassisW = 114;
+      const chassisH = chassisW * (349 / 960);
+      const chassisX = -chassisW * 0.5;
+      const chassisY = -chassisH + 1;
+      const ringX = chassisX + 0.275 * chassisW;
+      const ringY = chassisY + 0.43 * chassisH;
+      const podW = 70;
+      const podH = podW * (359 / 959);
+
+      ctx.save();
+      ctx.scale(u.facing, 1);
+      ctx.drawImage(samRig.chassis, chassisX, chassisY, chassisW, chassisH);
+
+      ctx.save();
+      ctx.translate(ringX, ringY);
+      ctx.rotate(-0.56);
+      ctx.drawImage(samRig.pod, -0.34 * podW, -0.88 * podH, podW, podH);
+      ctx.restore();
+
+      if (u.hitFlash > 0.2) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(samRig.chassis, chassisX, chassisY, chassisW, chassisH);
+        ctx.restore();
+      }
+      drawCountryRoundel(ctx, hw, chassisX + chassisW * 0.62, chassisY + chassisH * 0.52, 4.0);
+      ctx.restore();
+      return;
+    }
+
     // Concrete base bunker
     ctx.fillStyle = u.hitFlash > 0.2 ? '#ffffff' : '#1e293b';
     ctx.beginPath();
@@ -2416,8 +2769,62 @@ export class BattleRenderer {
     pal: FactionTheme,
     time = 0,
     drawLocalWaterBasin = false,
+    preset: StylePreset = 'BORDERLANDS_INK',
   ): void {
     const hw = resolveCountryHardware(pal);
+    const isNeon = preset === 'BLOOD_DRAGON_NEON';
+    const isFlir = preset === 'FLIR_RECON';
+    const destroyerRig = !u.isSubmarine && !isNeon && !isFlir ? getDestroyerRigImages() : null;
+    if (destroyerRig) {
+      const hullW = 176;
+      const hullH = hullW * (155 / 1000);
+      const hullX = -hullW * 0.48;
+      const hullY = -hullH + 3;
+      const bridgeW = hullW * 0.495;
+      const bridgeH = bridgeW * (545 / 1000);
+      const bridgeX = hullX + 0.165 * hullW;
+      const bridgeY = hullY + 0.25 * hullH - bridgeH;
+      const turretW = hullW * 0.275;
+      const turretH = turretW * (333 / 1000);
+      const turretX = hullX + 0.645 * hullW;
+      const turretY = hullY + 0.42 * hullH - turretH;
+
+      ctx.save();
+      ctx.scale(u.facing, 1);
+
+      if (drawLocalWaterBasin) {
+        ctx.fillStyle = 'rgba(12, 74, 110, 0.72)';
+        ctx.beginPath();
+        ctx.ellipse(0, 4, 112, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.45)';
+      ctx.fillRect(-82, -2, 164, 5);
+
+      ctx.drawImage(destroyerRig.hull, hullX, hullY, hullW, hullH);
+      ctx.drawImage(destroyerRig.bridge, bridgeX, bridgeY, bridgeW, bridgeH);
+      ctx.drawImage(destroyerRig.turret, turretX, turretY, turretW, turretH);
+
+      if (u.hitFlash > 0.2) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(destroyerRig.hull, hullX, hullY, hullW, hullH);
+        ctx.drawImage(destroyerRig.bridge, bridgeX, bridgeY, bridgeW, bridgeH);
+        ctx.restore();
+      }
+
+      drawCountryRoundel(ctx, hw, hullX + 0.12 * hullW, hullY + 0.65 * hullH, 4.5);
+      ctx.restore();
+
+      if (u.alive) {
+        const mastLocalX = bridgeX + 0.652 * bridgeW;
+        const mastLocalY = bridgeY + 0.08 * bridgeH;
+        drawMastFlag(ctx, pal, u.facing * mastLocalX, mastLocalY, 0.5, time, u.facing === -1, u.faction);
+      }
+      return;
+    }
+
     ctx.save();
     ctx.scale(u.facing, 1);
 
@@ -2532,7 +2939,73 @@ export class BattleRenderer {
   }
 
   /** Coastal Anti-Ship / SAM TELAR Battery OR Multi-Tube MLRS Rocket Launcher */
-  private drawCoastalBattery(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme): void {
+  private drawCoastalBattery(ctx: CanvasRenderingContext2D, u: Unit, pal: FactionTheme, preset: StylePreset = 'BORDERLANDS_INK'): void {
+    const isNeon = preset === 'BLOOD_DRAGON_NEON';
+    const isFlir = preset === 'FLIR_RECON';
+    if (!isNeon && !isFlir) {
+      if (u.isMlrs) {
+        const mlrsRig = getMlrsLauncherImages();
+        if (mlrsRig) {
+          const chW = 122;
+          const chH = chW * (374 / 900);
+          const chX = -chW * 0.5;
+          const chY = -chH + 1;
+          const ringX = chX + 0.292 * chW;
+          const ringY = chY + 0.445 * chH;
+          const podW = 76;
+          const podH = podW * (365 / 900);
+
+          ctx.save();
+          ctx.scale(u.facing, 1);
+          ctx.drawImage(mlrsRig.chassis, chX, chY, chW, chH);
+          ctx.save();
+          ctx.translate(ringX, ringY);
+          ctx.rotate(-0.6);
+          ctx.drawImage(mlrsRig.pod, -0.34 * podW, -0.9 * podH, podW, podH);
+          ctx.restore();
+          if (u.hitFlash > 0.2) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.55;
+            ctx.drawImage(mlrsRig.chassis, chX, chY, chW, chH);
+            ctx.restore();
+          }
+          ctx.restore();
+          return;
+        }
+      } else {
+        const samRig = getSamLauncherImages();
+        if (samRig) {
+          const chW = 114;
+          const chH = chW * (349 / 960);
+          const chX = -chW * 0.5;
+          const chY = -chH + 1;
+          const ringX = chX + 0.275 * chW;
+          const ringY = chY + 0.43 * chH;
+          const podW = 70;
+          const podH = podW * (359 / 959);
+
+          ctx.save();
+          ctx.scale(u.facing, 1);
+          ctx.drawImage(samRig.chassis, chX, chY, chW, chH);
+          ctx.save();
+          ctx.translate(ringX, ringY);
+          ctx.rotate(-0.54);
+          ctx.drawImage(samRig.pod, -0.34 * podW, -0.88 * podH, podW, podH);
+          ctx.restore();
+          if (u.hitFlash > 0.2) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.55;
+            ctx.drawImage(samRig.chassis, chX, chY, chW, chH);
+            ctx.restore();
+          }
+          ctx.restore();
+          return;
+        }
+      }
+    }
+
     ctx.save();
     ctx.scale(u.facing, 1);
 
@@ -2736,6 +3209,61 @@ export class BattleRenderer {
     const bankSquash = Math.max(0.56, Math.cos(u.bankAngle ?? 0));
     const pulse = u.afterburnerPulse ?? 0;
     const flicker = 0.85 + 0.25 * Math.sin(pulse);
+
+    if (!isNeon && !isFlir) {
+      const fighterFamily = resolveLiveFighterFamily(pal);
+      const airframeImg = getFighterAirframeImage(fighterFamily);
+      if (airframeImg) {
+        const airW = fighterFamily === 'su30' ? 124 : 116;
+        const airH = airW * (fighterFamily === 'su30' ? 240 / 900 : 221 / 900);
+        // Wingtip vapor trails
+        for (const tipY of [-12, 12]) {
+          const trailLen = 72 + Math.sin(pulse * 0.6 + tipY) * 12;
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.36)';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.moveTo(-36, tipY);
+          ctx.lineTo(-36 - trailLen, tipY + Math.sin(pulse * 0.4) * 2.2);
+          ctx.stroke();
+        }
+        // Afterburner plumes
+        const exhaustX = fighterFamily === 'su30' ? -50 : -45;
+        const nozzles = fighterFamily === 'su30' ? [6.2, 8.6] : [5.2];
+        for (const nozzleY of nozzles) {
+          const plumeLen = 40 * flicker;
+          ctx.fillStyle = 'rgba(251, 146, 60, 0.88)';
+          ctx.beginPath();
+          ctx.moveTo(exhaustX, nozzleY - 3.2);
+          ctx.lineTo(exhaustX - plumeLen, nozzleY);
+          ctx.lineTo(exhaustX, nozzleY + 3.2);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.9)';
+          ctx.beginPath();
+          ctx.moveTo(exhaustX, nozzleY - 1.8);
+          ctx.lineTo(exhaustX - plumeLen * 0.62, nozzleY);
+          ctx.lineTo(exhaustX, nozzleY + 1.8);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        ctx.drawImage(airframeImg, -airW * 0.5, -airH * 0.5, airW, airH);
+        if (u.hitFlash > 0.2) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.55;
+          ctx.drawImage(airframeImg, -airW * 0.5, -airH * 0.5, airW, airH);
+          ctx.restore();
+        }
+        drawCountryRoundel(ctx, hw, -10, 0, 4.0);
+        if (u.muzzleFlashTimer > 0) {
+          this.drawMuzzleCone(ctx, 28, 6, 20, '#fef08a');
+        }
+        ctx.restore();
+        return;
+      }
+    }
 
     // 1. Wingtip Vapor Trails (Neon plasma ribbons in BLOOD_DRAGON_NEON)
     ctx.save();
@@ -3222,19 +3750,36 @@ export class BattleRenderer {
       ctx.fill();
       ctx.stroke();
     } else if (p.kind === 'rocket' || p.kind === 'sam_interceptor' || p.kind === 'aa_missile') {
-      ctx.fillStyle = isNeon ? theme.tracer : p.kind === 'sam_interceptor' ? theme.tracer : '#fb923c';
-      ctx.beginPath();
-      ctx.moveTo(-8, -3.5);
-      ctx.lineTo(-28 - Math.random() * 10, 0);
-      ctx.lineTo(-8, 3.5);
-      ctx.closePath();
-      ctx.fill();
+      const samMissileImg = !isNeon && !isFlir && (p.kind === 'sam_interceptor' || p.kind === 'aa_missile')
+        ? getSamMissileImage()
+        : null;
+      if (samMissileImg) {
+        ctx.fillStyle = p.kind === 'sam_interceptor' ? theme.tracer : '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(-16, -3.2);
+        ctx.lineTo(-34 - Math.random() * 10, 0);
+        ctx.lineTo(-16, 3.2);
+        ctx.closePath();
+        ctx.fill();
 
-      ctx.fillStyle = isNeon ? '#0f172a' : p.kind === 'sam_interceptor' ? theme.highlight : '#f8fafc';
-      ctx.beginPath();
-      ctx.roundRect(-8, -3.5, 22, 7, 2);
-      ctx.fill();
-      ctx.stroke();
+        const mW = 38;
+        const mH = mW * (176 / 960);
+        ctx.drawImage(samMissileImg, -mW * 0.5, -mH * 0.5, mW, mH);
+      } else {
+        ctx.fillStyle = isNeon ? theme.tracer : p.kind === 'sam_interceptor' ? theme.tracer : '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(-8, -3.5);
+        ctx.lineTo(-28 - Math.random() * 10, 0);
+        ctx.lineTo(-8, 3.5);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = isNeon ? '#0f172a' : p.kind === 'sam_interceptor' ? theme.highlight : '#f8fafc';
+        ctx.beginPath();
+        ctx.roundRect(-8, -3.5, 22, 7, 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     } else if (p.kind === 'flak_burst') {
       ctx.fillStyle = isNeon ? theme.tracer : '#f97316';
       ctx.beginPath();

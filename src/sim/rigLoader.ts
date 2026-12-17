@@ -28,9 +28,14 @@ export const RIG_ASSET_PATHS = {
   mlrsRocket: '/assets/rigs/mlrs/mlrs_rocket.png',
   mlrsPod: '/assets/rigs/mlrs/mlrs_pod.png',
   mlrsChassis: '/assets/rigs/mlrs/mlrs_chassis.png',
+  envCitySkyline: '/assets/env/env_city_skyline.png',
+  envMountainRidge: '/assets/env/env_mountain_ridge.png',
+  envNavalPort: '/assets/env/env_naval_port.png',
+  envForestRidge: '/assets/env/env_forest_ridge.png',
 } as const;
 
 export type RigAssetPath = (typeof RIG_ASSET_PATHS)[keyof typeof RIG_ASSET_PATHS];
+export type EnvLayerKey = 'city' | 'mountain' | 'naval' | 'forest';
 
 export type TankRigFamily = 't90' | 'abrams' | 'type99a';
 export type FighterRigFamily = 'f35' | 'su30';
@@ -263,6 +268,18 @@ export function getMlrsRigImages(): MlrsRigImages | null {
     pod: launcher.pod,
     rocket: getMlrsRocketImage(),
   };
+}
+
+export function getEnvLayerImage(layer: EnvLayerKey): HTMLImageElement | null {
+  const path =
+    layer === 'city'
+      ? RIG_ASSET_PATHS.envCitySkyline
+      : layer === 'mountain'
+        ? RIG_ASSET_PATHS.envMountainRidge
+        : layer === 'naval'
+          ? RIG_ASSET_PATHS.envNavalPort
+          : RIG_ASSET_PATHS.envForestRidge;
+  return getRigImage(path);
 }
 
 let preloadAllPromise: Promise<void> | null = null;

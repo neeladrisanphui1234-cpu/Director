@@ -3432,7 +3432,13 @@ export class BattleEngine {
 
       const gy = this.getGroundY(p.x);
       if (p.y >= gy) {
-        if (p.isNuclear) {
+        if (this.isOceanAt(p.x)) {
+          if (p.isNuclear) {
+            this.detonateExplosion(p.x, gy, p.blastRadius, p.damage, p.faction, 1.0, true);
+          } else {
+            this.spawnWaterSplash(p.x, gy, p.blastRadius);
+          }
+        } else if (p.isNuclear) {
           this.detonateExplosion(p.x, gy, p.blastRadius, p.damage, p.faction, 1.0, true);
           this.craters.push({ x: p.x, y: gy, radius: 130, alpha: 0.95 });
         } else if (p.blastRadius > 0) {
@@ -3862,6 +3868,82 @@ export class BattleEngine {
       rotSpeed: 0,
       kind: 'smoke',
     });
+  }
+
+  private spawnWaterSplash(x: number, y: number, blastRadius: number): void {
+    const isHeavy = blastRadius > 0;
+    const scale = isHeavy ? Math.max(0.7, Math.min(1.6, blastRadius / 55)) : 0.38;
+
+    // Reduced elliptical water ripple shockwave (no crater, no fire, no blast light)
+    this.shockwaves.push({
+      x,
+      y,
+      radius: 5,
+      maxRadius: Math.max(22, (isHeavy ? blastRadius * 0.65 : 22)),
+      life: 0,
+      maxLife: isHeavy ? 0.42 : 0.28,
+      color: 'rgba(224, 242, 254, 0.84)',
+      lineWidth: isHeavy ? 4 : 2.2,
+      elliptical: true,
+    });
+    if (isHeavy) {
+      this.shockwaves.push({
+        x,
+        y,
+        radius: 3,
+        maxRadius: Math.max(32, blastRadius * 0.95),
+        life: 0,
+        maxLife: 0.58,
+        color: 'rgba(56, 189, 248, 0.62)',
+        lineWidth: 2.5,
+        elliptical: true,
+      });
+    }
+
+    // Tall vertical water-column plume
+    const columnCount = isHeavy ? 12 : 4;
+    for (let i = 0; i < columnCount; i++) {
+      const frac = i / Math.max(1, columnCount - 1);
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * (isHeavy ? 18 : 6),
+        y: y - 2,
+        vx: (Math.random() - 0.5) * (isHeavy ? 52 : 28),
+        vy: -((isHeavy ? 165 : 80) + (1 - Math.abs(frac - 0.5)) * (isHeavy ? 185 : 75)) * scale,
+        size: (isHeavy ? 7 : 3) + Math.random() * (isHeavy ? 6 : 2),
+        endSize: (isHeavy ? 12 : 2) + Math.random() * (isHeavy ? 7 : 1.5),
+        life: 0,
+        maxLife: (isHeavy ? 0.42 : 0.26) + Math.random() * 0.22,
+        color: i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#bae6fd' : '#38bdf8',
+        outline: false,
+        gravity: 560,
+        rotation: 0,
+        rotSpeed: 0,
+        kind: 'water_splash',
+      });
+    }
+
+    // Side spray & surface foam droplets that fan out and settle cleanly
+    if (isHeavy) {
+      for (let i = 0; i < 8; i++) {
+        const dir = i % 2 === 0 ? 1 : -1;
+        this.particles.push({
+          x: x + dir * (4 + Math.random() * 8),
+          y: y - 3,
+          vx: dir * (42 + Math.random() * 85) * scale,
+          vy: -(85 + Math.random() * 115) * scale,
+          size: 4 + Math.random() * 4.5,
+          endSize: 2,
+          life: 0,
+          maxLife: 0.36 + Math.random() * 0.2,
+          color: i % 2 === 0 ? '#e0f2fe' : '#7dd3fc',
+          outline: false,
+          gravity: 520,
+          rotation: 0,
+          rotSpeed: 0,
+          kind: 'water_splash',
+        });
+      }
+    }
   }
 
   private spawnDustBurst(x: number, y: number, count: number): void {
