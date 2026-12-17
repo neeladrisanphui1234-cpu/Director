@@ -1,0 +1,8 @@
+{
+  "unit": "ABRAMS_M1A2",
+  "parts": {
+    "abrams_barrel.png": { "width": 900, "height": 141 },
+    "abrams_turret.png": { "width": 900, "height": 421 },
+    "abrams_hull.png": { "width": 900, "height": 285 }
+  }
+}

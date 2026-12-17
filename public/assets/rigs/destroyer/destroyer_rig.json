@@ -1,0 +1,8 @@
+{
+  "unit": "AEGIS_DESTROYER",
+  "parts": {
+    "destroyer_turret.png": { "width": 1000, "height": 333 },
+    "destroyer_bridge.png": { "width": 1000, "height": 545 },
+    "destroyer_hull.png": { "width": 1000, "height": 155 }
+  }
+}

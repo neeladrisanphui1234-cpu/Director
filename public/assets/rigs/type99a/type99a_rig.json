@@ -1,0 +1,8 @@
+{
+  "unit": "TYPE_99A",
+  "parts": {
+    "type99a_barrel.png": { "width": 899, "height": 131 },
+    "type99a_turret.png": { "width": 900, "height": 549 },
+    "type99a_hull.png": { "width": 900, "height": 274 }
+  }
+}

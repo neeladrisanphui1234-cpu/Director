@@ -2,23 +2,84 @@ export const RIG_ASSET_PATHS = {
   t90Hull: '/assets/rigs/t90/t90_hull.png',
   t90Turret: '/assets/rigs/t90/t90_turret.png',
   t90Barrel: '/assets/rigs/t90/t90_barrel.png',
+  abramsHull: '/assets/rigs/abrams/abrams_hull.png',
+  abramsTurret: '/assets/rigs/abrams/abrams_turret.png',
+  abramsBarrel: '/assets/rigs/abrams/abrams_barrel.png',
+  type99aHull: '/assets/rigs/type99a/type99a_hull.png',
+  type99aTurret: '/assets/rigs/type99a/type99a_turret.png',
+  type99aBarrel: '/assets/rigs/type99a/type99a_barrel.png',
+  destroyerHull: '/assets/rigs/destroyer/destroyer_hull.png',
+  destroyerBridge: '/assets/rigs/destroyer/destroyer_bridge.png',
+  destroyerTurret: '/assets/rigs/destroyer/destroyer_turret.png',
   samChassis: '/assets/rigs/sam/sam_chassis.png',
   samPod: '/assets/rigs/sam/sam_pod.png',
   samMissile: '/assets/rigs/sam/sam_missile.png',
+  f35Airframe: '/assets/rigs/f35/f35_airframe.png',
+  f35Missile: '/assets/rigs/f35/f35_missile.png',
+  su30Airframe: '/assets/rigs/su30/su30_airframe.png',
+  su30Missile: '/assets/rigs/su30/su30_missile.png',
+  hypersonicWarhead: '/assets/rigs/hypersonic/hypersonic_warhead.png',
+  hypersonicBooster: '/assets/rigs/hypersonic/hypersonic_booster.png',
+  satelliteBus: '/assets/rigs/satellite/satellite_bus.png',
+  satelliteSolar: '/assets/rigs/satellite/satellite_solar.png',
+  ifvBarrel: '/assets/rigs/ifv/ifv_barrel.png',
+  ifvTurret: '/assets/rigs/ifv/ifv_turret.png',
+  ifvHull: '/assets/rigs/ifv/ifv_hull.png',
+  mlrsRocket: '/assets/rigs/mlrs/mlrs_rocket.png',
+  mlrsPod: '/assets/rigs/mlrs/mlrs_pod.png',
+  mlrsChassis: '/assets/rigs/mlrs/mlrs_chassis.png',
 } as const;
 
 export type RigAssetPath = (typeof RIG_ASSET_PATHS)[keyof typeof RIG_ASSET_PATHS];
 
-export interface T90RigImages {
+export type TankRigFamily = 't90' | 'abrams' | 'type99a';
+export type FighterRigFamily = 'f35' | 'su30';
+
+export interface TankRigImages {
   hull: HTMLImageElement;
   turret: HTMLImageElement;
   barrel: HTMLImageElement;
+}
+
+export type T90RigImages = TankRigImages;
+
+export interface DestroyerRigImages {
+  hull: HTMLImageElement;
+  bridge: HTMLImageElement;
+  turret: HTMLImageElement;
 }
 
 export interface SamRigImages {
   chassis: HTMLImageElement;
   pod: HTMLImageElement;
   missile: HTMLImageElement;
+}
+
+export interface FighterRigImages {
+  airframe: HTMLImageElement;
+  missile: HTMLImageElement | null;
+}
+
+export interface HypersonicRigImages {
+  warhead: HTMLImageElement;
+  booster: HTMLImageElement;
+}
+
+export interface SatelliteRigImages {
+  bus: HTMLImageElement;
+  solar: HTMLImageElement;
+}
+
+export interface IfvRigImages {
+  hull: HTMLImageElement;
+  turret: HTMLImageElement;
+  barrel: HTMLImageElement;
+}
+
+export interface MlrsRigImages {
+  chassis: HTMLImageElement;
+  pod: HTMLImageElement;
+  rocket: HTMLImageElement | null;
 }
 
 interface CacheEntry {
@@ -90,12 +151,31 @@ export function getRigImage(src: RigAssetPath): HTMLImageElement | null {
   return entry.img;
 }
 
-export function getT90RigImages(): T90RigImages | null {
-  const hull = getRigImage(RIG_ASSET_PATHS.t90Hull);
-  const turret = getRigImage(RIG_ASSET_PATHS.t90Turret);
-  const barrel = getRigImage(RIG_ASSET_PATHS.t90Barrel);
+export function getTankRigImages(family: TankRigFamily = 't90'): TankRigImages | null {
+  const paths =
+    family === 'abrams'
+      ? [RIG_ASSET_PATHS.abramsHull, RIG_ASSET_PATHS.abramsTurret, RIG_ASSET_PATHS.abramsBarrel]
+      : family === 'type99a'
+        ? [RIG_ASSET_PATHS.type99aHull, RIG_ASSET_PATHS.type99aTurret, RIG_ASSET_PATHS.type99aBarrel]
+        : [RIG_ASSET_PATHS.t90Hull, RIG_ASSET_PATHS.t90Turret, RIG_ASSET_PATHS.t90Barrel];
+
+  const hull = getRigImage(paths[0]);
+  const turret = getRigImage(paths[1]);
+  const barrel = getRigImage(paths[2]);
   if (!hull || !turret || !barrel) return null;
   return { hull, turret, barrel };
+}
+
+export function getT90RigImages(): T90RigImages | null {
+  return getTankRigImages('t90');
+}
+
+export function getDestroyerRigImages(): DestroyerRigImages | null {
+  const hull = getRigImage(RIG_ASSET_PATHS.destroyerHull);
+  const bridge = getRigImage(RIG_ASSET_PATHS.destroyerBridge);
+  const turret = getRigImage(RIG_ASSET_PATHS.destroyerTurret);
+  if (!hull || !bridge || !turret) return null;
+  return { hull, bridge, turret };
 }
 
 export function getSamRigImages(): SamRigImages | null {
@@ -115,6 +195,74 @@ export function getSamLauncherImages(): { chassis: HTMLImageElement; pod: HTMLIm
 
 export function getSamMissileImage(): HTMLImageElement | null {
   return getRigImage(RIG_ASSET_PATHS.samMissile);
+}
+
+export function getFighterAirframeImage(family: FighterRigFamily = 'f35'): HTMLImageElement | null {
+  return getRigImage(family === 'su30' ? RIG_ASSET_PATHS.su30Airframe : RIG_ASSET_PATHS.f35Airframe);
+}
+
+export function getFighterMissileImage(family: FighterRigFamily = 'f35'): HTMLImageElement | null {
+  return getRigImage(family === 'su30' ? RIG_ASSET_PATHS.su30Missile : RIG_ASSET_PATHS.f35Missile);
+}
+
+export function getFighterRigImages(family: FighterRigFamily = 'f35'): FighterRigImages | null {
+  const airframe = getFighterAirframeImage(family);
+  if (!airframe) return null;
+  return {
+    airframe,
+    missile: getFighterMissileImage(family),
+  };
+}
+
+export function getHypersonicWarheadImage(): HTMLImageElement | null {
+  return getRigImage(RIG_ASSET_PATHS.hypersonicWarhead);
+}
+
+export function getHypersonicBoosterImage(): HTMLImageElement | null {
+  return getRigImage(RIG_ASSET_PATHS.hypersonicBooster);
+}
+
+export function getHypersonicRigImages(): HypersonicRigImages | null {
+  const warhead = getHypersonicWarheadImage();
+  const booster = getHypersonicBoosterImage();
+  if (!warhead || !booster) return null;
+  return { warhead, booster };
+}
+
+export function getSatelliteRigImages(): SatelliteRigImages | null {
+  const bus = getRigImage(RIG_ASSET_PATHS.satelliteBus);
+  const solar = getRigImage(RIG_ASSET_PATHS.satelliteSolar);
+  if (!bus || !solar) return null;
+  return { bus, solar };
+}
+
+export function getIfvRigImages(): IfvRigImages | null {
+  const hull = getRigImage(RIG_ASSET_PATHS.ifvHull);
+  const turret = getRigImage(RIG_ASSET_PATHS.ifvTurret);
+  const barrel = getRigImage(RIG_ASSET_PATHS.ifvBarrel);
+  if (!hull || !turret || !barrel) return null;
+  return { hull, turret, barrel };
+}
+
+export function getMlrsLauncherImages(): { chassis: HTMLImageElement; pod: HTMLImageElement } | null {
+  const chassis = getRigImage(RIG_ASSET_PATHS.mlrsChassis);
+  const pod = getRigImage(RIG_ASSET_PATHS.mlrsPod);
+  if (!chassis || !pod) return null;
+  return { chassis, pod };
+}
+
+export function getMlrsRocketImage(): HTMLImageElement | null {
+  return getRigImage(RIG_ASSET_PATHS.mlrsRocket);
+}
+
+export function getMlrsRigImages(): MlrsRigImages | null {
+  const launcher = getMlrsLauncherImages();
+  if (!launcher) return null;
+  return {
+    chassis: launcher.chassis,
+    pod: launcher.pod,
+    rocket: getMlrsRocketImage(),
+  };
 }
 
 let preloadAllPromise: Promise<void> | null = null;
