@@ -3381,6 +3381,33 @@ export class BattleEngine {
         }
       }
 
+      // Mid-air missile-vs-missile intercept check (SAM / AAM vs incoming rockets, missiles, mortars, nukes)
+      if ((p.kind === 'sam_interceptor' || p.kind === 'aa_missile') && p.y < this.getGroundY(p.x) - 20) {
+        let interceptedMissile = false;
+        for (const ep of this.projectiles) {
+          if (!ep.alive || ep.faction === p.faction) continue;
+          if (
+            ep.kind !== 'rocket' &&
+            ep.kind !== 'aa_missile' &&
+            ep.kind !== 'ballistic_nuke' &&
+            ep.kind !== 'mortar'
+          ) {
+            continue;
+          }
+          if (Math.hypot(ep.x - p.x, ep.y - p.y) < 36) {
+            const epTheme = this.factionThemes[ep.faction];
+            this.spawnInterceptExplosion(ep.x, ep.y, p.vx, p.vy, epTheme.primary, epTheme.armor);
+            this.addTrauma(0.38);
+            this.emitSfxCue('explosion');
+            ep.alive = false;
+            p.alive = false;
+            interceptedMissile = true;
+            break;
+          }
+        }
+        if (interceptedMissile) continue;
+      }
+
       // Ballistic Nuke ignores intermediate infantry until reaching target ground!
       if (!p.isNuclear) {
         let hit = false;
@@ -3389,23 +3416,29 @@ export class BattleEngine {
           const hitW =
             u.kind === 'tank_heavy' || u.kind === 'warship'
               ? 52
-              : u.kind === 'tank_light' || u.kind === 'chopper' || u.kind === 'sam_dome'
-                ? 42
-                : 18;
+              : u.kind === 'tank_light' || u.kind === 'chopper' || u.kind === 'sam_dome' || u.kind === 'fighter_jet'
+                ? 44
+                : u.kind === 'drone'
+                  ? 26
+                  : 18;
           const hitH =
             u.kind === 'tank_heavy' || u.kind === 'tank_light'
               ? 44
-              : u.kind === 'chopper'
-                ? 30
-                : 46;
-          const centerY = u.kind === 'drone' || u.kind === 'chopper' ? u.y : u.y - hitH * 0.5;
+              : u.kind === 'chopper' || u.kind === 'fighter_jet'
+                ? 32
+                : u.kind === 'drone'
+                  ? 24
+                  : 46;
+          const centerY = u.kind === 'drone' || u.kind === 'chopper' || u.kind === 'fighter_jet' ? u.y : u.y - hitH * 0.5;
 
           if (Math.abs(p.x - u.x) < hitW && Math.abs(p.y - centerY) < hitH * 0.7) {
             const isHeavyMissile =
               p.kind === 'rocket' ||
               p.kind === 'sam_interceptor' ||
+              p.kind === 'aa_missile' ||
               p.kind === 'shell' ||
               p.kind === 'mortar';
+            const isAirborneTarget = u.kind === 'fighter_jet' || u.kind === 'drone' || u.kind === 'chopper';
             if (
               this.cameraMode === 'SHELL_FOLLOW_CAM' &&
               p.kind === 'shell' &&
@@ -3414,10 +3447,18 @@ export class BattleEngine {
               this.triggerXRayPenetration(u);
               this.camera.macroLockTimer = Math.max(this.camera.macroLockTimer, 0.85);
             }
-            if (p.blastRadius > 0) {
+            if (isAirborneTarget) {
+              this.damageUnit(u, Math.max(p.damage, p.blastRadius > 0 ? p.damage * 1.1 : p.damage), p.vx, isHeavyMissile, p.vy);
+              if (u.alive && p.blastRadius > 0) {
+                const uTheme = this.factionThemes[u.faction];
+                this.spawnInterceptExplosion(p.x, p.y, p.vx, p.vy, uTheme.primary, uTheme.armor);
+              } else {
+                this.spawnImpactSparks(p.x, p.y, '#fde047');
+              }
+            } else if (p.blastRadius > 0) {
               this.detonateExplosion(p.x, p.y, p.blastRadius, p.damage, p.faction, 0.35, false, isHeavyMissile);
             } else {
-              this.damageUnit(u, p.damage, p.vx, isHeavyMissile);
+              this.damageUnit(u, p.damage, p.vx, isHeavyMissile, p.vy);
               // Armor debris & sparks (Zero gore!)
               this.spawnImpactSparks(p.x, p.y, '#fde047');
               this.spawnArmorDebris(p.x, p.y, 3);
@@ -3485,7 +3526,13 @@ export class BattleEngine {
     this.camera.aberration = Math.min(1.0, Math.max(this.camera.aberration, aberrationAmount));
   }
 
-  private damageUnit(u: Unit, amount: number, impulseX = 0, fromHeavyMissile = false): void {
+  private damageUnit(
+    u: Unit,
+    amount: number,
+    impulseX = 0,
+    fromHeavyMissile = false,
+    impulseY = 0
+  ): void {
     const coverMult = u.crouching ? 0.65 : 1.0;
     const effectiveDamage = amount * coverMult;
     const prevHp = u.hp;
@@ -3542,6 +3589,24 @@ export class BattleEngine {
         !this.heroCutscene.active
       ) {
         this.triggerChopperMaydayCutscene(u, false);
+        return;
+      }
+
+      if (u.kind === 'fighter_jet' || u.kind === 'drone' || u.kind === 'chopper') {
+        const pal = this.factionThemes[u.faction];
+        this.spawnInterceptExplosion(
+          u.x,
+          u.y,
+          impulseX || u.vx,
+          impulseY || u.vy,
+          pal.primary,
+          pal.armor
+        );
+        this.addTrauma(0.5);
+        this.emitSfxCue('explosion');
+        if (inCameraRange) {
+          this.triggerImpactJuice(0.42, 0.72, '#fb923c');
+        }
         return;
       }
 
@@ -3792,6 +3857,160 @@ export class BattleEngine {
     this.spawnArmorDebris(x, y - 4, isNuclear ? 36 : 16);
   }
 
+  private spawnInterceptExplosion(
+    x: number,
+    y: number,
+    impactVx: number,
+    impactVy: number,
+    primaryColor: string,
+    armorColor: string
+  ): void {
+    const impactAng = Math.hypot(impactVx, impactVy) > 5 ? Math.atan2(impactVy, impactVx) : -Math.PI * 0.5;
+
+    this.dynamicLights.push({
+      x,
+      y,
+      radius: 175,
+      color: '#ff9e1b',
+      life: 0,
+      maxLife: 0.24,
+      isBlast: true,
+    });
+
+    // Oversized bright white-orange peak bloom (~0.22s) masking destroyed sprite removal
+    this.particles.push({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      size: 62,
+      endSize: 86,
+      life: 0,
+      maxLife: 0.22,
+      color: '#ffffff',
+      outline: false,
+      gravity: 0,
+      rotation: 0,
+      rotSpeed: 0,
+      kind: 'fire_core',
+    });
+
+    // Dual expanding intercept shockwave rings
+    this.shockwaves.push({
+      x,
+      y,
+      radius: 12,
+      maxRadius: 155,
+      life: 0,
+      maxLife: 0.44,
+      color: '#fde047',
+      lineWidth: 6,
+      elliptical: false,
+    });
+    this.shockwaves.push({
+      x,
+      y,
+      radius: 8,
+      maxRadius: 215,
+      life: 0,
+      maxLife: 0.58,
+      color: 'rgba(255,255,255,0.78)',
+      lineWidth: 3.5,
+      elliptical: false,
+    });
+
+    // Core fireballs
+    const fireCols = ['#ffffff', '#fff7ed', '#fde047', '#fb923c', '#ef4444'];
+    for (let i = 0; i < 10; i++) {
+      const a = impactAng + (Math.random() - 0.5) * 2.4;
+      const spd = 25 + Math.random() * 145;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 14,
+        y: y + (Math.random() - 0.5) * 14,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 24,
+        size: 20 + Math.random() * 24,
+        endSize: 6,
+        life: 0,
+        maxLife: 0.2 + Math.random() * 0.2,
+        color: fireCols[i % fireCols.length],
+        outline: i > 4,
+        gravity: -35,
+        rotation: Math.random() * Math.PI,
+        rotSpeed: 0,
+        kind: 'fire',
+      });
+    }
+
+    // Dense dark smoke plume
+    for (let i = 0; i < 8; i++) {
+      const a = impactAng + (Math.random() - 0.5) * Math.PI * 1.4;
+      const spd = 20 + Math.random() * 75;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 22,
+        y: y + (Math.random() - 0.5) * 22,
+        vx: Math.cos(a) * spd + this.scenario.windX * 0.25,
+        vy: Math.sin(a) * spd - 38 - Math.random() * 45,
+        size: 16 + Math.random() * 14,
+        endSize: 42 + Math.random() * 18,
+        life: 0,
+        maxLife: 0.55 + Math.random() * 0.35,
+        color: i % 2 === 0 ? '#0f172a' : '#1e293b',
+        outline: false,
+        gravity: -28,
+        rotation: 0,
+        rotSpeed: 0,
+        kind: 'smoke',
+      });
+    }
+
+    // 14 spinning angular vector debris shards flying along the impact vector
+    const shardPalette = [primaryColor, armorColor, '#334155', '#1e293b', '#94a3b8'];
+    for (let i = 0; i < 14; i++) {
+      const cone = ((i / 13) - 0.5) * 2.3 + (Math.random() - 0.5) * 0.45;
+      const ang = impactAng + cone + (i % 5 === 0 ? Math.PI : 0);
+      const spd = 195 + Math.random() * 245;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 35,
+        size: 8.5 + Math.random() * 6.5,
+        endSize: 7.5,
+        life: 0,
+        maxLife: 0.72 + Math.random() * 0.42,
+        color: shardPalette[i % shardPalette.length],
+        outline: true,
+        gravity: 380,
+        rotation: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() > 0.5 ? 1 : -1) * (10 + Math.random() * 14),
+        kind: 'debris',
+      });
+    }
+
+    // 10 orange-white velocity spark streaks
+    for (let i = 0; i < 10; i++) {
+      const ang = impactAng + (Math.random() - 0.5) * Math.PI * 1.9;
+      const spd = 220 + Math.random() * 260;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        size: 4.8,
+        endSize: 1.5,
+        life: 0,
+        maxLife: 0.28 + Math.random() * 0.18,
+        color: i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#fde047' : '#fb923c',
+        outline: false,
+        gravity: 220,
+        rotation: 0,
+        rotSpeed: 0,
+        kind: 'spark',
+      });
+    }
+  }
+
   private spawnArmorDebris(x: number, y: number, count: number): void {
     for (let i = 0; i < count; i++) {
       const a = -Math.PI * (0.08 + Math.random() * 0.84);
@@ -4011,12 +4230,39 @@ export class BattleEngine {
   }
 
   private updateParticles(dt: number): void {
+    const trailsToAdd: typeof this.particles = [];
     for (const p of this.particles) {
       p.life += dt;
       p.vy += p.gravity * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.rotation += p.rotSpeed * dt;
+      if (
+        p.kind === 'debris' &&
+        p.life < 0.34 &&
+        Math.hypot(p.vx, p.vy) > 130 &&
+        Math.random() < dt * 26
+      ) {
+        trailsToAdd.push({
+          x: p.x,
+          y: p.y,
+          vx: p.vx * 0.08,
+          vy: -14,
+          size: 4.5,
+          endSize: 12,
+          life: 0,
+          maxLife: 0.28,
+          color: '#334155',
+          outline: false,
+          gravity: -12,
+          rotation: 0,
+          rotSpeed: 0,
+          kind: 'smoke',
+        });
+      }
+    }
+    if (trailsToAdd.length > 0) {
+      this.particles.push(...trailsToAdd);
     }
     this.particles = this.particles.filter((p) => p.life < p.maxLife);
   }

@@ -2353,6 +2353,10 @@ function getTintedRigPart(img: HTMLImageElement, armorHex: string, tintStrength 
   octx.globalCompositeOperation = 'color';
   octx.globalAlpha = Math.min(0.45, tintStrength * 1.15);
   octx.fillRect(0, 0, w, h);
+  // Restore original sprite alpha mask so transparent pixels never pick up a rectangular color box
+  octx.globalCompositeOperation = 'destination-in';
+  octx.globalAlpha = 1;
+  octx.drawImage(img, 0, 0, w, h);
   octx.restore();
 
   if (rigTintCache.size >= 64) {
@@ -4168,6 +4172,168 @@ function sparks(c: C, x: number, y: number, t: number, n: number, color: string,
   }
 }
 
+/**
+ * High-impact mid-air / target intercept shatter:
+ * hides the destroyed PNG behind an immediate oversized bright impact bloom (0..0.24),
+ * expanding concentric shockwaves, dense dark smoke plume, 14 spinning jagged vector shards
+ * flying outward along the impact vector with trailing smoke arcs, and orange-white spark streaks.
+ */
+function drawInterceptShatter25D(
+  c: C,
+  x: number,
+  y: number,
+  prog: number,
+  impactAng: number,
+  primaryHex: string,
+  armorHex: string,
+  scale = 1,
+  seed = 1,
+  t = 0,
+) {
+  const p = Math.max(0, Math.min(1, prog));
+  if (p >= 1) return;
+
+  c.save();
+  // 1. Immediate oversized bright impact bloom + jagged starburst masking sprite disappearance (~0.15-0.25s peak)
+  if (p < 0.42) {
+    const f = p / 0.42;
+    const bloomR = (175 + f * 95) * scale;
+    const flashA = f < 0.25 ? 1.0 : Math.max(0, 1 - (f - 0.25) / 0.75);
+    glowAt(c, x, y, bloomR * 1.15, '#ff8a1e', 0.94 * flashA);
+    glowAt(c, x, y, bloomR * 0.62, '#fff8c8', 0.98 * flashA);
+    if (f < 0.55) {
+      const starA = 1 - f / 0.55;
+      c.save();
+      c.translate(x, y);
+      c.rotate(seed * 0.6 + f * 0.4);
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = withAlpha('#ffffff', 0.95 * starA);
+      c.beginPath();
+      const spikes = 12;
+      for (let si = 0; si < spikes * 2; si++) {
+        const ang = (si / (spikes * 2)) * Math.PI * 2;
+        const rad = (si % 2 === 0 ? 128 : 34) * scale * (0.7 + f * 0.55);
+        const px = Math.cos(ang) * rad;
+        const py = Math.sin(ang) * rad;
+        if (si === 0) c.moveTo(px, py);
+        else c.lineTo(px, py);
+      }
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+  }
+
+  // 2. Concentric expanding shockwaves
+  ring(c, x, y, (28 + p * 270) * scale, '#fde047', 0.95 * (1 - p), 5.5 * scale);
+  ring(c, x, y, (14 + p * 185) * scale, '#ffffff', 0.85 * (1 - p), 3.4 * scale);
+
+  // 3. Dense dark smoke plume billowing outward & upward
+  const plumeCount = 9;
+  for (let i = 0; i < plumeCount; i++) {
+    const a = impactAng + Math.sin(i * 1.73 + seed) * 1.85;
+    const dist = (14 + Math.pow(p, 0.72) * (58 + (i % 3) * 34)) * scale;
+    const px = x + Math.cos(a) * dist + Math.sin(seed + i) * 12 * scale;
+    const py = y + Math.sin(a) * dist - p * (36 + (i % 4) * 12) * scale;
+    const pr = ((26 + (i % 3) * 14) + p * 54) * scale;
+    const sa = (p < 0.14 ? p / 0.14 : Math.max(0, 1 - (p - 0.14) / 0.86)) * 0.72;
+    if (sa <= 0.02) continue;
+    c.fillStyle = i % 3 === 0 ? `rgba(15, 23, 42, ${sa})` : i % 2 === 0 ? `rgba(30, 41, 59, ${sa})` : `rgba(51, 65, 85, ${sa * 0.85})`;
+    c.beginPath();
+    c.arc(px, py, pr, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  // 4. Orange-white velocity spark streaks radiating outward
+  const sparkCount = 10;
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  c.lineCap = 'round';
+  for (let i = 0; i < sparkCount; i++) {
+    const spread = ((i / (sparkCount - 1)) - 0.5) * 3.1 + Math.sin(seed * 2.1 + i) * 0.25;
+    const ang = impactAng + spread;
+    const speedMult = 155 + (i % 4) * 75;
+    const headD = Math.pow(p, 0.75) * speedMult * scale;
+    const tailD = Math.max(0, headD - (36 + (1 - p) * 28) * scale);
+    const sa = Math.max(0, 1 - p * 1.15);
+    if (sa <= 0.02) continue;
+    c.strokeStyle = i % 2 === 0 ? withAlpha('#fb923c', sa) : withAlpha('#fde047', sa);
+    c.lineWidth = (4.2 - p * 2.4) * scale;
+    c.beginPath();
+    c.moveTo(x + Math.cos(ang) * tailD, y + Math.sin(ang) * tailD);
+    c.lineTo(x + Math.cos(ang) * headD, y + Math.sin(ang) * headD);
+    c.stroke();
+    c.strokeStyle = withAlpha('#ffffff', sa * 0.9);
+    c.lineWidth = Math.max(1.2, (2.0 - p * 1.2) * scale);
+    c.beginPath();
+    c.moveTo(x + Math.cos(ang) * lerp(tailD, headD, 0.5), y + Math.sin(ang) * lerp(tailD, headD, 0.5));
+    c.lineTo(x + Math.cos(ang) * headD, y + Math.sin(ang) * headD);
+    c.stroke();
+  }
+  c.restore();
+
+  // 5. 14 spinning angular vector debris shards with trailing smoke arcs along impact vector
+  const shardCount = 14;
+  const shardColors = [primaryHex, armorHex, '#334155', '#1e293b', '#94a3b8'];
+  for (let i = 0; i < shardCount; i++) {
+    const hash = Math.sin(seed * 17.3 + i * 3.17);
+    const cone = hash * 1.45 + ((i % 5 === 0 ? 1 : 0) * Math.PI * (hash > 0 ? 0.65 : -0.65));
+    const ang = impactAng + cone;
+    const speed = (155 + Math.abs(Math.cos(seed + i * 2.3)) * 185) * scale;
+    const travel = Math.pow(p, 0.78) * speed;
+    const grav = p * p * (82 + (i % 3) * 26) * scale;
+    const sx = x + Math.cos(ang) * travel;
+    const sy = y + Math.sin(ang) * travel + grav;
+    const tailTravel = Math.max(0, travel * 0.45);
+    const tailGrav = (p * 0.45) * (p * 0.45) * (82 + (i % 3) * 26) * scale;
+    const tx0 = x + Math.cos(ang) * tailTravel;
+    const ty0 = y + Math.sin(ang) * tailTravel + tailGrav;
+    const shardA = p < 0.72 ? 1 : Math.max(0, 1 - (p - 0.72) / 0.28);
+    if (shardA <= 0.02) continue;
+
+    // Trailing smoke arc behind shard
+    c.save();
+    c.strokeStyle = `rgba(30, 41, 59, ${0.42 * shardA})`;
+    c.lineWidth = Math.max(2, (7.5 - p * 4.5) * scale);
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(tx0, ty0);
+    c.quadraticCurveTo(lerp(tx0, sx, 0.5), lerp(ty0, sy, 0.5) - 10 * scale, sx, sy);
+    c.stroke();
+
+    // Jagged cel-shaded angular vector shard
+    c.globalAlpha = shardA;
+    c.translate(sx, sy);
+    c.rotate((i * 0.85 + seed) + p * (8 + (i % 5) * 3.5) * (i % 2 === 0 ? 1 : -1) + t * 0.2);
+    const sSz = (9 + (i % 4) * 3.5) * scale;
+    c.fillStyle = shardColors[i % shardColors.length];
+    c.strokeStyle = INK;
+    c.lineWidth = Math.max(1.8, 2.5 * scale);
+    c.beginPath();
+    if (i % 3 === 0) {
+      c.moveTo(-sSz * 1.15, -sSz * 0.28);
+      c.lineTo(sSz * 0.45, -sSz * 0.62);
+      c.lineTo(sSz * 1.25, sSz * 0.14);
+      c.lineTo(-sSz * 0.35, sSz * 0.52);
+    } else if (i % 3 === 1) {
+      c.moveTo(-sSz, sSz * 0.42);
+      c.lineTo(0, -sSz * 0.82);
+      c.lineTo(sSz * 1.12, -sSz * 0.15);
+      c.lineTo(sSz * 0.3, sSz * 0.68);
+    } else {
+      c.moveTo(-sSz * 1.05, 0);
+      c.lineTo(-sSz * 0.2, -sSz * 0.58);
+      c.lineTo(sSz * 1.18, 0.1 * sSz);
+      c.lineTo(-sSz * 0.15, sSz * 0.44);
+    }
+    c.closePath();
+    c.fill();
+    c.stroke();
+    c.restore();
+  }
+  c.restore();
+}
+
 const ease = (v: number) => v * v * (3 - 2 * v);
 const springEase = (v: number) => {
   const c = clamp01(v);
@@ -4604,15 +4770,17 @@ function airOrbital(s: S) {
       jet(s, atk, 0, 0, 0.78, false, 0.7);
       c.restore();
 
-      const kMax = cutPreImpact ? 0.66 : outcome === 'intercepted' ? 0.58 : 1.0;
+      const isInterceptedHypersonic = outcome === 'intercepted';
+      const kMax = cutPreImpact ? 0.66 : isInterceptedHypersonic ? 0.58 : 1.0;
       const k = Math.min(kMax, ease(clamp01(u / 0.76)));
       const gx = lerp(355, tx - 14, k);
       const gy = lerp(485, ty - 28, k);
       const ang = Math.atan2(ty - 28 - 485, tx - 14 - 355);
+      const interceptProg = isInterceptedHypersonic ? clamp01((u - 0.48) / 0.52) : 0;
 
       c.save();
       c.translate(impactShakeX, impactShakeY);
-      if (impact < 0.25) {
+      if (impact < 0.08 && interceptProg <= 0.02) {
         // Ionized orange-white hypersonic plasma trail & shock rings
         for (let i = 0; i < 16; i++) {
           const q = i / 16;
@@ -4666,6 +4834,10 @@ function airOrbital(s: S) {
         sparks(c, gx - Math.cos(ang) * 45, gy - Math.sin(ang) * 45, t, 12, '#ffd070', 75);
       }
 
+      if (interceptProg > 0) {
+        drawInterceptShatter25D(c, gx, gy, interceptProg, ang, atk.primary, atk.armor, 1.35, 3, t);
+      }
+
       if (impact > 0) {
         // Kinetic impact fireball, Mach shockwave rings & debris burst on target compound
         explosionLightSpill25D(
@@ -4677,9 +4849,7 @@ function airOrbital(s: S) {
           s.stylePreset === 'BLOOD_DRAGON_NEON' ? '#ff2a85' : '#ff7b24',
           1.0 - impact * 0.25,
         );
-        ring(c, tx, ty - 20, 48 + impact * 340, '#fde047', 0.92 * (1 - impact), 6);
-        ring(c, tx, ty - 20, 26 + impact * 210, '#ffffff', 0.78 * (1 - impact), 3.5);
-        sparks(c, tx, ty - 26, t, 30, '#ffd066', 230);
+        drawInterceptShatter25D(c, tx, ty - 20, impact, ang, atk.primary, def.armor, 1.3, 4, t);
       }
       c.restore();
       break;
@@ -4827,7 +4997,7 @@ function airOrbital(s: S) {
       angledShadow25D(c, jx, 1295, 74, 10, 26, 0.22);
       jet(s, b, jx, jy, 1.26, false, 1.2);
 
-      if (m > 0 && u < 0.88) {
+      if (m > 0 && u < 0.84) {
         const mx = jx + 86 + m * (dx - jx - 100);
         const my = jy + 26 + m * (dy - 64 - jy);
         c.strokeStyle = 'rgba(240,245,255,0.6)';
@@ -4841,8 +5011,7 @@ function airOrbital(s: S) {
       }
       if (impact > 0) {
         explosionLightSpill25D(c, dx, dy - 26, 260 * (0.6 + impact * 0.5), dy + 58, '#ff7b24', 0.96 * (1 - impact * 0.3));
-        ring(c, dx, dy - 26, 40 + impact * 280, '#fde047', 0.85 * (1 - impact), 5);
-        sparks(c, dx, dy - 24, t, 28, '#ffd066', 180);
+        drawInterceptShatter25D(c, dx, dy - 26, impact, Math.atan2(dy - 64 - jy, dx - jx - 100), r.primary, r.armor, 1.25, 5, t);
       }
       // Radiation lock-on vector & snapping red brackets
       c.strokeStyle = withAlpha('#ff4242', 0.45);
@@ -4901,7 +5070,7 @@ function airOrbital(s: S) {
       const huntX = CX + Math.cos(a1) * 420;
       const huntY = 930 + Math.sin(a1) * 215;
 
-      if (hitPhase < 0.25) {
+      if (hitPhase <= 0.02) {
         glowAt(c, huntX - 42, huntY + 12, 58, '#67e8f9', 0.68);
         satellite(s, r, targetX, targetY, 1.08, 0.22);
         satellite(s, b, huntX, huntY, 1.08, -0.2);
@@ -4910,8 +5079,7 @@ function airOrbital(s: S) {
         const impX = lerp(huntX, targetX, 0.72);
         const impY = lerp(huntY, targetY, 0.72);
         explosionLightSpill25D(c, impX, impY, 320, 1220, '#38bdf8', 0.9 * (1 - hitPhase * 0.35));
-        ring(c, impX, impY, 35 + hitPhase * 340, '#fde047', 0.9 * (1 - hitPhase), 5);
-        sparks(c, impX, impY, t, 30, '#ffd166', 220);
+        drawInterceptShatter25D(c, impX, impY, hitPhase, Math.atan2(targetY - huntY, targetX - huntX), b.primary, r.armor, 1.45, 7, t);
       }
 
       c.strokeStyle = withAlpha('#ff4d4d', 0.65);
@@ -6258,14 +6426,6 @@ function armor(s: S) {
             missile(c, mx, my, ang, 0.96, samDef.primary, t, true, samDef);
           }
         }
-
-        // Mid-air detonation & intercept flash
-        const detP = clamp01((u - m.hitU) * 4.2);
-        if (detP > 0 && detP < 1) {
-          explosionLightSpill25D(c, tx, ty, 225 * (0.55 + detP * 0.55), 1205, '#ff7b24', 0.92 * (1 - detP * 0.45));
-          ring(c, tx, ty, 32 + detP * 235, '#fde047', 0.9 * (1 - detP), 5);
-          sparks(c, tx, ty, t + mi, 22, '#ffd066', 185);
-        }
       }
 
       if (jetAlive) {
@@ -6277,6 +6437,33 @@ function armor(s: S) {
             const fp = ((u - 0.38) * 3.2 + fl * 0.18) % 1;
             glowAt(c, jx + 55 + fp * 95, jy + 18 + fp * 115, 22 * (1 - fp) + 6, '#fde047', 0.9 * (1 - fp));
           }
+        }
+      }
+
+      // Draw mid-air intercept explosion blooms + spinning angular debris shatter ON TOP so target vanish is masked
+      for (let mi = 0; mi < salvoSchedule.length; mi++) {
+        const m = salvoSchedule[mi];
+        if (u < m.hitU) continue;
+        const tx = jx + m.spreadX;
+        const ty = jy + (mi === 0 ? -24 : 0);
+        const isFinalBlow = m.intercept && mi === salvoSchedule.length - 1;
+        const detP = isFinalBlow
+          ? clamp01((u - m.hitU) / Math.max(0.08, 1 - m.hitU))
+          : clamp01((u - m.hitU) * 4.2);
+        if (detP > 0 && detP < 1) {
+          explosionLightSpill25D(c, tx, ty, (isFinalBlow ? 275 : 225) * (0.55 + detP * 0.55), 1205, '#ff7b24', 0.92 * (1 - detP * 0.45));
+          drawInterceptShatter25D(
+            c,
+            tx,
+            ty,
+            detP,
+            -0.55,
+            isFinalBlow ? samAtk.primary : samDef.primary,
+            samAtk.armor,
+            isFinalBlow ? 1.42 : m.intercept ? 1.1 : 0.82,
+            11 + mi,
+            t,
+          );
         }
       }
       c.restore();
@@ -15319,20 +15506,7 @@ const PASS3: Record<string, (s: S) => void> = {
       missile(c, mirvX, mirvY, Math.atan2(hitY - 490, hitX - 915), 1.05, r.primary, t, true);
     } else {
       explosionLightSpill25D(c, hitX, hitY, 360 * (1 - post * 0.4), 1020, '#38bdf8', 0.92 * (1 - post * 0.35));
-      ring(c, hitX, hitY, 45 + post * 410, '#fde047', 0.92 * (1 - post * 0.45), 6);
-      ring(c, hitX, hitY, 25 + post * 280, '#7dd3fc', 0.8 * (1 - post * 0.45), 4);
-      sparks(c, hitX, hitY, t, 36, '#ffd166', 160 + post * 280);
-      for (let i = 0; i < 14; i++) {
-        const ang = (i / 14) * Math.PI * 2 + 0.4;
-        const dist = 60 + post * (240 + (i % 3) * 95);
-        const fx = hitX + Math.cos(ang) * dist;
-        const fy = hitY + Math.sin(ang) * dist;
-        c.save();
-        c.translate(fx, fy);
-        c.rotate(t * 7 + i);
-        rrect(c, -12, -5, 24, 10, 2, i % 2 === 0 ? b.primary : r.primary, 2.5);
-        c.restore();
-      }
+      drawInterceptShatter25D(c, hitX, hitY, post, -0.45, b.primary, r.armor, 1.55, 19, t);
     }
     c.restore();
   },
@@ -19960,14 +20134,8 @@ const PASS3: Record<string, (s: S) => void> = {
         }
       }
     } else {
-      // Mid-air intercept fireball + steel_sparks + falling ocean splash (water_plume) settling before cut
-      if (impP < 0.68) {
-        const bp = impP / 0.68;
-        glowAt(c, hitX, hitY, 155 * (1 - bp * 0.3), '#fb923c', 0.94 * (1 - bp * 0.45));
-        glowAt(c, hitX, hitY, 68, '#fef08a', 0.95 * (1 - bp * 0.6));
-        ring(c, hitX, hitY, 24 + bp * 125, '#fed7aa', 1 - bp, 4.5);
-      }
-      spawnMaterialDebris(c, hitX, hitY, Math.min(0.99, impP * 1.15), s.debrisStyle ?? 'steel_sparks');
+      // Mid-air intercept fireball + oversized bloom + spinning vector debris shatter + falling ocean splash
+      drawInterceptShatter25D(c, hitX, hitY, impP, mAng, r.primary, r.armor, 1.18, 23, t);
       if (impP >= 0.25) {
         const wp = Math.min(0.99, (impP - 0.25) / 0.75);
         spawnMaterialDebris(c, hitX + 24, 1118, wp, 'water_plume');

@@ -1596,6 +1596,9 @@ export class BattleRenderer {
   }
 
   private drawUnit(ctx: CanvasRenderingContext2D, u: Unit, engine: BattleEngine): void {
+    if (!u.alive && (u.kind === 'fighter_jet' || u.kind === 'drone' || u.kind === 'chopper')) {
+      return;
+    }
     const preset = engine.stylePreset;
     const pal = this.getEffectiveFactionTheme(engine.factionThemes[u.faction], u.faction, preset);
     const alpha = u.alive ? 1 : Math.max(0, 1 - Math.max(0, u.deathTimer - 1.0) / 1.2);
@@ -3952,9 +3955,28 @@ export class BattleRenderer {
     if (p.kind === 'debris') {
       ctx.fillStyle = p.color;
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 2;
-      ctx.fillRect(-sz * 0.5, -sz * 0.35, sz, sz * 0.7);
-      ctx.strokeRect(-sz * 0.5, -sz * 0.35, sz, sz * 0.7);
+      ctx.lineWidth = 2.2;
+      const variant = Math.abs(Math.round(p.size * 10 + p.endSize)) % 3;
+      ctx.beginPath();
+      if (variant === 0) {
+        ctx.moveTo(-sz * 0.72, -sz * 0.18);
+        ctx.lineTo(sz * 0.28, -sz * 0.42);
+        ctx.lineTo(sz * 0.78, sz * 0.1);
+        ctx.lineTo(-sz * 0.22, sz * 0.36);
+      } else if (variant === 1) {
+        ctx.moveTo(-sz * 0.64, sz * 0.28);
+        ctx.lineTo(0, -sz * 0.54);
+        ctx.lineTo(sz * 0.7, -sz * 0.12);
+        ctx.lineTo(sz * 0.2, sz * 0.45);
+      } else {
+        ctx.moveTo(-sz * 0.68, 0);
+        ctx.lineTo(-sz * 0.14, -sz * 0.38);
+        ctx.lineTo(sz * 0.75, sz * 0.06);
+        ctx.lineTo(-sz * 0.1, sz * 0.3);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     } else {
       ctx.fillStyle = p.color;
       ctx.beginPath();
