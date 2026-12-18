@@ -44,7 +44,7 @@ import {
 } from '../sim/sceneCatalog';
 import { computeVoxGlobeCamera, renderVoxGlobeMapBeat } from '../sim/worldMapData';
 import { disposeLiveSimCache, isLiveSimScene, renderLiveSimScene } from './LiveSimBridge';
-import { preloadKargilBackdrops, tryRenderKargil25DStage } from '../engine2d/kargilStage';
+import { preloadWorldRailAssets, tryRenderWorldRail } from '../engine2d/worldRail';
 
 export type ProductionThemes = Record<Faction, FactionTheme>;
 export type { SceneRenderOptions };
@@ -212,6 +212,7 @@ export interface ProductionRenderOptions extends SceneRenderOptions {
   titleOverride?: string;
   subtitleOverride?: string;
   durationOverride?: number;
+  globalT?: number;
   pacing?: PacingPresetId;
   voxStyle?: VoxStyleConfig;
   scenarioId?: ScenarioId;
@@ -1312,12 +1313,13 @@ function drawBaseSceneWithOverlays(
     }
   } else if (
     (() => {
-      preloadKargilBackdrops();
-      return tryRenderKargil25DStage(ctx, effectiveSceneId, sceneAnimT, sceneAnimDur, {
+      preloadWorldRailAssets();
+      return tryRenderWorldRail(ctx, effectiveSceneId, sceneAnimT, {
         narration: opts.narration,
         title,
         subtitle,
         theaterLabel: vox.theaterLabel,
+        globalT: opts.globalT,
         w,
         h,
       });
@@ -1556,6 +1558,7 @@ export function renderShotList(
 
       renderProductionScene(ctx, shots[i].sceneId, local, shotThemes, {
         ...baseOpts,
+        globalT: t,
         showEntryTransition: false,
       });
       return i;
