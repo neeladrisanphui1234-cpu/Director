@@ -179,6 +179,8 @@ export type SceneTransitionStyle =
   | 'glitch_cut'
   | 'crossfade';
 
+export type MoodContinuityMode = 'auto' | 'locked' | 'adaptive' | 'scene';
+
 export interface VoxStyleConfig {
   arrowStyle: MapArrowStyle;
   badgeStyle: FactionBadgeStyle;
@@ -1765,7 +1767,7 @@ export function collectTimelineExportEvents(
       effectiveId === 'URBAN_BREACH_CONVOY' ||
       effectiveId === 'SIM_NIGHT_VISION'
     ) {
-      const beatOutcome: OutcomeVariant = (beat as { outcomeVariant?: OutcomeVariant }).outcomeVariant ?? 'auto';
+      const beatOutcome: OutcomeVariant = 'auto';
       const suppressBlast =
         beatOutcome === 'abort_pre_impact' ||
         beatOutcome === 'pass_by' ||
@@ -1852,7 +1854,7 @@ export function collectTimelineExportEvents(
       effectiveId === 'HELICOPTER_GUNSHIP_STRIKE'
     ) {
       push(beatStart + beatDur * 0.22, 'missile_launch', i + 1, effectiveId, 'Missile / ordnance launch', 2);
-      const samOut: OutcomeVariant = (beat as { outcomeVariant?: OutcomeVariant }).outcomeVariant ?? 'auto';
+      const samOut: OutcomeVariant = 'auto';
       const samSuppress = samOut === 'abort_pre_impact' || samOut === 'pass_by' || samOut === 'lock' || samOut === 'miss';
       if ((effectiveId === 'SAM_DISH_LOCK' || effectiveId === 'SEAD_RADAR_LOCK') && !samSuppress) {
         push(beatStart + beatDur * 0.68, 'intercept_blast', i + 1, effectiveId, 'Mid-air intercept blast', 1);
@@ -1870,7 +1872,7 @@ export function collectTimelineExportEvents(
       effectiveId === 'HYPERSONIC_DROP' ||
       effectiveId === 'BUNKER_BUSTER_DROP'
     ) {
-      const strikeOut: OutcomeVariant = (beat as { outcomeVariant?: OutcomeVariant }).outcomeVariant ?? 'auto';
+      const strikeOut: OutcomeVariant = 'auto';
       const strikeSuppress = strikeOut === 'abort_pre_impact' || strikeOut === 'pass_by' || strikeOut === 'lock' || strikeOut === 'miss';
       if (!strikeSuppress) {
         push(beatStart + beatDur * 0.62, 'intercept_blast', i + 1, effectiveId, 'Target intercept / strike blast', 1);

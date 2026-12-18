@@ -17,6 +17,7 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
   skyline,
   soldier,
   INK,
+  building,
   angledShadow25D,
   articulatedPerson25D,
   clamp01,

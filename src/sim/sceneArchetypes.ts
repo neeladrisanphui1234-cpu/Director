@@ -67,10 +67,6 @@ import {
  */
 
 import { MW4_SILHOUETTE_SCENES } from './scenes/mw4SilhouetteCinema';
-import { WW2_THEATER_SCENES } from './scenes/ww2Theater';
-import { CYBERPUNK_FRONTLINE_SCENES } from './scenes/cyberpunkFrontline';
-import { ORBITAL_SUBSEA_SCENES } from './scenes/orbitalSubsea';
-import { COLD_WAR_THEATER_SCENES } from './scenes/coldWarTheater';
 import { createAirOrbitalDrawers } from './scenes/airOrbital';
 import { createNavalDrawers } from './scenes/naval';
 import { createArmorDrawers } from './scenes/armor';
@@ -88,9 +84,18 @@ const CX = 540;
 const CY = 860;
 
 export type Themes = Record<Faction, FactionTheme>;
-export type LightPreset = 'day' | 'dawn' | 'dusk' | 'night' | 'thermal' | 'storm' | 'deep';
+export type LightPreset = 'day' | 'dawn' | 'dusk' | 'night' | 'thermal' | 'storm' | 'deep' | 'overcast';
 
 export type ArchetypeKind =
+  | 'war_room_speech'
+  | 'ww2_europe'
+  | 'ww2_pacific'
+  | 'cyber_city'
+  | 'orbital'
+  | 'subsea'
+  | 'cleanroom'
+  | 'coldwar'
+
   | 'air_orbital'
   | 'naval_chokepoint'
   | 'armor_mountain'
@@ -11551,7 +11556,7 @@ function renderArtilleryOrBarrageScene(s: S, forceGridMode: boolean): void {
   c.restore();
 }
 
-const PASS3_HELPERS: Record<string, any> = {
+const PASS3_HELPERS: Record<string, any> = { building,
   CX, CY, INK, LIGHTS, SCENE_H, SCENE_W, angledShadow25D, articulatedPerson25D, backdrop, borderBase, brackets, civilian, clamp01, clouds, contactShadow, dampedBarrelRecoil, dampedImpactOffset, drawAmbientMotes, drawArticulatedLimb25D, drawCelShadedShape, drawContactShadow, drawCountryRoundel, drawEnvLayer, drawForegroundSilhouette, drawInterceptShatter25D, drawMastFlag, drawMlrsRig, drawMlrsRocket, drawMountedFlag, drawTacticalBallisticMap2D, drawTurretFlag, drawWavingFlag, dust, ease, easeOutBack, explosionLightSpill25D, fillPathWithFlag, fs, getDestroyerRigImages, getDestroyerWeaponWorldPos, getHypersonicWarheadImage, getIfvMuzzleWorldPos, getMlrsLaunchGeometry, getMlrsLauncherImages, getTankMuzzleWorldPos, glowAt, ground, heli, ifv, jet, lerp, lockedSoldierScale, marchBase, missile, mountains, muzzleFlash, officer, parallaxMidground25D, poly, posterDoc, renderArtilleryOrBarrageScene, resolveAttackerDefender, resolveCountryHardware, ring, roadBand, rrect, satellite, sea, shadeHex, ship, skyline, soldier, sparks, spawnMaterialDebris, springWave, styleInk, styleLwScale, styleTheme, sub, tank, truck, warBase, withAlpha,
 };
 
@@ -11562,24 +11567,6 @@ const PASS3: Record<string, (s: S) => void> = {
   GENERALS_BALCONY_SYMMETRY: (s) => MW4_SILHOUETTE_SCENES.GENERALS_BALCONY_SYMMETRY(s),
   PODIUM_SILHOUETTE_CLOSEUP: (s) => MW4_SILHOUETTE_SCENES.PODIUM_SILHOUETTE_CLOSEUP(s),
   OTS_SQUARE_REVEAL: (s) => MW4_SILHOUETTE_SCENES.OTS_SQUARE_REVEAL(s),
-  // ─── WWII & Cyberpunk Modular Packs (8 scenes) ───
-  WW2_TANK_COLUMN_PUSH: (s) => WW2_THEATER_SCENES.WW2_TANK_COLUMN_PUSH(s),
-  WW2_DOGFIGHT_BOMBER_ESCORT: (s) => WW2_THEATER_SCENES.WW2_DOGFIGHT_BOMBER_ESCORT(s),
-  WW2_PACIFIC_FLEET_LINE: (s) => WW2_THEATER_SCENES.WW2_PACIFIC_FLEET_LINE(s),
-  WW2_NORMANDY_MG_NEST: (s) => WW2_THEATER_SCENES.WW2_NORMANDY_MG_NEST(s),
-  CYBER_MECH_CHECKPOINT: (s) => CYBERPUNK_FRONTLINE_SCENES.CYBER_MECH_CHECKPOINT(s),
-  CYBER_RAILGUN_CONVOY: (s) => CYBERPUNK_FRONTLINE_SCENES.CYBER_RAILGUN_CONVOY(s),
-  CYBER_DRONE_SWARM_RAID: (s) => CYBERPUNK_FRONTLINE_SCENES.CYBER_DRONE_SWARM_RAID(s),
-  SPECOPS_NVG_BREACH_LINE: (s) => CYBERPUNK_FRONTLINE_SCENES.SPECOPS_NVG_BREACH_LINE(s),
-  // ─── Orbital/Subsea & Cold War Packs (8 scenes) ───
-  ORB_KINETIC_STRIKE: (s) => ORBITAL_SUBSEA_SCENES.ORB_KINETIC_STRIKE(s),
-  ORB_SPY_SAT_INTERCEPT: (s) => ORBITAL_SUBSEA_SCENES.ORB_SPY_SAT_INTERCEPT(s),
-  SUBSEA_CABLE_CUT: (s) => ORBITAL_SUBSEA_SCENES.SUBSEA_CABLE_CUT(s),
-  EUV_CLEANROOM_VAULT: (s) => ORBITAL_SUBSEA_SCENES.EUV_CLEANROOM_VAULT(s),
-  CW_B52_STRAT_ALERT: (s) => COLD_WAR_THEATER_SCENES.CW_B52_STRAT_ALERT(s),
-  CW_T55_IRON_CURTAIN: (s) => COLD_WAR_THEATER_SCENES.CW_T55_IRON_CURTAIN(s),
-  CW_ICBM_SILO_LAUNCH: (s) => COLD_WAR_THEATER_SCENES.CW_ICBM_SILO_LAUNCH(s),
-  CW_BUNKER_COMMAND_ROOM: (s) => COLD_WAR_THEATER_SCENES.CW_BUNKER_COMMAND_ROOM(s),
   // ─── Modular PASS3 Domain Packs (6 modules, 108 drawers) ───
   ...createAirOrbitalDrawers(PASS3_HELPERS),
   ...createNavalDrawers(PASS3_HELPERS),

@@ -227,7 +227,7 @@ export function createAirOrbitalDrawers(h: Record<string, any>): Record<string, 
   },
   FIGHTER_WING_FLYPAST(s) {
     const { c, t, b } = s;
-    const darkSky: S =
+    const darkSky: any =
       s.p.light === 'day' || s.p.light === 'dawn'
         ? { ...s, p: { ...s.p, light: 'dusk' } }
         : s;

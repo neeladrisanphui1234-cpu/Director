@@ -17,6 +17,18 @@ import {
 } from './types';
 
 export type SceneGroup =
+  | 'WAR_ROOM_POLITICS'
+  | 'TANK_DUEL'
+  | 'AERIAL_COMBAT'
+  | 'NAVAL_SHOWDOWN'
+  | 'TRENCH_ASSAULT'
+  | 'SPEC_OPS_BREACH'
+  | 'DRONE_STRIKE'
+  | 'ORBITAL_STRIKE'
+  | 'CYBER_WARFARE'
+  | 'MISSILE_LAUNCH'
+  | 'WAR_ROOM'
+
   | 'AIR_ORBITAL'
   | 'NAVAL'
   | 'ARMOR_MOUNTAIN'
