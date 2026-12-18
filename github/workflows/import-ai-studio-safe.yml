@@ -1,4 +1,4 @@
-name: Import Safe Files from ai-studio
+name: Import Safe Files from Director-studio
 
 on:
   workflow_dispatch:
@@ -10,15 +10,15 @@ jobs:
   copy-safe:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main
+      - name: Checkout Director main
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
 
-      - name: Copy only safe upgrades from ai-studio
+      - name: Copy only safe upgrades from Director-studio
         run: |
-          git fetch origin ai-studio
+          git clone --depth 1 https://github.com/neeladrisanphui1234-cpu/Director-studio.git /tmp/director-studio
           PATHS=(
             src/engine2d
             src/components/BeatTimelineScrubber.tsx
@@ -29,8 +29,10 @@ jobs:
             src/sim/types.ts
           )
           for p in "${PATHS[@]}"; do
-            if git cat-file -e "origin/ai-studio:$p" 2>/dev/null; then
-              git checkout origin/ai-studio -- "$p"
+            if [ -e "/tmp/director-studio/$p" ]; then
+              rm -rf "$p"
+              mkdir -p "$(dirname "$p")"
+              cp -r "/tmp/director-studio/$p" "$p"
               echo "Copied: $p"
             else
               echo "Skipped (not found): $p"
@@ -47,9 +49,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git diff --cached --quiet && git diff --quiet; then
+          git add src/engine2d src/components/BeatTimelineScrubber.tsx src/components/ProductionTab.tsx src/audio/SoundEngine.ts src/sim/Renderer.ts src/sim/BattleEngine.ts src/sim/types.ts
+          if git diff --cached --quiet; then
             echo "No changes to commit."
             exit 0
           fi
-          git commit -m "chore: safely import engine2d, timeline scrubber, and combat FX from ai-studio"
+          git commit -m "chore: safely import engine2d, timeline scrubber, and combat FX from Director-studio"
           git push origin main
