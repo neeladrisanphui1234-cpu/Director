@@ -2,6 +2,54 @@ import type { MaterialDebrisStyle, VisualFilterMode } from './types';
 
 const INK = '#090d16';
 
+/** Shared canonical 9:16 ground baseline matching skyline horizons & EW_SIGNAL_BLACKOUT (jy = 1480). */
+export const STAGE_GROUND_Y = 1480;
+
+export interface GroundedDrawOptions {
+  /** Vertical distance from the subject's draw origin down to its wheel/tread/boot contact point (in local units before scale). */
+  footOffset?: number;
+  /** Uniform scale applied around the grounded anchor. */
+  scale?: number;
+  /** Horizontally mirror around X. */
+  flipX?: boolean;
+  /** Optional contact shadow ellipse radii (in screen units, drawn directly on groundY). */
+  shadowRx?: number;
+  shadowRy?: number;
+  shadowAlpha?: number;
+}
+
+/**
+ * Draws a vehicle, actor, or prop anchored cleanly to `groundY` (default `STAGE_GROUND_Y = 1480`)
+ * with optional grounded contact shadow and isolated save/restore transform state.
+ */
+export function drawGrounded(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  groundY: number,
+  drawFn: (ctx: CanvasRenderingContext2D) => void,
+  opts: GroundedDrawOptions = {},
+): void {
+  const scale = opts.scale ?? 1;
+  const footOffset = opts.footOffset ?? 0;
+  ctx.save();
+  try {
+    if (opts.shadowRx && opts.shadowRx > 0) {
+      const ry = opts.shadowRy ?? Math.max(6, opts.shadowRx * 0.16);
+      ctx.fillStyle = `rgba(6, 10, 16, ${opts.shadowAlpha ?? 0.5})`;
+      ctx.beginPath();
+      ctx.ellipse(x, groundY, opts.shadowRx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.translate(x, groundY - footOffset * scale);
+    if (opts.flipX || scale !== 1) {
+      ctx.scale(opts.flipX ? -scale : scale, scale);
+    }
+    drawFn(ctx);
+  } finally {
+    ctx.restore();
+  }
+}
+
 export type ForegroundSilhouetteStyle =
   | 'sandbag'
   | 'barrier'
@@ -43,13 +91,69 @@ export interface CelShadedShapeOpts {
   shadowShiftY?: number;
 }
 
-function clamp01(v: number): number {
+export function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
-function smoothstep(t: number): number {
+export function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function smoothstep(t: number): number {
   const x = clamp01(t);
   return x * x * (3 - 2 * x);
+}
+
+export function easeOutCubic(t: number): number {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+}
+
+export function easeInOutCubic(t: number): number {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+export function easeOutBack(t: number): number {
+  const x = clamp01(t);
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+export function easeOutExpo(t: number): number {
+  const x = clamp01(t);
+  return x === 1 ? 1 : 1 - Math.pow(2, -10 * x);
+}
+
+/**
+ * Analytic damped harmonic spring settling smoothly from 0 -> 1 over time `tSec`.
+ * Deterministic for any export frame timestamp with zero integrator state drift.
+ */
+export function springDamped(tSec: number, omega = 12, zeta = 0.82): number {
+  if (tSec <= 0) return 0;
+  const w = Math.max(0.5, omega);
+  const z = Math.max(0.15, zeta);
+  const wt = w * tSec;
+  if (z < 0.999) {
+    const wd = Math.sqrt(1 - z * z);
+    const decay = Math.exp(-z * wt);
+    return 1 - decay * (Math.cos(wd * wt) + (z / wd) * Math.sin(wd * wt));
+  }
+  return 1 - Math.exp(-wt) * (1 + wt);
+}
+
+/**
+ * Analytic damped sinusoidal recoil impulse starting at 0 for `dtSec <= 0`.
+ */
+export function springImpulse(
+  dtSec: number,
+  amp = 1,
+  decayRate = 9.5,
+  freqHz = 7.5,
+): number {
+  if (dtSec <= 0 || dtSec > 1.2) return 0;
+  return amp * Math.exp(-decayRate * dtSec) * Math.sin(dtSec * Math.PI * 2 * freqHz);
 }
 
 function hash01(seed: number): number {
@@ -59,9 +163,9 @@ function hash01(seed: number): number {
 
 /**
  * Tighter 9:16 Smart-2D Camera Rig:
- * - Focal crop zoom within 1.20–1.32
+ * - Focal crop zoom within 1.20–1.32 with damped spring settle
  * - 50% shorter pan travel so active units stay locked cleanly inside the 9:16 window
- * - Damped sinusoidal impulse only at explicit impactTimes (never random jitter)
+ * - Damped sinusoidal spring impulse only at explicit impactTimes (never random jitter)
  * - Glitch strictly disabled unless opts.glitch === true
  */
 export function applyCameraRig(
@@ -74,12 +178,13 @@ export function applyCameraRig(
 ): void {
   const safeDur = Math.max(0.5, dur);
   const u = clamp01(t / safeDur);
-  const s = smoothstep(u);
+  const s = easeInOutCubic(u);
   const entryEase = smoothstep(t / 0.35);
+  const entrySpring = springDamped(t, 10.5, 0.86);
 
   const rawZoom = opts.zoom ?? 1.24;
   const baseZoom = Math.max(1.2, Math.min(1.32, rawZoom));
-  const zoom = Math.min(1.32, baseZoom + Math.sin(s * Math.PI) * 0.03);
+  const zoom = Math.min(1.32, baseZoom + Math.sin(s * Math.PI) * 0.028 - (1 - entrySpring) * 0.02);
 
   const cx = opts.focusX ?? w * 0.5;
   const cy = opts.focusY ?? h * 0.48;
@@ -98,13 +203,11 @@ export function applyCameraRig(
   const impacts = opts.impactTimes ?? [];
   for (let i = 0; i < impacts.length; i++) {
     const dtSec = (u - impacts[i]) * safeDur;
-    if (dtSec > 0 && dtSec < 0.25) {
-      const pNorm = dtSec / 0.25;
-      const env = (1 - pNorm) * (1 - pNorm) * Math.exp(-pNorm * 2.4);
+    if (dtSec > 0 && dtSec < 0.32) {
       const sign = i % 2 === 0 ? 1 : -1;
-      dx += sign * shakeAmp * Math.sin(pNorm * Math.PI * 3.0) * env;
-      dy += shakeAmp * 0.65 * Math.sin(pNorm * Math.PI * 2.5) * env;
-      rot += sign * 0.004 * Math.sin(pNorm * Math.PI * 2.5) * env;
+      dx += springImpulse(dtSec, sign * shakeAmp, 10.5, 7.2);
+      dy += springImpulse(dtSec, shakeAmp * 0.65, 11.0, 5.8);
+      rot += springImpulse(dtSec, sign * 0.004, 11.5, 6.2);
     }
   }
 

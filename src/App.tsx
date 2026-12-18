@@ -45,7 +45,7 @@ import { BattleEngine, CANVAS_H, CANVAS_W } from './sim/BattleEngine';
 import { DEFAULT_FACTION_THEMES, getFlagDescriptorForTheme } from './sim/factionThemes';
 import { BattleRenderer } from './sim/Renderer';
 import { SCENARIOS, SCENARIO_ORDER } from './sim/scenarios';
-import { formatForgeSceneId } from './sim/sceneCatalog';
+import { formatForgeSceneId, type SceneId } from './sim/sceneCatalog';
 import {
   FORGE_MAPS,
   FORGE_UNITS,
@@ -209,6 +209,10 @@ export default function App() {
   const [clips, setClips] = useState<CapturedClip[]>([]);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [productionOpen, setProductionOpen] = useState(() => Boolean(loadInitialManifestFromUrl()));
+  const [productionSceneRequest, setProductionSceneRequest] = useState<{
+    sceneId: SceneId;
+    nonce: number;
+  } | null>(null);
   const [captureNotice, setCaptureNotice] = useState<string | null>(null);
 
   const initialId = SCENARIO_ORDER[0];
@@ -1622,6 +1626,34 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  setProductionSceneRequest((prev) => ({
+                    sceneId: 'SIM_KARGIL_1999',
+                    nonce: (prev?.nonce ?? 0) + 1,
+                  }));
+                  setProductionOpen(true);
+                }}
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-amber-400/90 hover:bg-amber-300 text-slate-950 text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Target className="w-3.5 h-3.5" />
+                <span>Kargil 1999</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProductionSceneRequest((prev) => ({
+                    sceneId: 'SIM_LONGEWALA_1971',
+                    nonce: (prev?.nonce ?? 0) + 1,
+                  }));
+                  setProductionOpen(true);
+                }}
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-orange-400/90 hover:bg-orange-300 text-slate-950 text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Target className="w-3.5 h-3.5" />
+                <span>Longewala 1971</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setProductionOpen(true)}
                 className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-100 text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -1645,6 +1677,7 @@ export default function App() {
         onDownloadAllClips={handleDownloadAllClips}
         vaultClipCount={clips.length}
         initialManifestText={initialManifestText}
+        initialSceneRequest={productionSceneRequest}
         scenarioId={hud.scenarioId}
       />
 

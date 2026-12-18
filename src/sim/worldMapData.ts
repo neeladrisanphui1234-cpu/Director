@@ -1244,18 +1244,19 @@ export function drawTacticalBallisticMap2D(
 
   ctx.save();
 
-  // Dark obsidian command-map background
+  // Dark-military slate command-map background (#0D131A -> #26323F)
   const bg = ctx.createRadialGradient(cx, cy, 40, cx, cy, Math.max(width, height) * 0.72);
-  bg.addColorStop(0, isNeon ? '#14082c' : isFlir ? '#0b121c' : '#0b1628');
-  bg.addColorStop(0.6, isNeon ? '#080318' : '#070e1a');
-  bg.addColorStop(1, '#03060c');
+  bg.addColorStop(0, isNeon ? '#14082c' : isFlir ? '#0b121c' : '#26323F');
+  bg.addColorStop(0.55, isNeon ? '#080318' : '#16202B');
+  bg.addColorStop(1, '#0D131A');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
-  // Fine tactical grid overlay
-  ctx.strokeStyle = isNeon ? 'rgba(0, 245, 255, 0.08)' : isFlir ? 'rgba(255, 176, 32, 0.07)' : 'rgba(56, 189, 248, 0.07)';
+  // Fine tactical grid overlay with continuous subtle drift
+  const gridOff = (t * 14) % 54;
+  ctx.strokeStyle = isNeon ? 'rgba(0, 245, 255, 0.08)' : isFlir ? 'rgba(255, 176, 32, 0.07)' : 'rgba(44, 232, 245, 0.075)';
   ctx.lineWidth = 1;
-  for (let gx = 0; gx < width; gx += 54) {
+  for (let gx = -54 + gridOff; gx < width + 54; gx += 54) {
     ctx.beginPath();
     ctx.moveTo(gx, 0);
     ctx.lineTo(gx, height);
@@ -1274,15 +1275,15 @@ export function drawTacticalBallisticMap2D(
   ctx.translate(6, 9);
   ctx.beginPath();
   nePath(NATURAL_EARTH_COUNTRIES as unknown as Parameters<typeof nePath>[0]);
-  ctx.fillStyle = 'rgba(2, 5, 10, 0.75)';
+  ctx.fillStyle = 'rgba(4, 8, 14, 0.75)';
   ctx.fill();
   ctx.restore();
 
   ctx.beginPath();
   nePath(NATURAL_EARTH_COUNTRIES as unknown as Parameters<typeof nePath>[0]);
-  ctx.fillStyle = isNeon ? '#1b113d' : isFlir ? '#15202e' : '#142235';
+  ctx.fillStyle = isNeon ? '#1b113d' : isFlir ? '#15202e' : '#172330';
   ctx.fill();
-  ctx.strokeStyle = isNeon ? 'rgba(0, 245, 255, 0.42)' : isFlir ? 'rgba(255, 176, 32, 0.4)' : 'rgba(96, 165, 250, 0.38)';
+  ctx.strokeStyle = isNeon ? 'rgba(0, 245, 255, 0.42)' : isFlir ? 'rgba(255, 176, 32, 0.4)' : 'rgba(195, 212, 230, 0.42)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
@@ -1323,9 +1324,25 @@ export function drawTacticalBallisticMap2D(
   const chord = Math.max(40, Math.hypot(dx - ox, dy - oy));
   const arcHeight = Math.min(260, Math.max(95, chord * 0.44));
 
-  // Expanding concentric origin & target radar pulses
-  const origCol = isNeon ? '#00f5ff' : isFlir ? '#fbbf24' : '#f97316';
-  const destCol = isNeon ? '#ff2a85' : isFlir ? '#fef08a' : '#ef4444';
+  // Expanding concentric origin & target radar pulses + rotating radar sweep cone
+  const origCol = isNeon ? '#00f5ff' : isFlir ? '#fbbf24' : '#2CE8F5';
+  const destCol = isNeon ? '#ff2a85' : isFlir ? '#fef08a' : '#E23E3E';
+  const amberCol = '#F5C542';
+
+  const sweepAng = t * 1.45;
+  ctx.save();
+  ctx.translate(dx, dy);
+  ctx.rotate(sweepAng);
+  const sweepG = ctx.createRadialGradient(0, 0, 8, 0, 0, 130);
+  sweepG.addColorStop(0, withAlpha(origCol, 0.3));
+  sweepG.addColorStop(1, 'rgba(44, 232, 245, 0)');
+  ctx.fillStyle = sweepG;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, 130, -0.45, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 
   for (let ri = 0; ri < 3; ri++) {
     const p0 = (t * 0.65 + ri / 3) % 1;
@@ -1397,13 +1414,21 @@ export function drawTacticalBallisticMap2D(
   }
 
   ctx.save();
-  ctx.strokeStyle = isNeon ? '#00f5ff' : isFlir ? '#ffb020' : '#fb923c';
-  ctx.shadowColor = isNeon ? '#00f5ff' : '#f97316';
-  ctx.shadowBlur = 16;
-  ctx.lineWidth = 5.5;
   ctx.lineCap = 'round';
   ctx.setLineDash([18, 11]);
   ctx.lineDashOffset = -t * 72;
+  // Clean layered additive aura (replaces shadowBlur)
+  ctx.strokeStyle = withAlpha(isNeon ? '#00f5ff' : isFlir ? '#ffb020' : amberCol, 0.28);
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  arcPts.forEach(([px, py], idx) => {
+    if (idx === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+
+  ctx.strokeStyle = isNeon ? '#00f5ff' : isFlir ? '#ffb020' : destCol;
+  ctx.lineWidth = 5.5;
   ctx.beginPath();
   arcPts.forEach(([px, py], idx) => {
     if (idx === 0) ctx.moveTo(px, py);
@@ -1422,9 +1447,13 @@ export function drawTacticalBallisticMap2D(
     const ix = dx + (head[0] - dx) * ip;
     const iy = dy + (head[1] - dy) * ip;
     ctx.save();
-    ctx.strokeStyle = '#38bdf8';
-    ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 12;
+    ctx.strokeStyle = withAlpha(origCol, 0.32);
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(dx, dy);
+    ctx.lineTo(ix, iy);
+    ctx.stroke();
+    ctx.strokeStyle = origCol;
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(dx, dy);
@@ -1432,7 +1461,7 @@ export function drawTacticalBallisticMap2D(
     ctx.stroke();
     if (ip > 0.88) {
       const bp = Math.min(1, (u - 0.7) / 0.3);
-      ctx.strokeStyle = withAlpha('#fde047', 1 - bp);
+      ctx.strokeStyle = withAlpha(amberCol, 1 - bp);
       ctx.lineWidth = 5;
       ctx.beginPath();
       ctx.arc(head[0], head[1], 16 + bp * 72, 0, Math.PI * 2);
@@ -1445,7 +1474,7 @@ export function drawTacticalBallisticMap2D(
   ctx.save();
   ctx.translate(head[0], head[1]);
   ctx.rotate(headAng);
-  ctx.fillStyle = '#fde047';
+  ctx.fillStyle = amberCol;
   ctx.strokeStyle = '#090d16';
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -1509,17 +1538,17 @@ export function drawTacticalBallisticMap2D(
   const panelX = (width - panelW) * 0.5;
   const panelY = height > width ? 1380 : height - 150;
 
-  ctx.fillStyle = 'rgba(7, 11, 20, 0.92)';
+  ctx.fillStyle = 'rgba(13, 19, 26, 0.94)';
   ctx.beginPath();
   ctx.roundRect(panelX, panelY, panelW, panelH, 12);
   ctx.fill();
-  ctx.strokeStyle = isNeon ? '#00f5ff' : 'rgba(249, 115, 22, 0.72)';
+  ctx.strokeStyle = isNeon ? '#00f5ff' : 'rgba(195, 212, 230, 0.45)';
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
   ctx.textBaseline = 'middle';
   ctx.font = '800 22px "JetBrains Mono", monospace';
-  ctx.fillStyle = '#fb923c';
+  ctx.fillStyle = '#2CE8F5';
   ctx.textAlign = 'left';
   ctx.fillText(`RANGE: ${distStr} KM`, panelX + 26, panelY + panelH * 0.5 + 1);
 
@@ -1527,7 +1556,7 @@ export function drawTacticalBallisticMap2D(
   ctx.textAlign = 'center';
   ctx.fillText(`${orig.iso} → ${dest.iso}`, panelX + panelW * 0.52, panelY + panelH * 0.5 + 1);
 
-  ctx.fillStyle = outcomeVariant === 'intercepted' ? '#38bdf8' : '#fde047';
+  ctx.fillStyle = outcomeVariant === 'intercepted' ? '#2CE8F5' : '#F5C542';
   ctx.textAlign = 'right';
   ctx.fillText(`T+ ${mm}:${ss}`, panelX + panelW - 26, panelY + panelH * 0.5 + 1);
 

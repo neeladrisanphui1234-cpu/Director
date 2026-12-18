@@ -70,6 +70,14 @@ export function isThreeStageScene(
     sceneId === 'ESCALATION_METER' ||
     sceneId === 'SILO_HATCH_UNSEAL' ||
     sceneId === 'VIDEO_CLIP' ||
+    sceneId === 'BREAKING_NEWS_BROADCAST' ||
+    sceneId === 'TICKER_FLASH_CRASH' ||
+    sceneId === 'STOCK_MARKET_CRASH_BOARD' ||
+    sceneId === 'CYBER_OPS_WALL' ||
+    sceneId === 'DEFCON_BOARD_FLIP' ||
+    sceneId === 'TIMELINE_WAR_CALENDAR' ||
+    sceneId === 'AIS_TRANSPONDER_DARK' ||
+    sceneId === 'SWIFT_BANK_CUTOFF' ||
     sceneId.startsWith('NEWSPAPER_') ||
     sceneId.startsWith('MAP_')
   ) {
@@ -155,7 +163,7 @@ function renderWithBloom(
   w: number,
   h: number,
 ): void {
-  if (composerDisabled) {
+  if (composerDisabled || w <= 240 || h <= 240) {
     renderer.render(scene, camera);
     return;
   }
@@ -4381,24 +4389,28 @@ function renderUniversalArchetype3D(
     return;
   }
 
-  // 8. ArchetypeKind Fallback Staging (guarantees all 173 scenes render in 3D)
+  // 8. ArchetypeKind Fallback Staging (covers all catalog archetypes in 3D)
   const arch = def?.archetype ?? 'armor_mountain';
-  if (arch === 'air_orbital') {
+  if (arch === 'orbital') {
+    renderSatelliteReconOrbit3D(stage, t, u, cameraPreset);
+  } else if (arch === 'subsea') {
+    renderSubmarineTorpedoAmbush3D(stage, t, u, cameraPreset);
+  } else if (arch === 'air_orbital') {
     renderJetDogfight3D(stage, t, u, themes, cameraPreset);
-  } else if (arch === 'naval_chokepoint') {
+  } else if (arch === 'naval_chokepoint' || arch === 'ww2_pacific') {
     renderDestroyerCiwsIntercept3D(stage, t, u, dur, themes, cameraPreset);
-  } else if (arch === 'armor_mountain') {
+  } else if (arch === 'armor_mountain' || arch === 'ww2_europe' || arch === 'coldwar') {
     renderTankDuelDesert3D(stage, t, u, dur, themes, era, cameraPreset);
-  } else if (arch === 'spec_ops_urban') {
+  } else if (arch === 'spec_ops_urban' || arch === 'cyber_city') {
     renderFpsBreachAndNightSquad3D(stage, t, u, cameraPreset);
-  } else if (arch === 'cyber_economy') {
+  } else if (arch === 'cyber_economy' || arch === 'cleanroom') {
     stage.powerGridGroup.visible = true;
     stage.urbanRig.root.visible = true;
     stage.camera.position.set(8, 6.2, 12);
     stage.camera.lookAt(0, 4.2, -4);
   } else if (arch === 'border_flag') {
     renderCityCaptureFlagRaise3D(stage, t, u, themes, era, cameraPreset);
-  } else if (arch === 'war_room_palace') {
+  } else if (arch === 'war_room_palace' || arch === 'war_room_speech') {
     stage.bunkerGateGroup.visible = true;
     stage.camera.position.set(4, 3.8, 12);
     stage.camera.lookAt(0, 2.2, 0);
@@ -4429,7 +4441,12 @@ export function renderThreeStageFrame(
     return false;
   }
 
-  const stage = getOrCreateWorld();
+  try {
+    const gl = renderer.getContext();
+    if (!gl || gl.isContextLost()) {
+      return false;
+    }
+    const stage = getOrCreateWorld();
   const safeDur = Math.max(0.5, dur);
   const u = clamp01(t / safeDur);
   const era = opts.era ?? 'MODERN';
@@ -4505,7 +4522,12 @@ export function renderThreeStageFrame(
     stage.camera.position.z += opts.camOffset[2] || 0;
   }
 
-  renderWithBloom(renderer, stage.scene, stage.camera, w, h);
-  targetCtx.drawImage(renderer.domElement, 0, 0, w, h);
-  return true;
+    renderer.setClearColor(fogColor, 1);
+    renderer.clear(true, true, true);
+    renderWithBloom(renderer, stage.scene, stage.camera, w, h);
+    targetCtx.drawImage(renderer.domElement, 0, 0, w, h);
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -1,5 +1,10 @@
 import { SoundEngine } from '../audio/SoundEngine';
 import { BattleEngine, WORLD_W } from '../sim/BattleEngine';
+import {
+  getContinuousCampaignSpec,
+  isContinuousCampaignSceneId,
+} from '../sim/continuousCampaigns';
+import type { ContinuousCampaignId } from '../sim/KargilLevel';
 import { BattleRenderer } from '../sim/Renderer';
 import { SCENARIOS } from '../sim/scenarios';
 import { isForgeSceneId, parseForgeSceneId, type SceneId } from '../sim/sceneCatalog';
@@ -51,6 +56,22 @@ function withSlotRng<T>(slot: LiveSimSlot, fn: () => T): T {
   const origRandom = Math.random;
   Math.random = () => {
     let t = (slot.rngState = (slot.rngState + 0x6d2b79f5) | 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  try {
+    return fn();
+  } finally {
+    Math.random = origRandom;
+  }
+}
+
+function withRenderFrameRng<T>(slot: LiveSimSlot, simTimeSec: number, fn: () => T): T {
+  const origRandom = Math.random;
+  let frameSeed = (hashKey(slot.key) ^ Math.imul(Math.round(simTimeSec * 60), 0x9e3779b1)) >>> 0;
+  Math.random = () => {
+    let t = (frameSeed = (frameSeed + 0x6d2b79f5) | 0);
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
@@ -354,13 +375,19 @@ function initializeSlot(slot: LiveSimSlot): void {
         break;
       }
 
+      case 'SIM_KARGIL_1999':
+      case 'SIM_LONGEWALA_1971': {
+        engine.startContinuousLevel(sceneId);
+        break;
+      }
+
       default:
         stepSeconds(slot, 1.8);
         break;
     }
 
     if (slot.cameraMode) {
-      engine.setCameraMode(slot.cameraMode);
+      engine.setCameraMode(slot.cameraMode, { instant: true });
     }
     if (slot.grade === 'NVG_GREEN') {
       engine.setOpticsMode('NVG_GREEN');
@@ -498,40 +525,65 @@ export function renderLiveSimScene(
   );
   const targetSimT = resolveTargetSimTime(sceneId, t, effectiveDuration);
 
-  // If scrubbed backward or looped back to start, deterministically reset & step forward
-  if (targetSimT + 0.008 < slot.simT) {
-    initializeSlot(slot);
-  }
-
-  const delta = targetSimT - slot.simT;
-  if (delta > 0.004) {
-    const steps = Math.min(600, Math.max(1, Math.round(delta / SIM_STEP_DT)));
-    withSlotRng(slot, () => {
-      for (let i = 0; i < steps; i++) {
-        slot.engine.update(SIM_STEP_DT);
-        slot.stepCount += 1;
-        if (slot.stepCount % 30 === 0) {
-          ensureFrontlineChaos(slot.engine, slot.sceneId);
+  const continuousSpec = getContinuousCampaignSpec(sceneId);
+  if (continuousSpec) {
+    const clampedContinuousT = Math.max(0, Math.min(continuousSpec.durationSec, targetSimT));
+    const targetSteps = Math.max(0, Math.round(clampedContinuousT / SIM_STEP_DT));
+    if (targetSteps < slot.stepCount) {
+      initializeSlot(slot);
+    }
+    const stepsNeeded = targetSteps - slot.stepCount;
+    if (stepsNeeded > 0) {
+      withSlotRng(slot, () => {
+        for (let i = 0; i < stepsNeeded; i++) {
+          slot.engine.update(SIM_STEP_DT);
+          slot.stepCount += 1;
         }
-      }
-    });
-    slot.simT = targetSimT;
+      });
+    }
+    slot.simT = slot.stepCount * SIM_STEP_DT;
+  } else {
+    // If scrubbed backward or looped back to start, deterministically reset & step forward
+    if (targetSimT + 0.008 < slot.simT) {
+      initializeSlot(slot);
+    }
+
+    const delta = targetSimT - slot.simT;
+    if (delta > 0.004) {
+      const steps = Math.min(600, Math.max(1, Math.round(delta / SIM_STEP_DT)));
+      withSlotRng(slot, () => {
+        for (let i = 0; i < steps; i++) {
+          slot.engine.update(SIM_STEP_DT);
+          slot.stepCount += 1;
+          if (slot.stepCount % 30 === 0) {
+            ensureFrontlineChaos(slot.engine, slot.sceneId);
+          }
+        }
+      });
+      slot.simT = targetSimT;
+    }
   }
 
   const cw = ctx.canvas.width || 1080;
   const ch = ctx.canvas.height || 1920;
-  if (cw <= ch) {
-    slot.renderer.render(ctx, slot.engine);
+  if (cw <= ch || continuousSpec) {
+    withRenderFrameRng(slot, targetSimT, () => {
+      slot.renderer.render(ctx, slot.engine);
+    });
     return;
   }
 
   const stage = getWidescreenStage();
   if (!stage) {
-    slot.renderer.render(ctx, slot.engine);
+    withRenderFrameRng(slot, targetSimT, () => {
+      slot.renderer.render(ctx, slot.engine);
+    });
     return;
   }
 
-  slot.renderer.render(stage.ctx, slot.engine);
+  withRenderFrameRng(slot, targetSimT, () => {
+    slot.renderer.render(stage.ctx, slot.engine);
+  });
 
   // Focal action band crop (y=250..1470 from 1080x1920) centered cleanly in 1920x1080
   // with seamless horizontal edge-bleed flanks (no black pillarbars)
@@ -561,4 +613,54 @@ export function renderLiveSimScene(
   }
   ctx.drawImage(stage.canvas, 0, sy, 1080, sh, destX, 0, destW, ch);
   ctx.restore();
+}
+
+export interface KargilLiveTelemetry {
+  campaignId: ContinuousCampaignId;
+  timeSec: number;
+  camX: number;
+  camY: number;
+  zoom: number;
+  timeScale: number;
+  activeUnits: number;
+  lgbReleased: boolean;
+  laserLocked: boolean;
+}
+
+export function getKargilLiveTelemetry(
+  cacheTag = 'preview',
+  campaignId?: ContinuousCampaignId,
+): KargilLiveTelemetry | null {
+  let picked: LiveSimSlot | null = null;
+  for (const [, slot] of slotCache) {
+    if (!isContinuousCampaignSceneId(slot.sceneId)) continue;
+    if (campaignId && slot.sceneId !== campaignId) continue;
+    if (slot.key.startsWith(`${cacheTag}|`)) {
+      picked = slot;
+      break;
+    }
+    if (!picked || slot.lastUsed > picked.lastUsed) {
+      picked = slot;
+    }
+  }
+  if (!picked || !isContinuousCampaignSceneId(picked.sceneId)) return null;
+  const spec = getContinuousCampaignSpec(picked.sceneId);
+  if (!spec) return null;
+  const e = picked.engine;
+  const inSlowMo =
+    e.kargilTime >= spec.slowMoStartSec && e.kargilTime <= spec.slowMoEndSec;
+  const lead = e.units.find((u) => u.kargilRole === 'mirage_lead');
+  return {
+    campaignId: picked.sceneId,
+    timeSec: e.kargilTime,
+    camX: e.camera.x,
+    camY: e.camera.y,
+    zoom: e.camera.zoom,
+    timeScale: inSlowMo ? spec.slowMoScale : 1,
+    activeUnits: e.units.filter((u) => u.alive).length,
+    lgbReleased: lead
+      ? lead.carriedOrdnance === null
+      : e.kargilTime >= spec.ordnanceReleaseSec,
+    laserLocked: e.kargilLaser.active,
+  };
 }

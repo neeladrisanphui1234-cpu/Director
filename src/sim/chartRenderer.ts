@@ -189,18 +189,20 @@ export function renderAnimatedChartBeat(
   const isFlir = stylePreset === 'FLIR_RECON';
   const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
 
-  const bgTop = isNeon ? '#0b0320' : isFlir ? '#04070b' : isWarDoc ? '#14171c' : '#0a0f18';
-  const bgBot = isNeon ? '#160738' : isFlir ? '#0a1017' : isWarDoc ? '#0d1014' : '#05080e';
-  const cardBg = isNeon ? '#13072e' : isFlir ? '#0d141d' : isWarDoc ? '#1b2027' : '#101826';
-  const accentBlue = isNeon ? '#00f5ff' : isFlir ? '#fde047' : themes.blue.primary || '#38bdf8';
-  const accentRed = isNeon ? '#ff2a85' : isFlir ? '#f97316' : themes.red.primary || '#ef4444';
-  const accentGold = isNeon ? '#facc15' : isFlir ? '#fbbf24' : '#f5b82e';
-  const inkStroke = isNeon ? '#00f5ff' : '#090d16';
+  const bgTop = isNeon ? '#0b0320' : isFlir ? '#04070b' : isWarDoc ? '#14171c' : '#0D131A';
+  const bgBot = isNeon ? '#160738' : isFlir ? '#0a1017' : isWarDoc ? '#0d1014' : '#19222D';
+  const cardBg = isNeon ? '#13072e' : isFlir ? '#0d141d' : isWarDoc ? '#1b2027' : '#131C26';
+  const accentBlue = isNeon ? '#00f5ff' : isFlir ? '#fde047' : '#2CE8F5';
+  const accentRed = isNeon ? '#ff2a85' : isFlir ? '#f97316' : '#E23E3E';
+  const accentGold = isNeon ? '#facc15' : isFlir ? '#fbbf24' : '#F5C542';
+  const inkStroke = isNeon ? '#00f5ff' : '#080C12';
+  const steelRim = isNeon ? 'rgba(0,245,255,0.48)' : isFlir ? 'rgba(251,191,36,0.42)' : 'rgba(195,212,230,0.38)';
 
   ctx.save();
-  // 1. Tactical Motion-Graphics Background + Dual-Tier Depth Grid
+  // 1. Tactical Motion-Graphics Background (#0D131A -> #26323F) + Dual-Tier Depth Grid
   const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
   bgGrad.addColorStop(0, bgTop);
+  bgGrad.addColorStop(0.55, isNeon ? '#12052c' : isFlir ? '#070c12' : '#202B37');
   bgGrad.addColorStop(1, bgBot);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
@@ -285,10 +287,15 @@ export function renderAnimatedChartBeat(
 
   ctx.save();
   ctx.globalAlpha = enterP;
-  ctx.shadowColor = 'rgba(0,0,0,0.68)';
-  ctx.shadowBlur = 42;
-  ctx.shadowOffsetY = 20;
-  ctx.fillStyle = withAlpha(cardBg, 0.9);
+  // Clean layered drop-shadow & beveled steel card body (zero expensive shadowBlur)
+  ctx.fillStyle = 'rgba(4, 7, 12, 0.56)';
+  ctx.beginPath();
+  ctx.roundRect(cardX + 10, cardY + 14, cardW, cardH, 20);
+  ctx.fill();
+  const cardGrad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
+  cardGrad.addColorStop(0, isNeon ? 'rgba(22, 9, 52, 0.94)' : isFlir ? 'rgba(13, 20, 29, 0.94)' : 'rgba(24, 34, 46, 0.94)');
+  cardGrad.addColorStop(1, withAlpha(cardBg, 0.96));
+  ctx.fillStyle = cardGrad;
   ctx.beginPath();
   ctx.roundRect(cardX, cardY, cardW, cardH, 20);
   ctx.fill();
@@ -310,17 +317,26 @@ export function renderAnimatedChartBeat(
   cardBotShade.addColorStop(1, 'rgba(0,0,0,0.34)');
   ctx.fillStyle = cardBotShade;
   ctx.fillRect(cardX, cardY + cardH - 80, cardW, 80);
+
+  // Subtle continuous telemetry sweep band inside card
+  const sweepY = cardY + ((t * 110) % (cardH + 80)) - 40;
+  const sweepGrad = ctx.createLinearGradient(0, sweepY - 24, 0, sweepY + 24);
+  sweepGrad.addColorStop(0, 'rgba(44,232,245,0)');
+  sweepGrad.addColorStop(0.5, withAlpha(accentBlue, 0.045));
+  sweepGrad.addColorStop(1, 'rgba(44,232,245,0)');
+  ctx.fillStyle = sweepGrad;
+  ctx.fillRect(cardX, sweepY - 24, cardW, 48);
   ctx.restore();
 
-  // Borderlands bold ink frame + inner specular bevel + corner reticle brackets
+  // Bold ink outer frame + crisp steel rim bevel + corner reticle brackets
   ctx.strokeStyle = inkStroke;
   ctx.lineWidth = isNeon ? 3.5 : 5;
   ctx.beginPath();
   ctx.roundRect(cardX, cardY, cardW, cardH, 20);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = steelRim;
+  ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.roundRect(cardX + 3, cardY + 3, cardW - 6, cardH - 6, 17);
   ctx.stroke();
@@ -373,12 +389,22 @@ export function renderAnimatedChartBeat(
   if (spec.kind === 'escalation_meter') {
     const targetLevel = Math.max(5, Math.min(100, spec.level ?? 78));
     const animP = easeOutCubic(progressNorm);
-    const currentLevel = targetLevel * animP;
+    const liveFlutter = progressNorm > 0.72 ? Math.sin(t * 7.5) * 0.65 : 0;
+    const currentLevel = Math.max(0, Math.min(100, targetLevel * animP + liveFlutter));
     const gCx = isLandscape ? cardX + cardW * 0.28 : cardX + cardW * 0.5;
     const gCy = isLandscape ? contentTop + 265 : contentTop + 310;
     const radius = isLandscape ? 210 : 250;
 
-    // Background gauge arc
+    // Continuous pulsing concentric radar ring behind gauge pivot
+    const pulseR = ((t * 95) % (radius * 0.85)) + 32;
+    const pulseAlpha = Math.max(0, 1 - pulseR / (radius * 0.95)) * 0.34;
+    ctx.strokeStyle = withAlpha(currentLevel > 70 ? accentRed : accentBlue, pulseAlpha);
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(gCx, gCy, pulseR, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    // Background gauge arc with subtle steel bezel rim
     ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
     ctx.lineWidth = isLandscape ? 36 : 42;
@@ -389,8 +415,8 @@ export function renderAnimatedChartBeat(
     // Segmented DEFCON / Escalation gradient arc + additive outer glow aura
     const arcEnd = Math.PI + Math.PI * (currentLevel / 100);
     const arcGrad = ctx.createLinearGradient(gCx - radius, gCy, gCx + radius, gCy);
-    arcGrad.addColorStop(0, '#22c55e');
-    arcGrad.addColorStop(0.5, '#f59e0b');
+    arcGrad.addColorStop(0, accentBlue);
+    arcGrad.addColorStop(0.5, accentGold);
     arcGrad.addColorStop(1, accentRed);
 
     ctx.save();
@@ -409,7 +435,7 @@ export function renderAnimatedChartBeat(
     ctx.stroke();
 
     // Tick marks along outer arc
-    ctx.strokeStyle = 'rgba(248,250,252,0.35)';
+    ctx.strokeStyle = 'rgba(205,220,236,0.42)';
     ctx.lineWidth = 3;
     for (let s = 0; s <= 10; s++) {
       const a = Math.PI + (s / 10) * Math.PI;
@@ -625,6 +651,26 @@ export function renderAnimatedChartBeat(
       ctx.stroke();
     });
     ctx.restore();
+
+    // Continuous vertical telemetry scan cursor & active pulse halo so late frames stay dynamic
+    const scanFrac = (t * 0.42) % 1;
+    const scanX = plotX + scanFrac * plotW;
+    ctx.strokeStyle = withAlpha(accentBlue, 0.42);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(scanX, plotY);
+    ctx.lineTo(scanX, plotY + plotH);
+    ctx.stroke();
+
+    const lastPt = pts[pts.length - 1];
+    if (animP > 0.85 && lastPt) {
+      const rPulse = 16 + ((t * 32) % 28);
+      ctx.strokeStyle = withAlpha(accentGold, Math.max(0, 0.72 * (1 - (rPulse - 16) / 28)));
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(lastPt.x, lastPt.y, rPulse, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     pts.forEach((pt) => {
       ctx.textAlign = 'center';
