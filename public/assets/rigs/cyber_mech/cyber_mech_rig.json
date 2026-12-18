@@ -1,0 +1,35 @@
+{
+  "rigId": "cyber_mech",
+  "parts": {
+    "legs": "mech_legs.png",
+    "torso": "mech_torso.png",
+    "cannon": "mech_cannon.png",
+    "missilePod": "mech_missile_pod.png"
+  },
+  "pivots": {
+    "waistOnLegs": [
+      0.5,
+      0.08
+    ],
+    "waistOnTorso": [
+      0.52,
+      0.92
+    ],
+    "armSocketOnTorso": [
+      0.22,
+      0.44
+    ],
+    "cannonAnchor": [
+      0.1,
+      0.52
+    ],
+    "muzzleAnchor": [
+      0.98,
+      0.45
+    ],
+    "shoulderPodOnTorso": [
+      0.3,
+      0.14
+    ]
+  }
+}

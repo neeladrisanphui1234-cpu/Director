@@ -1,0 +1,18 @@
+{
+  "id": "howitzer_155",
+  "version": 1,
+  "drawOrder": [
+    "howitzer_hull",
+    "howitzer_barrel",
+    "howitzer_turret"
+  ],
+  "parts": {
+    "howitzer_hull": "public/assets/rigs/howitzer_155/howitzer_hull.png",
+    "howitzer_turret": "public/assets/rigs/howitzer_155/howitzer_turret.png",
+    "howitzer_barrel": "public/assets/rigs/howitzer_155/howitzer_barrel.png"
+  },
+  "barrelPivot": [
+    0.95,
+    0.5
+  ]
+}

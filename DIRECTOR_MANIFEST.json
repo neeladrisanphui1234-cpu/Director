@@ -1,0 +1,328 @@
+{
+  "project": "Compute & Iron / Director",
+  "style_handle": "@compute_iron_tactical",
+  "generated_date": "2026-12-18",
+  "packs": [
+    {
+      "file": "director_3camps_rigs_pack.zip",
+      "bytes": 4724140,
+      "status": "ACTIVE",
+      "file_count": 12,
+      "pngs": 9,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_3d_core_patch.zip",
+      "bytes": 80446,
+      "status": "ACTIVE",
+      "file_count": 3,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 3
+    },
+    {
+      "file": "director_3d_full_suite_patch.zip",
+      "bytes": 83286,
+      "status": "ACTIVE",
+      "file_count": 3,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 3
+    },
+    {
+      "file": "director_batch2_batch3_rigs.zip",
+      "bytes": 6723066,
+      "status": "ACTIVE",
+      "file_count": 20,
+      "pngs": 14,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_bonus_keyframes_cw_cyber_ww2_9x16.zip",
+      "bytes": 7054653,
+      "status": "ACTIVE",
+      "file_count": 3,
+      "pngs": 3,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_coalition_outcomes_patch.zip",
+      "bytes": 231688,
+      "status": "ACTIVE",
+      "file_count": 4,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 4
+    },
+    {
+      "file": "director_code_batch_mw4_45pngs.zip",
+      "bytes": 265892,
+      "status": "SUPERSEDED_BY_V2_SKIP",
+      "file_count": 4,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 4
+    },
+    {
+      "file": "director_code_batch_mw4_45pngs_v2.zip",
+      "bytes": 266102,
+      "status": "ACTIVE",
+      "file_count": 4,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 4
+    },
+    {
+      "file": "director_coldwar_pack_8_pngs.zip",
+      "bytes": 1524780,
+      "status": "ACTIVE",
+      "file_count": 8,
+      "pngs": 8,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_cyberpunk_scifi_8_pngs.zip",
+      "bytes": 1452187,
+      "status": "ACTIVE",
+      "file_count": 8,
+      "pngs": 8,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_env_parallax_pack.zip",
+      "bytes": 5061256,
+      "status": "ACTIVE",
+      "file_count": 4,
+      "pngs": 4,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_exploded_rigs_tiger_mech.zip",
+      "bytes": 1061474,
+      "status": "ACTIVE",
+      "file_count": 9,
+      "pngs": 7,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_final_9_pngs.zip",
+      "bytes": 7943150,
+      "status": "ACTIVE",
+      "file_count": 9,
+      "pngs": 9,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_flag_override_wiring.zip",
+      "bytes": 26882,
+      "status": "ACTIVE",
+      "file_count": 2,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 2
+    },
+    {
+      "file": "director_full_engine_v2_patch.zip",
+      "bytes": 232069,
+      "status": "ACTIVE",
+      "file_count": 4,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 4
+    },
+    {
+      "file": "director_hero_rigs_t90_sam.zip",
+      "bytes": 3026804,
+      "status": "ACTIVE",
+      "file_count": 8,
+      "pngs": 6,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_missing_2_files.zip",
+      "bytes": 39924,
+      "status": "ACTIVE",
+      "file_count": 2,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 2
+    },
+    {
+      "file": "director_modern_batch2_19_pngs.zip",
+      "bytes": 2122541,
+      "status": "ACTIVE",
+      "file_count": 21,
+      "pngs": 19,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_modern_military_14_pngs.zip",
+      "bytes": 2823632,
+      "status": "ACTIVE",
+      "file_count": 14,
+      "pngs": 14,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_movable_outcomes_patch.zip",
+      "bytes": 261998,
+      "status": "ACTIVE",
+      "file_count": 4,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 4
+    },
+    {
+      "file": "director_newspaper_patch.zip",
+      "bytes": 60675,
+      "status": "ACTIVE",
+      "file_count": 4,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 4
+    },
+    {
+      "file": "director_next3_storyboard_keyframes_9x16.zip",
+      "bytes": 6660973,
+      "status": "ACTIVE",
+      "file_count": 3,
+      "pngs": 3,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_orbital_coldwar_scenes_pack.zip",
+      "bytes": 152426,
+      "status": "ACTIVE",
+      "file_count": 4,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 4
+    },
+    {
+      "file": "director_orbital_subsea_euv_8_pngs.zip",
+      "bytes": 1659518,
+      "status": "ACTIVE",
+      "file_count": 8,
+      "pngs": 8,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_pass3_6module_split.zip",
+      "bytes": 236249,
+      "status": "ACTIVE",
+      "file_count": 7,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 7
+    },
+    {
+      "file": "director_rigloader_full_all_packs.zip",
+      "bytes": 5982,
+      "status": "ACTIVE",
+      "file_count": 1,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 1
+    },
+    {
+      "file": "director_rigloader_specops_ww2_cyber.zip",
+      "bytes": 5086,
+      "status": "SUPERSEDED_BY_FULL_ALL_PACKS",
+      "file_count": 1,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 1
+    },
+    {
+      "file": "director_sfx_pack.zip",
+      "bytes": 4615614,
+      "status": "ACTIVE",
+      "file_count": 63,
+      "pngs": 0,
+      "wavs": 61,
+      "ts_files": 0
+    },
+    {
+      "file": "director_sfx_ww2_cyber_orbital_pack.zip",
+      "bytes": 936473,
+      "status": "ACTIVE",
+      "file_count": 9,
+      "pngs": 0,
+      "wavs": 9,
+      "ts_files": 0
+    },
+    {
+      "file": "director_soldier_modular_rig_12parts.zip",
+      "bytes": 534942,
+      "status": "ACTIVE",
+      "file_count": 13,
+      "pngs": 12,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_specops_modular_rig_12parts.zip",
+      "bytes": 511147,
+      "status": "ACTIVE",
+      "file_count": 13,
+      "pngs": 12,
+      "wavs": 0,
+      "ts_files": 0
+    },
+    {
+      "file": "director_universal_3d_patch.zip",
+      "bytes": 86133,
+      "status": "ACTIVE",
+      "file_count": 3,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 3
+    },
+    {
+      "file": "director_v2_upgrade_patch.zip",
+      "bytes": 210530,
+      "status": "ACTIVE",
+      "file_count": 8,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 8
+    },
+    {
+      "file": "director_ww2_cyber_scenes_pack.zip",
+      "bytes": 153890,
+      "status": "ACTIVE",
+      "file_count": 4,
+      "pngs": 0,
+      "wavs": 0,
+      "ts_files": 4
+    },
+    {
+      "file": "director_ww2_pack_10_pngs.zip",
+      "bytes": 1289931,
+      "status": "ACTIVE",
+      "file_count": 10,
+      "pngs": 10,
+      "wavs": 0,
+      "ts_files": 0
+    }
+  ],
+  "active_totals": {
+    "active_zips": 33,
+    "png_entries_in_active_zips": 146,
+    "wav_entries_in_active_zips": 70,
+    "ts_entries_in_active_zips": 57
+  }
+}

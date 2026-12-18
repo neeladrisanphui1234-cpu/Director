@@ -1,0 +1,156 @@
+{
+  "id": "specops_nvg",
+  "version": 1,
+  "drawOrder": [
+    "backpack",
+    "arm_rear_upper",
+    "arm_rear_lower",
+    "leg_rear_upper",
+    "leg_rear_lower",
+    "torso",
+    "head_nvg",
+    "leg_front_upper",
+    "leg_front_lower",
+    "weapon_suppressed",
+    "arm_front_upper",
+    "arm_front_lower"
+  ],
+  "parts": {
+    "head_nvg": {
+      "file": "public/assets/rigs/specops/head_nvg.png",
+      "size": [
+        188,
+        185
+      ],
+      "pivot": [
+        0.45,
+        0.88
+      ]
+    },
+    "torso": {
+      "file": "public/assets/rigs/specops/torso.png",
+      "size": [
+        203,
+        242
+      ],
+      "pivot": [
+        0.5,
+        0.82
+      ]
+    },
+    "backpack": {
+      "file": "public/assets/rigs/specops/backpack.png",
+      "size": [
+        168,
+        193
+      ],
+      "pivot": [
+        0.85,
+        0.5
+      ]
+    },
+    "weapon_suppressed": {
+      "file": "public/assets/rigs/specops/weapon_suppressed.png",
+      "size": [
+        370,
+        147
+      ],
+      "pivot": [
+        0.32,
+        0.52
+      ],
+      "muzzleAnchor": [
+        0.98,
+        0.33
+      ]
+    },
+    "arm_front_upper": {
+      "file": "public/assets/rigs/specops/arm_front_upper.png",
+      "size": [
+        122,
+        164
+      ],
+      "pivot": [
+        0.62,
+        0.18
+      ]
+    },
+    "arm_front_lower": {
+      "file": "public/assets/rigs/specops/arm_front_lower.png",
+      "size": [
+        239,
+        151
+      ],
+      "pivot": [
+        0.16,
+        0.3
+      ]
+    },
+    "arm_rear_upper": {
+      "file": "public/assets/rigs/specops/arm_rear_upper.png",
+      "size": [
+        122,
+        163
+      ],
+      "pivot": [
+        0.45,
+        0.18
+      ]
+    },
+    "arm_rear_lower": {
+      "file": "public/assets/rigs/specops/arm_rear_lower.png",
+      "size": [
+        217,
+        90
+      ],
+      "pivot": [
+        0.16,
+        0.3
+      ]
+    },
+    "leg_front_upper": {
+      "file": "public/assets/rigs/specops/leg_front_upper.png",
+      "size": [
+        143,
+        226
+      ],
+      "pivot": [
+        0.55,
+        0.12
+      ]
+    },
+    "leg_front_lower": {
+      "file": "public/assets/rigs/specops/leg_front_lower.png",
+      "size": [
+        127,
+        251
+      ],
+      "pivot": [
+        0.42,
+        0.1
+      ]
+    },
+    "leg_rear_upper": {
+      "file": "public/assets/rigs/specops/leg_rear_upper.png",
+      "size": [
+        126,
+        223
+      ],
+      "pivot": [
+        0.5,
+        0.12
+      ]
+    },
+    "leg_rear_lower": {
+      "file": "public/assets/rigs/specops/leg_rear_lower.png",
+      "size": [
+        133,
+        236
+      ],
+      "pivot": [
+        0.42,
+        0.1
+      ]
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "t14_armata",
+  "version": 1,
+  "drawOrder": [
+    "t14_hull",
+    "t14_barrel",
+    "t14_turret"
+  ],
+  "parts": {
+    "t14_hull": "public/assets/rigs/t14_armata/t14_hull.png",
+    "t14_turret": "public/assets/rigs/t14_armata/t14_turret.png",
+    "t14_barrel": "public/assets/rigs/t14_armata/t14_barrel.png"
+  },
+  "barrelPivot": [
+    0.04,
+    0.5
+  ]
+}

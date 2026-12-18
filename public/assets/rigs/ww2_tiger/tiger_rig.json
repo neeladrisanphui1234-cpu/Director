@@ -1,0 +1,30 @@
+{
+  "rigId": "ww2_tiger",
+  "parts": {
+    "hull": "tiger_hull.png",
+    "turret": "tiger_turret.png",
+    "barrel": "tiger_barrel.png"
+  },
+  "pivots": {
+    "turretRingOnHull": [
+      0.51,
+      0.24
+    ],
+    "turretAnchor": [
+      0.48,
+      0.9
+    ],
+    "mantletOnTurret": [
+      0.92,
+      0.55
+    ],
+    "barrelAnchor": [
+      0.06,
+      0.5
+    ],
+    "muzzleAnchor": [
+      0.98,
+      0.5
+    ]
+  }
+}
