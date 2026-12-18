@@ -16,9 +16,9 @@
 import {
   drawCleanMattePlate,
   getCyberpunkAssetImage,
-  getSpecOpsRigImages,
   type CyberpunkAssetKey,
 } from '../rigLoader';
+import { drawSpecOpsRig } from '../rigRenderers';
 
 export const CYBER_PALETTE = {
   ink: '#0F131A',
@@ -249,75 +249,18 @@ export const CYBERPUNK_FRONTLINE_SCENES = {
     c.fillStyle = '#121815';
     c.fillRect(0, 1140, 1080, 780);
 
-    // Assemble articulated 12-part SpecOps rig when loaded
-    const rig = getSpecOpsRigImages();
-    const bob = Math.sin(t * 6.5) * 8;
-    const stride = Math.sin(t * 6.5) * 0.28;
+    // Verified 12-part SpecOps NVG rig (locked hip/knee/neck/shoulder/grip pivots)
     const cx = 420;
     const baseY = 1355;
-
-    drawGroundShadow(c, cx, baseY + 6, 95, 18, 0.62);
-
-    if (rig) {
-      c.save();
-      c.translate(cx, baseY - 210 + bob);
-      const scale = 2.05;
-      c.scale(scale, scale);
-
-      // Rear leg
-      c.save();
-      c.translate(-8, 12);
-      c.rotate(-stride);
-      c.drawImage(rig.legRearUpper, -16, 0, 32, 48);
-      c.translate(0, 42);
-      c.rotate(Math.max(0, stride * 0.7));
-      c.drawImage(rig.legRearLower, -14, 0, 28, 48);
-      c.restore();
-
-      // Rear arm
-      c.save();
-      c.translate(-12, -52);
-      c.rotate(0.25 + stride * 0.25);
-      c.drawImage(rig.armRearUpper, -12, 0, 24, 38);
-      c.restore();
-
-      // Backpack behind torso
-      c.drawImage(rig.backpack, -38, -60, 34, 58);
-
-      // Front leg
-      c.save();
-      c.translate(8, 12);
-      c.rotate(stride);
-      c.drawImage(rig.legFrontUpper, -16, 0, 32, 48);
-      c.translate(0, 42);
-      c.rotate(Math.max(0, -stride * 0.7));
-      c.drawImage(rig.legFrontLower, -14, 0, 28, 48);
-      c.restore();
-
-      // Torso
-      c.drawImage(rig.torso, -28, -64, 56, 84);
-
-      // NVG Head
-      c.drawImage(rig.headNvg, -20, -104, 42, 44);
-
-      // Front arm + suppressed carbine
-      c.save();
-      c.translate(10, -50);
-      c.rotate(-0.18 + Math.sin(t * 2.1) * 0.03);
-      c.drawImage(rig.armFrontUpper, -10, 0, 24, 36);
-      c.drawImage(rig.weaponSuppressed, 0, -2, 86, 36);
-      // Faint green IR laser beam
-      c.strokeStyle = 'rgba(84,255,126,0.68)';
-      c.lineWidth = 1.6;
-      c.beginPath();
-      c.moveTo(84, 12);
-      c.lineTo(310, 12);
-      c.stroke();
-      c.restore();
-
-      c.restore();
-    } else {
-      // Fallback if still preloading
+    const drew = drawSpecOpsRig(c, cx, baseY, {
+      scale: 0.72,
+      t,
+      stride: 0.35,
+      aimDeg: -4 + Math.sin(t * 2.1) * 1.5,
+      showIrLaser: true,
+    });
+    if (!drew) {
+      drawGroundShadow(c, cx, baseY + 6, 95, 18, 0.62);
       drawCyberSprite(c, 'soldierVisor', cx, baseY, 220, false, 0.9);
     }
 
