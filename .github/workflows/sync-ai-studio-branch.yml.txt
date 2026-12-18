@@ -1,0 +1,62 @@
+name: Mirror Code-Only Branch for AI Studio
+
+on:
+  workflow_dispatch: # Click "Run workflow" anytime to refresh ai-studio branch
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ai-studio-mirror
+  cancel-in-progress: true
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Build lightweight code-only snapshot on ai-studio branch
+        run: |
+          rm -rf /tmp/ai_studio_mirror
+          mkdir -p /tmp/ai_studio_mirror
+
+          # Copy code & config only — skip heavy binary assets so AI Studio snapshots cleanly (<2 MB)
+          rsync -a \
+            --exclude '.git' \
+            --exclude 'node_modules' \
+            --exclude 'dist' \
+            --exclude 'public/assets' \
+            --exclude 'qa_artifacts' \
+            --exclude '*.png' \
+            --exclude '*.jpg' \
+            --exclude '*.jpeg' \
+            --exclude '*.webp' \
+            --exclude '*.wav' \
+            --exclude '*.mp3' \
+            --exclude '*.mp4' \
+            --exclude '*.webm' \
+            --exclude '*.zip' \
+            ./ /tmp/ai_studio_mirror/
+
+          # Keep a tiny note so AI Studio doesn't try to delete live assets on merge
+          cat > /tmp/ai_studio_mirror/AI_STUDIO_BRANCH_NOTE.md <<'EOF'
+          # ai-studio (Code-Only Mirror)
+          This branch mirrors `main` with heavy binary assets (`public/assets/`, PNG/JPG/WAV/MP4/ZIP) excluded so Google AI Studio can snapshot the repo fast without hitting payload limits.
+          Do not delete files from `public/assets/` on `main` — Vercel builds from `main`.
+          EOF
+
+          cd /tmp/ai_studio_mirror
+          git init -b ai-studio
+          git config user.name "Director AI Studio Mirror Bot"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "chore(mirror): code-only snapshot from main (${GITHUB_SHA::7})"
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git push --force origin ai-studio
