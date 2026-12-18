@@ -1,0 +1,146 @@
+name: Sync Google Drive to Director Repo
+
+on:
+  schedule:
+    - cron: '*/30 * * * *' # Every 30 minutes (free GitHub Actions tier)
+  workflow_dispatch: # Manual "Run workflow" button on GitHub mobile
+
+permissions:
+  contents: write
+
+concurrency:
+  group: drive-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install rclone
+        run: |
+          sudo -v
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+
+      - name: Write service account credentials
+        env:
+          GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SA_JSON }}
+        run: |
+          if [ -z "$GDRIVE_SA_JSON" ]; then
+            echo "ERROR: Missing GDRIVE_SA_JSON secret in repository settings."
+            exit 1
+          fi
+          printf '%s' "$GDRIVE_SA_JSON" > /tmp/gdrive_sa.json
+
+      - name: Configure rclone remote
+        env:
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+        run: |
+          FOLDER_ID="${GDRIVE_FOLDER_ID:-1k_qWg7tt_nUavgI8Y4PVGcNkMSIHhldD}"
+          mkdir -p ~/.config/rclone
+          cat > ~/.config/rclone/rclone.conf <<EOF
+          [gdrive]
+          type = drive
+          scope = drive.readonly
+          service_account_file = /tmp/gdrive_sa.json
+          root_folder_id = ${FOLDER_ID}
+          EOF
+
+      - name: Sync direct repo files from DirectorSync/
+        run: |
+          rclone copy gdrive: . \
+            --exclude "_packs/**" \
+            --exclude "*.gdoc" \
+            --exclude "*.gsheet" \
+            --exclude "*.gslides" \
+            --exclude "DRIVE_SYNC_SETUP.md" \
+            --exclude "DEPLOY_ORDER_TONIGHT.md" \
+            --exclude "AV_CAPTION_SYNC_CHECKLIST.md" \
+            --fast-list \
+            --transfers 4 \
+            --stats-one-line
+
+      - name: Pull and extract asset + code packs in canonical order
+        run: |
+          mkdir -p /tmp/director_packs
+          rclone copy gdrive:_packs /tmp/director_packs --include "*.zip" --fast-list || true
+
+          # Skip superseded snapshots
+          SKIP_LIST="director_code_batch_mw4_45pngs.zip director_env_matte_plates_4_9x16.zip director_rigloader_specops_ww2_cyber.zip director_rigloader_full_all_packs.zip"
+
+          # Canonical code pack order (latest snapshots win last!)
+          CODE_ORDER="
+            director_code_batch_mw4_45pngs_v2.zip
+            director_flag_override_wiring.zip
+            director_pass3_6module_split.zip
+            director_ww2_cyber_scenes_pack.zip
+            director_orbital_coldwar_scenes_pack.zip
+            director_rigloader_full_all_packs_v2.zip
+            director_scenes_with_mattes_final.zip
+            director_exploded_rig_helpers.zip
+          "
+
+          is_in_list() {
+            local needle="$1"
+            shift
+            for item in "$@"; do
+              [ "$item" = "$needle" ] && return 0
+            done
+            return 1
+          }
+
+          # Phase 1: Extract all non-code asset/audio/storyboard zips first
+          for z in $(ls -1 /tmp/director_packs/*.zip 2>/dev/null | sort); do
+            [ -f "$z" ] || continue
+            BASE="$(basename "$z")"
+            if is_in_list "$BASE" $SKIP_LIST; then
+              echo "Skipping superseded zip: $BASE"
+              continue
+            fi
+            if is_in_list "$BASE" $CODE_ORDER; then
+              continue
+            fi
+            if [ "$BASE" = "director_env_parallax_pack.zip" ]; then
+              echo "[ASSET] Extracting $BASE -> public/assets/env/"
+              mkdir -p public/assets/env
+              unzip -o -q "$z" -d public/assets/env
+              continue
+            fi
+            if [ "$BASE" = "director_final_9_pngs.zip" ]; then
+              echo "[ASSET] Skipping flat legacy root zip: $BASE (covered by structured rig packs)"
+              continue
+            fi
+            echo "[ASSET] Extracting: $BASE"
+            unzip -o -q "$z" -d .
+          done
+
+          # Phase 2: Extract code zips strictly in dependency order
+          for BASE in $CODE_ORDER; do
+            z="/tmp/director_packs/$BASE"
+            if [ -f "$z" ]; then
+              echo "[CODE] Extracting: $BASE"
+              unzip -o -q "$z" -d .
+            else
+              echo "[CODE] Not present (skipping): $BASE"
+            fi
+          done
+
+      - name: Clean up credentials
+        if: always()
+        run: |
+          rm -f /tmp/gdrive_sa.json ~/.config/rclone/rclone.conf /tmp/director_packs/*.zip
+
+      - name: Commit and push changes to main
+        run: |
+          git config user.name "Director Drive Sync Bot"
+          git config user.email "actions@github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No new changes from Google Drive."
+            exit 0
+          fi
+          CHANGED=$(git diff --cached --name-only | wc -l)
+          git commit -m "chore(sync): auto-sync ${CHANGED} file(s) from Google Drive"
+          git push origin main
