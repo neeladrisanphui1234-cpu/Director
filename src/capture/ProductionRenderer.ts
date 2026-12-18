@@ -181,6 +181,7 @@ export type SceneTransitionStyle =
 
 export type MoodContinuityMode = 'auto' | 'locked' | 'adaptive' | 'scene';
 
+
 export interface VoxStyleConfig {
   arrowStyle: MapArrowStyle;
   badgeStyle: FactionBadgeStyle;
@@ -190,6 +191,10 @@ export interface VoxStyleConfig {
   era?: HistoricalEra;
   aspectRatio?: AspectRatioMode;
   renderMode?: RenderMode;
+  coalitionA?: string[];
+  coalitionB?: string[];
+  attackerSide?: 'A' | 'B';
+  moodPalette?: MoodContinuityMode;
 }
 
 export const DEFAULT_VOX_STYLE: VoxStyleConfig = {
@@ -517,6 +522,27 @@ function compositeArchetypeStageWidescreen(
 }
 
 /** Clears pooled offscreen export/transition surfaces and live sim caches between batch clips so mobile RAM stays lean. */
+export function resetCanvasContext(
+  ctx: CanvasRenderingContext2D,
+  width = ctx.canvas.width,
+  height = ctx.canvas.height,
+  clear = true,
+): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  if ('filter' in ctx) ctx.filter = 'none';
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.setLineDash([]);
+  ctx.lineDashOffset = 0;
+  if (clear && width > 0 && height > 0) {
+    ctx.clearRect(0, 0, width, height);
+  }
+}
+
 export function clearPooledExportCanvases(): void {
   if (pooledExportCanvas && pooledExportCtx) {
     pooledExportCtx.clearRect(0, 0, pooledExportCanvas.width, pooledExportCanvas.height);
@@ -1767,7 +1793,7 @@ export function collectTimelineExportEvents(
       effectiveId === 'URBAN_BREACH_CONVOY' ||
       effectiveId === 'SIM_NIGHT_VISION'
     ) {
-      const beatOutcome: OutcomeVariant = 'auto';
+      const beatOutcome = 'auto' as OutcomeVariant;
       const suppressBlast =
         beatOutcome === 'abort_pre_impact' ||
         beatOutcome === 'pass_by' ||
@@ -1854,7 +1880,7 @@ export function collectTimelineExportEvents(
       effectiveId === 'HELICOPTER_GUNSHIP_STRIKE'
     ) {
       push(beatStart + beatDur * 0.22, 'missile_launch', i + 1, effectiveId, 'Missile / ordnance launch', 2);
-      const samOut: OutcomeVariant = 'auto';
+      const samOut = 'auto' as OutcomeVariant;
       const samSuppress = samOut === 'abort_pre_impact' || samOut === 'pass_by' || samOut === 'lock' || samOut === 'miss';
       if ((effectiveId === 'SAM_DISH_LOCK' || effectiveId === 'SEAD_RADAR_LOCK') && !samSuppress) {
         push(beatStart + beatDur * 0.68, 'intercept_blast', i + 1, effectiveId, 'Mid-air intercept blast', 1);
@@ -1872,7 +1898,7 @@ export function collectTimelineExportEvents(
       effectiveId === 'HYPERSONIC_DROP' ||
       effectiveId === 'BUNKER_BUSTER_DROP'
     ) {
-      const strikeOut: OutcomeVariant = 'auto';
+      const strikeOut = 'auto' as OutcomeVariant;
       const strikeSuppress = strikeOut === 'abort_pre_impact' || strikeOut === 'pass_by' || strikeOut === 'lock' || strikeOut === 'miss';
       if (!strikeSuppress) {
         push(beatStart + beatDur * 0.62, 'intercept_blast', i + 1, effectiveId, 'Target intercept / strike blast', 1);

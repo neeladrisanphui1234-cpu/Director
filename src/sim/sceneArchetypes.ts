@@ -150,7 +150,7 @@ export interface SceneRenderOptions {
   /** Explicit attacker side ('A' | 'B') so scenes never flip attacker/defender flags. */
   attackerSide?: CoalitionSide;
   /** Unified reel lighting mood continuity override ('auto' | 'dark_dusk' | 'midnight'). */
-  moodPalette?: 'auto' | 'dark_dusk' | 'midnight';
+  moodPalette?: 'auto' | 'locked' | 'adaptive' | 'scene' | 'dark_dusk' | 'midnight';
   /** Optional per-beat ISO flag override (e.g. 'JP', 'KR', 'KP', 'US') without changing theater faction. */
   flagOverride?: string;
 }
@@ -176,7 +176,7 @@ interface S {
   coalitionA?: string[];
   coalitionB?: string[];
   attackerSide?: CoalitionSide;
-  moodPalette?: 'auto' | 'dark_dusk' | 'midnight';
+  moodPalette?: 'auto' | 'locked' | 'adaptive' | 'scene' | 'dark_dusk' | 'midnight';
   /** Optional per-beat ISO flag override (e.g. 'JP', 'KR', 'KP', 'US') without changing theater faction. */
   flagOverride?: string;
 }
@@ -212,6 +212,7 @@ const LIGHTS: Record<LightPreset, { top: string; bot: string; glow: string; grou
   thermal: { top: '#12051f', bot: '#6a1b3a', glow: '#ffb347', ground: '#240a22' },
   storm: { top: '#1c2430', bot: '#56667a', glow: '#c8d6e6', ground: '#2a323c' },
   deep: { top: '#04243f', bot: '#0b5d86', glow: '#6fd6ff', ground: '#0a2230' },
+  overcast: { top: '#2b323b', bot: '#7a8694', glow: '#d8dee6', ground: '#373e44' },
 };
 
 // ───────────────────────── style pack helpers & shared primitives ─────────────────────────
@@ -8923,6 +8924,14 @@ function aftermath(s: S) {
 // ───────────────────────── dispatcher ─────────────────────────
 
 export const ARCHETYPE_DRAWERS: Record<ArchetypeKind, (s: S) => void> = {
+  war_room_speech: warRoom,
+  ww2_europe: armor,
+  ww2_pacific: naval,
+  cyber_city: cyber,
+  orbital: airOrbital,
+  subsea: naval,
+  cleanroom: industry,
+  coldwar: borderFlag,
   air_orbital: airOrbital,
   naval_chokepoint: naval,
   armor_mountain: armor,

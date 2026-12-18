@@ -392,6 +392,17 @@ export const SCENE_CATALOG: SceneDef[] = ROWS.map(
 );
 
 export const SCENE_GROUP_LABELS: Record<SceneGroup, string> = {
+  WAR_ROOM_POLITICS: 'War Room & Politics',
+  TANK_DUEL: 'Tank Duel',
+  AERIAL_COMBAT: 'Aerial Combat',
+  NAVAL_SHOWDOWN: 'Naval Showdown',
+  TRENCH_ASSAULT: 'Trench Assault',
+  SPEC_OPS_BREACH: 'Spec-Ops Breach',
+  DRONE_STRIKE: 'Drone Strike',
+  ORBITAL_STRIKE: 'Orbital Strike',
+  CYBER_WARFARE: 'Cyber Warfare',
+  MISSILE_LAUNCH: 'Missile Launch',
+  WAR_ROOM: 'War Room',
   AIR_ORBITAL: 'Air & Orbital (01–08)',
   NAVAL: 'Naval (09–16)',
   ARMOR_MOUNTAIN: 'Armor & Mountain (17–24)',
