@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install rclone
         run: |
@@ -68,10 +68,13 @@ jobs:
           rclone copy gdrive:_packs /tmp/director_packs --include "*.zip" --fast-list || true
 
           # Skip superseded snapshots
-          SKIP_LIST="director_code_batch_mw4_45pngs.zip director_env_matte_plates_4_9x16.zip director_rigloader_specops_ww2_cyber.zip director_rigloader_full_all_packs.zip"
+          SKIP_LIST="director_rig_renderers_fixed_pivots.zip director_code_batch_mw4_45pngs.zip director_env_matte_plates_4_9x16.zip director_rigloader_specops_ww2_cyber.zip director_rigloader_full_all_packs.zip director_silhouette_vector_upgrade.zip director_pure_vector_all4_scenes.zip director_pure_vector_all4_scenes_v2.zip"
 
           # Canonical code pack order (latest snapshots win last!)
           CODE_ORDER="
+            director_defringed_part1_naval_air.zip
+            director_defringed_part2a_rigs_infantry.zip
+            director_defringed_part2b_ground_cw_cyber.zip
             director_code_batch_mw4_45pngs_v2.zip
             director_flag_override_wiring.zip
             director_pass3_6module_split.zip
@@ -80,6 +83,9 @@ jobs:
             director_rigloader_full_all_packs_v2.zip
             director_scenes_with_mattes_final.zip
             director_exploded_rig_helpers.zip
+            director_rig_renderers_fixed_pivots_v2.zip
+            director_mixed_media_v1.zip
+            director_qa_gate_v1.zip
           "
 
           is_in_list() {
@@ -127,6 +133,21 @@ jobs:
             fi
           done
 
+      - name: Run automated QA gate (defringe + rig guard)
+        run: |
+          if [ -f scripts/qa_gate.py ]; then
+            python3 -m pip install --quiet pillow numpy
+            python3 scripts/qa_gate.py --fix
+          fi
+
+      - name: Type-check (non-blocking report)
+        continue-on-error: true
+        run: |
+          if [ -f package.json ]; then
+            npm ci --silent || true
+            npx tsc --noEmit
+          fi
+
       - name: Clean up credentials
         if: always()
         run: |
@@ -144,3 +165,4 @@ jobs:
           CHANGED=$(git diff --cached --name-only | wc -l)
           git commit -m "chore(sync): auto-sync ${CHANGED} file(s) from Google Drive"
           git push origin main
+  
