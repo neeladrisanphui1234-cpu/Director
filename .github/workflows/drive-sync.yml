@@ -1,3 +1,8 @@
+
+
+
+YML icon
+drive-sync
 name: Sync Google Drive to Director Repo
 
 on:
@@ -155,12 +160,21 @@ jobs:
             python3 scripts/qa_gate.py --fix
           fi
 
-      - name: Type-check (non-blocking report)
+      - name: Remove stale root duplicate TS files
+        run: |
+          rm -f Scenecatalog.ts sceneArchetypes.ts
+
+      - name: Type-check (saves report & emails QA Alert if non-zero)
+        id: tsc
         continue-on-error: true
         run: |
           if [ -f package.json ]; then
+            mkdir -p qa_artifacts
             npm ci --silent || true
-            npx tsc --noEmit
+            npx tsc --noEmit > qa_artifacts/tsc_report.txt 2>&1
+            STATUS=$?
+            cat qa_artifacts/tsc_report.txt
+            exit $STATUS
           fi
 
       - name: Build and run Playwright visual smoke test (75% auto-pass gate)
@@ -176,7 +190,7 @@ jobs:
           fi
 
       - name: Upload QA screenshot & report on escalation
-        if: steps.smoke.outcome == 'failure'
+        if: steps.smoke.outcome == 'failure' || steps.tsc.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: qa-alert-artifacts
@@ -185,7 +199,7 @@ jobs:
           retention-days: 14
 
       - name: Open qa-alert GitHub Issue only when score < 75 or critical flaw
-        if: steps.smoke.outcome == 'failure'
+        if: steps.smoke.outcome == 'failure' || steps.tsc.outcome == 'failure'
         uses: actions/github-script@v7
         with:
           script: |
@@ -243,3 +257,4 @@ jobs:
           CHANGED=$(git diff --cached --name-only | wc -l)
           git commit -m "chore(sync): auto-sync ${CHANGED} file(s) from Google Drive"
           git push origin main
+
