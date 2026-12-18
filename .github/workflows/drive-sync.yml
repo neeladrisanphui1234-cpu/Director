@@ -1,8 +1,3 @@
-
-
-
-YML icon
-drive-sync
 name: Sync Google Drive to Director Repo
 
 on:
@@ -257,4 +252,3 @@ jobs:
           CHANGED=$(git diff --cached --name-only | wc -l)
           git commit -m "chore(sync): auto-sync ${CHANGED} file(s) from Google Drive"
           git push origin main
-
