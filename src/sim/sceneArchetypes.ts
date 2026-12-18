@@ -7354,9 +7354,9 @@ function specOps(s: S) {
       c.fill();
       c.restore();
 
-      // Enemy EW jamming vehicle radiating distorted crimson interference pulses
+      // Enemy EW jamming vehicle radiating distorted crimson interference pulses (grounded on road y=1480)
       const jx = 855;
-      const jy = 1230;
+      const jy = 1480;
       for (let i = 0; i < 5; i++) {
         const k = (t * 0.85 + i / 5) % 1;
         ring(c, jx, jy - 60, 36 + k * 480, r.tracer, 0.85 * (1 - k), 5.5);

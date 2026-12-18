@@ -143,6 +143,10 @@ def main() -> int:
     issues = []
     issues.extend(check_assets(args.assets, args.fix))
     issues.extend(check_rig_guards(args.sim))
+    ground_warnings = check_ground_locks(args.sim)
+    for w in ground_warnings:
+        print(w)
+    print(f'[QA] Ground-lock audit: {len(ground_warnings)} potential floating-vehicle warning(s)')
 
     if issues:
         print("\n[QA] FAILED with issues:")
@@ -152,6 +156,58 @@ def main() -> int:
 
     print("\n[QA] PASS — zero unfixed white halos and zero raw rig drawImage violations.")
     return 0
+
+
+
+def check_ground_locks(sim_dir="src/sim"):
+    """Flag vehicles hardcoded well above a scene's skyline() ground line (floating-vehicle guard)."""
+    import re
+    warnings = []
+    targets = []
+    arch = os.path.join(sim_dir, "sceneArchetypes.ts")
+    if os.path.isfile(arch):
+        targets.append(arch)
+    scenes_dir = os.path.join(sim_dir, "scenes")
+    if os.path.isdir(scenes_dir):
+        for fn in sorted(os.listdir(scenes_dir)):
+            if fn.endswith(".ts"):
+                targets.append(os.path.join(scenes_dir, fn))
+
+    case_re = re.compile(r"case\s+'([A-Z0-9_]+)':")
+    sky_re = re.compile(r"skyline\(\s*s\s*,\s*(\d{3,4})")
+    veh_y_re = re.compile(r"const\s+(?:jy|ty|vy|truckY|tankY)\s*=\s*(\d{3,4})\s*;")
+    veh_call_re = re.compile(r"\b(?:truck|tank|ifv)\(")
+
+    for fp in targets:
+        try:
+            lines = open(fp, "r", encoding="utf-8").read().splitlines()
+        except Exception:
+            continue
+        cur_scene = None
+        ground_y = None
+        ground_line = 0
+        for i, line in enumerate(lines, 1):
+            cm = case_re.search(line)
+            if cm:
+                cur_scene = cm.group(1)
+                ground_y = None
+            sm = sky_re.search(line)
+            if sm:
+                ground_y = int(sm.group(1))
+                ground_line = i
+            if ground_y and (i - ground_line) <= 75:
+                vm = veh_y_re.search(line)
+                if vm:
+                    vy = int(vm.group(1))
+                    gap = ground_y - vy
+                    if 100 <= gap <= 380:
+                        window = "\n".join(lines[max(0, i-1):min(len(lines), i+10)])
+                        if veh_call_re.search(window):
+                            warnings.append(
+                                f"[GROUND-LOCK] {fp}:{i} ({cur_scene or 'scene'}): "
+                                f"vehicle y={vy} floats {gap}px above skyline ground y={ground_y}"
+                            )
+    return warnings
 
 
 if __name__ == "__main__":
