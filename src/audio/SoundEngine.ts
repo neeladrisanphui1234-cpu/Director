@@ -66,6 +66,14 @@ export class SoundEngine {
   // -1.0 dBTP brickwall ceiling: 10^(-1 / 20) ≈ 0.891250938
   private static readonly BRICKWALL_CEILING = Math.pow(10, -1 / 20);
 
+  // Shared static WAV manifest cache across live preview & offline export instances
+  private static sfxManifestUrl = '';
+  private static sfxManifestLoaded = false;
+  private static sfxManifestPromise: Promise<void> | null = null;
+  private static sfxManifestEntries = new Map<string, { urls: string[]; gain: number }>();
+  private static sfxRawBuffers = new Map<string, ArrayBuffer | null>();
+  private static sfxDecodedByCtx = new WeakMap<BaseAudioContext, Map<string, AudioBuffer | null>>();
+
   private ctx: BaseAudioContext | null = null;
   private isOffline = false;
   private rngState = 0x517cc1b7;
@@ -74,6 +82,8 @@ export class SoundEngine {
   private sfxBus: GainNode | null = null;
   private sfxSubHpf: BiquadFilterNode | null = null;
   private lowShelf: BiquadFilterNode | null = null;
+  private sfxHighShelf: BiquadFilterNode | null = null;
+  private sfxLpf: BiquadFilterNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private softClipper: WaveShaperNode | null = null;
   private sfxDropGain: GainNode | null = null;
@@ -87,6 +97,7 @@ export class SoundEngine {
   private voGain: GainNode | null = null;
 
   private masterGain: GainNode | null = null;
+  private masterCompressor: DynamicsCompressorNode | null = null;
   private brickwallLimiter: DynamicsCompressorNode | null = null;
   private brickwallClipper: WaveShaperNode | null = null;
   private streamDest: MediaStreamAudioDestinationNode | null = null;
@@ -173,6 +184,8 @@ export class SoundEngine {
       this.sfxBus,
       this.sfxSubHpf,
       this.lowShelf,
+      this.sfxHighShelf,
+      this.sfxLpf,
       this.compressor,
       this.softClipper,
       this.sfxDropGain,
@@ -183,10 +196,14 @@ export class SoundEngine {
       this.voCompressor,
       this.voGain,
       this.masterGain,
+      this.masterCompressor,
       this.brickwallLimiter,
       this.brickwallClipper,
     );
     this.sfxBus = null;
+    this.sfxHighShelf = null;
+    this.sfxLpf = null;
+    this.masterCompressor = null;
     this.duckWindows = [];
     this.lastRifleTime = 0;
     this.lastHmgTime = 0;
@@ -212,20 +229,20 @@ export class SoundEngine {
     const now = this.ctx ? Math.max(0, this.ctx.currentTime) : 0;
     switch (presetId) {
       case 'combat_heavy':
-        this.sfxBus.gain.setValueAtTime(1.25, now);
+        this.sfxBus.gain.setValueAtTime(1.12, now);
         this.voGain.gain.setValueAtTime(0.95, now);
-        this.lowShelf.gain.setValueAtTime(4.0, now);
+        this.lowShelf.gain.setValueAtTime(3.2, now);
         this.voPresence.gain.setValueAtTime(2.0, now);
-        this.compressor.threshold.setValueAtTime(-20, now);
-        this.compressor.ratio.setValueAtTime(12, now);
+        this.compressor.threshold.setValueAtTime(-16, now);
+        this.compressor.ratio.setValueAtTime(5, now);
         break;
       case 'dialogue_focus':
         this.sfxBus.gain.setValueAtTime(0.8, now);
         this.voGain.gain.setValueAtTime(1.15, now);
         this.lowShelf.gain.setValueAtTime(1.5, now);
-        this.voPresence.gain.setValueAtTime(4.5, now);
-        this.compressor.threshold.setValueAtTime(-14, now);
-        this.compressor.ratio.setValueAtTime(8, now);
+        this.voPresence.gain.setValueAtTime(4.0, now);
+        this.compressor.threshold.setValueAtTime(-12, now);
+        this.compressor.ratio.setValueAtTime(3.5, now);
         break;
       case 'cinematic':
       default:
@@ -233,8 +250,8 @@ export class SoundEngine {
         this.voGain.gain.setValueAtTime(1.0, now);
         this.lowShelf.gain.setValueAtTime(2.5, now);
         this.voPresence.gain.setValueAtTime(2.5, now);
-        this.compressor.threshold.setValueAtTime(-16, now);
-        this.compressor.ratio.setValueAtTime(10, now);
+        this.compressor.threshold.setValueAtTime(-14, now);
+        this.compressor.ratio.setValueAtTime(4, now);
         break;
     }
   }
@@ -293,11 +310,11 @@ export class SoundEngine {
     this.masterGain.gain.setValueAtTime(Math.max(0, Math.min(2, vol)), now);
   }
 
-  /** Applies +4 dB SFX boost when no VO track is active (live preview or offline render). */
+  /** Applies gentle +1.5 dB SFX boost when no VO track is active (live preview or offline render). */
   public setNoVoSfxBoost(enabled: boolean): void {
     this.noVoSfxBoost = enabled;
     if (!this.sfxNoVoBoostGain) return;
-    const target = enabled ? Math.pow(10, 4 / 20) : 1.0;
+    const target = enabled ? Math.pow(10, 1.5 / 20) : 1.0;
     const now = this.ctx ? Math.max(0, this.ctx.currentTime) : 0;
     if (this.isOffline || typeof this.sfxNoVoBoostGain.gain.setTargetAtTime !== 'function') {
       this.sfxNoVoBoostGain.gain.setValueAtTime(target, now);
@@ -306,7 +323,7 @@ export class SoundEngine {
     }
   }
 
-  private createSoftClipperCurve(drive = 1.65): Float32Array<ArrayBuffer> {
+  private createSoftClipperCurve(drive = 1.12): Float32Array<ArrayBuffer> {
     const samples = 2049;
     const buffer = new ArrayBuffer(samples * Float32Array.BYTES_PER_ELEMENT);
     const curve = new Float32Array(buffer);
@@ -354,7 +371,7 @@ export class SoundEngine {
 
   private initGraph(ctx: BaseAudioContext): void {
     // SFX/Music DSP Chain:
-    // sfxBus -> sfxSubHpf (32Hz) -> lowShelf (+2.5dB @ 70Hz) -> compressor -> softClipper -> sfxDropGain -> sfxDuckGain -> masterGain
+    // sfxBus -> sfxSubHpf (32Hz) -> lowShelf (+2.5dB @ 70Hz) -> sfxHighShelf (-3dB @ 4.8kHz) -> sfxLpf (12kHz) -> compressor -> softClipper -> sfxDropGain -> sfxNoVoBoostGain -> sfxDuckGain -> masterGain
     this.sfxSubHpf = ctx.createBiquadFilter();
     this.sfxSubHpf.type = 'highpass';
     this.sfxSubHpf.frequency.value = 32;
@@ -364,22 +381,32 @@ export class SoundEngine {
     this.lowShelf.frequency.value = 70;
     this.lowShelf.gain.value = 2.5;
 
+    this.sfxHighShelf = ctx.createBiquadFilter();
+    this.sfxHighShelf.type = 'highshelf';
+    this.sfxHighShelf.frequency.value = 4800;
+    this.sfxHighShelf.gain.value = -3.0;
+
+    this.sfxLpf = ctx.createBiquadFilter();
+    this.sfxLpf.type = 'lowpass';
+    this.sfxLpf.frequency.value = 12000;
+    this.sfxLpf.Q.value = 0.7;
+
     this.compressor = ctx.createDynamicsCompressor();
-    this.compressor.threshold.value = -16;
-    this.compressor.knee.value = 12;
-    this.compressor.ratio.value = 10;
-    this.compressor.attack.value = 0.0015;
+    this.compressor.threshold.value = -14;
+    this.compressor.knee.value = 18;
+    this.compressor.ratio.value = 4;
+    this.compressor.attack.value = 0.004;
     this.compressor.release.value = 0.14;
 
     this.softClipper = ctx.createWaveShaper();
-    this.softClipper.curve = this.createSoftClipperCurve(1.65);
+    this.softClipper.curve = this.createSoftClipperCurve(1.12);
     this.softClipper.oversample = '2x';
 
     this.sfxDropGain = ctx.createGain();
     this.sfxDropGain.gain.value = 1.0;
 
     this.sfxNoVoBoostGain = ctx.createGain();
-    this.sfxNoVoBoostGain.gain.value = this.noVoSfxBoost ? Math.pow(10, 4 / 20) : 1.0;
+    this.sfxNoVoBoostGain.gain.value = this.noVoSfxBoost ? Math.pow(10, 1.5 / 20) : 1.0;
 
     this.sfxDuckGain = ctx.createGain();
     this.sfxDuckGain.gain.value = 1.0;
@@ -406,16 +433,23 @@ export class SoundEngine {
     this.voGain = ctx.createGain();
     this.voGain.gain.value = 1.0;
 
-    // Master Mix -> -1 dBTP Brickwall Limiter -> destination
+    // Master Mix -> Soft-Knee Glue Compressor -> Soft-Knee Limiter -> -1 dBTP Ceiling -> destination
     this.masterGain = ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.isOffline ? 0.88 : 0.65;
 
+    this.masterCompressor = ctx.createDynamicsCompressor();
+    this.masterCompressor.threshold.value = -6;
+    this.masterCompressor.knee.value = 16;
+    this.masterCompressor.ratio.value = 4;
+    this.masterCompressor.attack.value = 0.003;
+    this.masterCompressor.release.value = 0.12;
+
     this.brickwallLimiter = ctx.createDynamicsCompressor();
-    this.brickwallLimiter.threshold.value = -1.5;
-    this.brickwallLimiter.knee.value = 0;
-    this.brickwallLimiter.ratio.value = 20;
-    this.brickwallLimiter.attack.value = 0.0005;
-    this.brickwallLimiter.release.value = 0.045;
+    this.brickwallLimiter.threshold.value = -1.8;
+    this.brickwallLimiter.knee.value = 6;
+    this.brickwallLimiter.ratio.value = 12;
+    this.brickwallLimiter.attack.value = 0.001;
+    this.brickwallLimiter.release.value = 0.08;
 
     this.brickwallClipper = ctx.createWaveShaper();
     this.brickwallClipper.curve = this.createBrickwallCurve();
@@ -426,7 +460,9 @@ export class SoundEngine {
 
     this.sfxBus.connect(this.sfxSubHpf);
     this.sfxSubHpf.connect(this.lowShelf);
-    this.lowShelf.connect(this.compressor);
+    this.lowShelf.connect(this.sfxHighShelf);
+    this.sfxHighShelf.connect(this.sfxLpf);
+    this.sfxLpf.connect(this.compressor);
     this.compressor.connect(this.softClipper);
     this.softClipper.connect(this.sfxDropGain);
     this.sfxDropGain.connect(this.sfxNoVoBoostGain);
@@ -438,7 +474,8 @@ export class SoundEngine {
     this.voCompressor.connect(this.voGain);
     this.voGain.connect(this.masterGain);
 
-    this.masterGain.connect(this.brickwallLimiter);
+    this.masterGain.connect(this.masterCompressor);
+    this.masterCompressor.connect(this.brickwallLimiter);
     this.brickwallLimiter.connect(this.brickwallClipper);
     this.brickwallClipper.connect(ctx.destination);
 
@@ -469,9 +506,10 @@ export class SoundEngine {
       this.sfxDropGain.gain.cancelScheduledValues(now);
       this.sfxDropGain.gain.setValueAtTime(1.0, now);
     }
+    const prevGain = this.sfxBus ? this.sfxBus.gain.value : 1.0;
     this.safeDisconnect(this.sfxBus);
     const freshBus = this.ctx.createGain();
-    freshBus.gain.value = 1.0;
+    freshBus.gain.value = Number.isFinite(prevGain) ? prevGain : 1.0;
     freshBus.connect(this.sfxSubHpf);
     this.sfxBus = freshBus;
     this.dspInput = freshBus;
@@ -535,6 +573,278 @@ export class SoundEngine {
       node: this.dspInput!,
       dispose: () => {},
     };
+  }
+
+  private static normalizeSfxKey(raw: string): string {
+    return raw
+      .trim()
+      .toLowerCase()
+      .replace(/\.wav$/i, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+  }
+
+  private static resolveSfxUrl(file: string): string | null {
+    const cleaned = file.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+    if (!cleaned || /^(https?:|data:|javascript:|blob:)/i.test(cleaned) || cleaned.includes('..')) {
+      return null;
+    }
+    if (cleaned.startsWith('/')) return cleaned;
+    if (cleaned.startsWith('public/assets/')) return `/${cleaned.slice('public/'.length)}`;
+    if (cleaned.startsWith('assets/')) return `/${cleaned}`;
+    if (cleaned.startsWith('sfx/')) return `/assets/${cleaned}`;
+    return `/assets/sfx/${cleaned}`;
+  }
+
+  private static addManifestEntry(key: string, urls: string[], gain: number): void {
+    const norm = SoundEngine.normalizeSfxKey(key);
+    if (!norm || urls.length === 0) return;
+    const safeGain = Number.isFinite(gain) ? Math.max(0.05, Math.min(2.0, gain)) : 1.0;
+    const existing = SoundEngine.sfxManifestEntries.get(norm);
+    if (existing) {
+      const merged = Array.from(new Set([...existing.urls, ...urls]));
+      SoundEngine.sfxManifestEntries.set(norm, { urls: merged, gain: existing.gain });
+    } else {
+      SoundEngine.sfxManifestEntries.set(norm, { urls: Array.from(new Set(urls)), gain: safeGain });
+    }
+    for (const u of urls) {
+      const base = u.split('/').pop() ?? '';
+      const baseKey = SoundEngine.normalizeSfxKey(base);
+      if (baseKey && baseKey !== norm && !SoundEngine.sfxManifestEntries.has(baseKey)) {
+        SoundEngine.sfxManifestEntries.set(baseKey, { urls: [u], gain: safeGain });
+      }
+    }
+  }
+
+  private static registerManifestObject(obj: Record<string, unknown>, depth = 0): void {
+    if (depth > 3) return;
+    const nestedKeys = new Set(['map', 'cues', 'sfx', 'files', 'entries']);
+    for (const [rawKey, value] of Object.entries(obj)) {
+      if (value == null) continue;
+      if (typeof value === 'string') {
+        const url = SoundEngine.resolveSfxUrl(value);
+        if (url) SoundEngine.addManifestEntry(rawKey, [url], 1.0);
+        continue;
+      }
+      if (Array.isArray(value)) {
+        const urls = value
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => SoundEngine.resolveSfxUrl(item))
+          .filter((u): u is string => Boolean(u));
+        if (urls.length > 0) SoundEngine.addManifestEntry(rawKey, urls, 1.0);
+        continue;
+      }
+      if (typeof value === 'object') {
+        const rec = value as Record<string, unknown>;
+        if (nestedKeys.has(rawKey.toLowerCase()) && !('file' in rec) && !('path' in rec) && !('url' in rec) && !('src' in rec)) {
+          SoundEngine.registerManifestObject(rec, depth + 1);
+          continue;
+        }
+        const gain = typeof rec.gain === 'number' ? rec.gain : typeof rec.volume === 'number' ? rec.volume : 1.0;
+        const single = rec.file ?? rec.path ?? rec.url ?? rec.src;
+        if (typeof single === 'string') {
+          const url = SoundEngine.resolveSfxUrl(single);
+          if (url) SoundEngine.addManifestEntry(rawKey, [url], gain);
+          continue;
+        }
+        const list = rec.files ?? rec.urls ?? rec.variants ?? rec.sources;
+        if (Array.isArray(list)) {
+          const urls = list
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => SoundEngine.resolveSfxUrl(item))
+            .filter((u): u is string => Boolean(u));
+          if (urls.length > 0) SoundEngine.addManifestEntry(rawKey, urls, gain);
+          continue;
+        }
+        SoundEngine.registerManifestObject(rec, depth + 1);
+      }
+    }
+  }
+
+  private static async fetchRawWav(url: string): Promise<ArrayBuffer | null> {
+    if (SoundEngine.sfxRawBuffers.has(url)) {
+      return SoundEngine.sfxRawBuffers.get(url) ?? null;
+    }
+    try {
+      const res = await fetch(url);
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || /text\/html/i.test(ct)) {
+        SoundEngine.sfxRawBuffers.set(url, null);
+        return null;
+      }
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength < 44) {
+        SoundEngine.sfxRawBuffers.set(url, null);
+        return null;
+      }
+      SoundEngine.sfxRawBuffers.set(url, buf);
+      return buf;
+    } catch {
+      SoundEngine.sfxRawBuffers.set(url, null);
+      return null;
+    }
+  }
+
+  private static async ensureSfxManifestFetched(manifestUrl: string): Promise<void> {
+    if (typeof fetch !== 'function') return;
+    if (SoundEngine.sfxManifestLoaded && SoundEngine.sfxManifestUrl === manifestUrl) return;
+    if (SoundEngine.sfxManifestPromise && SoundEngine.sfxManifestUrl === manifestUrl) {
+      await SoundEngine.sfxManifestPromise;
+      return;
+    }
+    SoundEngine.sfxManifestUrl = manifestUrl;
+    SoundEngine.sfxManifestEntries.clear();
+    const job = (async () => {
+      try {
+        const res = await fetch(manifestUrl);
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || /text\/html/i.test(ct)) {
+          SoundEngine.sfxManifestLoaded = true;
+          return;
+        }
+        const parsed: unknown = await res.json();
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          SoundEngine.registerManifestObject(parsed as Record<string, unknown>);
+        }
+        SoundEngine.sfxManifestLoaded = true;
+
+        const uniqueUrls = new Set<string>();
+        for (const entry of SoundEngine.sfxManifestEntries.values()) {
+          for (const u of entry.urls) uniqueUrls.add(u);
+        }
+        const list = Array.from(uniqueUrls);
+        for (let i = 0; i < list.length; i += 8) {
+          await Promise.all(list.slice(i, i + 8).map((u) => SoundEngine.fetchRawWav(u)));
+        }
+      } catch {
+        // Leave manifest unloaded on transient failure; callers stay silent for unmapped cues
+      } finally {
+        SoundEngine.sfxManifestPromise = null;
+      }
+    })();
+    SoundEngine.sfxManifestPromise = job;
+    await job;
+  }
+
+  private async decodeCachedWav(
+    ctx: BaseAudioContext,
+    url: string,
+    cache: Map<string, AudioBuffer | null>,
+  ): Promise<AudioBuffer | null> {
+    if (cache.has(url)) return cache.get(url) ?? null;
+    const raw = SoundEngine.sfxRawBuffers.get(url);
+    if (!raw) {
+      cache.set(url, null);
+      return null;
+    }
+    try {
+      const decoded = await ctx.decodeAudioData(raw.slice(0));
+      cache.set(url, decoded);
+      return decoded;
+    } catch {
+      cache.set(url, null);
+      return null;
+    }
+  }
+
+  /**
+   * Loads `public/assets/sfx/sfx_map.json`, fetches mapped WAV buffers once, and decodes
+   * them into the active AudioContext / OfflineAudioContext. Safe on code-only branches
+   * where `/assets/sfx/` is absent (rejects SPA HTML fallback responses cleanly).
+   */
+  public async preloadSfxManifest(manifestUrl = '/assets/sfx/sfx_map.json'): Promise<number> {
+    await SoundEngine.ensureSfxManifestFetched(manifestUrl);
+    const ctx = this.ctx;
+    if (!ctx || SoundEngine.sfxManifestEntries.size === 0) return 0;
+
+    let decodedMap = SoundEngine.sfxDecodedByCtx.get(ctx);
+    if (!decodedMap) {
+      decodedMap = new Map<string, AudioBuffer | null>();
+      SoundEngine.sfxDecodedByCtx.set(ctx, decodedMap);
+    }
+
+    const uniqueUrls = new Set<string>();
+    for (const entry of SoundEngine.sfxManifestEntries.values()) {
+      for (const u of entry.urls) uniqueUrls.add(u);
+    }
+    const list = Array.from(uniqueUrls);
+    for (let i = 0; i < list.length; i += 8) {
+      await Promise.all(list.slice(i, i + 8).map((u) => this.decodeCachedWav(ctx, u, decodedMap)));
+    }
+
+    let ready = 0;
+    for (const buf of decodedMap.values()) {
+      if (buf) ready += 1;
+    }
+    return ready;
+  }
+
+  /** Plays a preloaded real WAV cue routed through `this.dspInput`. Returns `true` if played. */
+  public playMappedWav(
+    keys: string | readonly string[],
+    atTime?: number,
+    opts?: { gain?: number; pan?: number; maxDuration?: number; loop?: boolean },
+  ): boolean {
+    if (this.muted || !this.ctx || !this.dspInput || SoundEngine.sfxManifestEntries.size === 0) {
+      return false;
+    }
+    const ctx = this.ctx;
+    const decodedMap = SoundEngine.sfxDecodedByCtx.get(ctx);
+    if (!decodedMap || decodedMap.size === 0) return false;
+
+    const candidates = typeof keys === 'string' ? [keys] : keys;
+    let matchedEntry: { urls: string[]; gain: number } | undefined;
+    for (const rawKey of candidates) {
+      const norm = SoundEngine.normalizeSfxKey(rawKey);
+      if (!norm) continue;
+      const found = SoundEngine.sfxManifestEntries.get(norm);
+      if (found) {
+        matchedEntry = found;
+        break;
+      }
+    }
+    if (!matchedEntry) return false;
+
+    const readyBuffers: AudioBuffer[] = [];
+    for (const url of matchedEntry.urls) {
+      const buf = decodedMap.get(url);
+      if (buf && buf.duration > 0.005) readyBuffers.push(buf);
+    }
+    if (readyBuffers.length === 0) return false;
+
+    const chosen = readyBuffers[Math.floor(this.nextRand() * readyBuffers.length) % readyBuffers.length];
+    const t0 = this.resolveTime(ctx, atTime);
+    const shouldLoop = Boolean(opts?.loop && opts?.maxDuration && opts.maxDuration > chosen.duration);
+    const requestedDur = opts?.maxDuration !== undefined ? Math.max(0.015, opts.maxDuration) : chosen.duration;
+    const playDur = shouldLoop ? requestedDur : Math.min(requestedDur, chosen.duration);
+    if (playDur <= 0.008) return false;
+
+    const peak = Math.max(0.005, Math.min(1.5, (opts?.gain ?? 0.85) * matchedEntry.gain));
+    const fadeIn = Math.min(SoundEngine.CLICK_RAMP_SEC, playDur * 0.25);
+    const fadeOut = Math.min(0.012, playDur * 0.3);
+    const holdEnd = Math.max(t0 + fadeIn, t0 + playDur - fadeOut);
+    const endT = t0 + playDur;
+
+    const panner = this.createPanner(ctx, opts?.pan ?? 0);
+    const src = ctx.createBufferSource();
+    src.buffer = chosen;
+    src.loop = shouldLoop;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, t0);
+    gain.gain.linearRampToValueAtTime(peak, t0 + fadeIn);
+    gain.gain.setValueAtTime(peak, holdEnd);
+    gain.gain.linearRampToValueAtTime(0, endT);
+
+    src.connect(gain);
+    gain.connect(panner.node);
+    src.onended = () => {
+      this.safeDisconnect(src, gain);
+      panner.dispose();
+    };
+    src.start(t0);
+    src.stop(endT + 0.005);
+    return true;
   }
 
   private applyPercussiveEnvelope(
@@ -647,13 +957,16 @@ export class SoundEngine {
   public scheduleVoiceover(
     buffer: AudioBuffer,
     atTime: number,
-    opts?: { gain?: number; duck?: boolean; duckDb?: number },
+    opts?: { gain?: number; duck?: boolean; duckDb?: number; maxDuration?: number },
   ): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.voInput) return;
 
     const t0 = this.resolveTime(ctx, atTime);
-    const dur = Math.max(0.01, buffer.duration);
+    const dur =
+      typeof opts?.maxDuration === 'number' && opts.maxDuration > 0.02
+        ? Math.min(buffer.duration, opts.maxDuration)
+        : Math.max(0.01, buffer.duration);
     const peak = Math.max(0.01, opts?.gain ?? 1.0);
     const fadeInEnd = Math.min(t0 + SoundEngine.CLICK_RAMP_SEC, t0 + dur * 0.45);
     const fadeOutStart = Math.max(fadeInEnd, t0 + dur - SoundEngine.CLICK_RAMP_SEC);
@@ -672,8 +985,8 @@ export class SoundEngine {
     clipGain.connect(this.voInput);
     src.onended = () => this.safeDisconnect(src, clipGain);
 
-    src.start(t0);
-    src.stop(endT + 0.005);
+    src.start(t0, 0, dur + 0.005);
+    src.stop(endT + 0.008);
 
     if (opts?.duck !== false) {
       this.scheduleDuckingWindow(t0, endT, { duckDb: opts?.duckDb ?? -8 });
@@ -689,6 +1002,15 @@ export class SoundEngine {
     if (!ctx || !this.dspInput || duration <= 0.1) return;
 
     const t0 = this.resolveTime(ctx, startTime);
+    if (
+      this.playMappedWav(['tension_bed', 'drone_bed', 'dark_drone', 'underscore', 'ambience'], t0, {
+        gain: Math.min(0.6, level * 2.4),
+        maxDuration: duration,
+        loop: true,
+      })
+    ) {
+      return;
+    }
     const fadeIn = Math.min(0.08, duration * 0.2);
     const fadeOut = Math.min(0.25, duration * 0.25);
     const susEnd = Math.max(t0 + fadeIn + 0.01, t0 + duration - fadeOut);
@@ -698,16 +1020,16 @@ export class SoundEngine {
     drone.frequency.setValueAtTime(55, t0);
 
     const harm = ctx.createOscillator();
-    harm.type = 'triangle';
+    harm.type = 'sine';
     harm.frequency.setValueAtTime(110, t0);
 
     const midHarm = ctx.createOscillator();
-    midHarm.type = 'triangle';
+    midHarm.type = 'sine';
     midHarm.frequency.setValueAtTime(165, t0);
 
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(340, t0);
+    lp.frequency.setValueAtTime(260, t0);
 
     const midGain = ctx.createGain();
     midGain.gain.setValueAtTime(0.32, t0);
@@ -815,8 +1137,16 @@ export class SoundEngine {
 
     try {
       if (isBeatOne) {
-        this.playOrbitLaserPing(true, t0 + 0.04);
-        this.playKeyTurnClick(0, t0 + Math.min(0.18, maxOffset));
+        this.playMappedWav(['beat_one', 'braam', 'impact_hit', 'sub_drop', 'boom_hit'], t0 + 0.02, {
+          gain: 0.9,
+          maxDuration: dur,
+        });
+      }
+      if (sfxTag && this.playMappedWav([sfxTag, sfxTag.toLowerCase()], t0 + 0.04, { maxDuration: dur })) {
+        return;
+      }
+      if (this.playMappedWav([v, v.toLowerCase()], t0 + 0.04, { maxDuration: dur })) {
+        return;
       }
 
     if (/MEDIC|HOSPITAL|EVAC|CPR/.test(matchKey)) {
@@ -883,7 +1213,6 @@ export class SoundEngine {
       arch === 'ARMOR_MOUNTAIN'
     ) {
       this.playTankFire(0, t0 + Math.min(dur * 0.22, maxOffset));
-      this.playArmorBreachSpark(t0 + Math.min(dur * 0.45, maxOffset));
       this.playExplosion(1.18, 0.1, t0 + Math.min(dur * 0.68, maxOffset));
       return;
     }
@@ -1023,9 +1352,11 @@ export class SoundEngine {
       return;
     }
 
-      // Balanced tactical fallback
-      this.playTelemetryTicks(4, t0 + Math.min(0.15, maxOffset));
-      this.playKeyTurnClick(0, t0 + Math.min(dur * 0.52, maxOffset));
+      // Clean fallback: play mapped ambient bed only (never harsh synthesized placeholder beeps)
+      this.playMappedWav(['tactical_bed', 'ambience', 'room_tone'], t0 + 0.08, {
+        gain: 0.5,
+        maxDuration: dur,
+      });
     } finally {
       this.dspInput = prevInput;
     }
@@ -1061,9 +1392,15 @@ export class SoundEngine {
 
     try {
       if (tail === 'fire_burn') {
+        if (this.playMappedWav(['fire_burn', 'fire_crackle', 'fire', 'inferno'], t0, { gain: 0.85, maxDuration: dur, loop: true })) {
+          return;
+        }
         this.playFireCrackleBed(dur, t0);
         this.playMuffledDistantRumble(dur, t0);
       } else if (tail === 'rain_storm') {
+        if (this.playMappedWav(['rain_storm', 'rain', 'storm'], t0, { gain: 0.85, maxDuration: dur, loop: true })) {
+          return;
+        }
         this.playUrbanWindBed(dur, t0);
         if (this.noiseBuffer) {
           const rain = ctx.createBufferSource();
@@ -1107,6 +1444,9 @@ export class SoundEngine {
     const now = this.resolveTime(ctx, atTime);
     if (atTime === undefined && now - this.lastRifleTime < 0.042) return;
     if (atTime === undefined) this.lastRifleTime = now;
+    if (this.playMappedWav(['rifle', 'rifle_shot', 'gunshot', 'gunfire', 'rifle_burst'], now, { pan, gain: 0.85 })) {
+      return;
+    }
 
     this.playLayeredGunshot(ctx, pan, 1.0, atTime);
   }
@@ -1118,6 +1458,9 @@ export class SoundEngine {
     const now = this.resolveTime(ctx, atTime);
     if (atTime === undefined && now - this.lastHmgTime < 0.052) return;
     if (atTime === undefined) this.lastHmgTime = now;
+    if (this.playMappedWav(['heavy_gun', 'hmg', 'machine_gun', 'ciws', 'autocannon', 'gunfire'], now, { pan, gain: 0.9 })) {
+      return;
+    }
 
     this.playLayeredGunshot(ctx, pan, 1.28, atTime);
   }
@@ -1134,7 +1477,7 @@ export class SoundEngine {
     const pv = 0.90 + this.nextRand() * 0.20;
     const wFactor = Math.max(1.0, weight * 1.6);
 
-    let remaining = 4;
+    let remaining = 3;
     const markDone = () => {
       if (--remaining === 0) panner.dispose();
     };
@@ -1173,24 +1516,7 @@ export class SoundEngine {
     };
     crack.start(now, this.nextRand() * 0.4, crackEnd - now + 0.005);
 
-    // Layer 3: Metallic Breech & Action Clatter
-    const clack = ctx.createOscillator();
-    clack.type = 'triangle';
-    const cStart = now + 0.004;
-    clack.frequency.setValueAtTime(3200 * pv, cStart);
-    clack.frequency.exponentialRampToValueAtTime(1400 * pv, now + 0.045);
-    const clackGain = ctx.createGain();
-    const clackEnd = this.applyPercussiveEnvelope(clackGain.gain, cStart, 0.22 * wFactor, 0.04);
-    clack.connect(clackGain);
-    clackGain.connect(out);
-    clack.onended = () => {
-      this.safeDisconnect(clack, clackGain);
-      markDone();
-    };
-    clack.start(cStart);
-    clack.stop(clackEnd + 0.005);
-
-    // Layer 4: Distant Blast Echo / Tail Reflection (+0.045s)
+    // Layer 3: Distant Blast Echo / Tail Reflection (+0.045s)
     const echo = ctx.createBufferSource();
     echo.buffer = this.noiseBuffer;
     const echoLp = ctx.createBiquadFilter();
@@ -1215,21 +1541,24 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['tank_fire', 'tank_cannon', 'cannon_fire', 'cannon', 'artillery'], now, { pan, gain: 0.95 })) {
+      return;
+    }
     const panner = this.createPanner(ctx, pan);
     const out = panner.node;
 
-    let remaining = 4;
+    let remaining = 2;
     const markDone = () => {
       if (--remaining === 0) panner.dispose();
     };
 
-    // 1) Massive Sub-Bass Chest Thump (210Hz -> 20Hz)
+    // 1) Warm Sub-Bass Chest Thump (210Hz -> 20Hz)
     const sub = ctx.createOscillator();
     sub.type = 'sine';
     sub.frequency.setValueAtTime(210, now);
     sub.frequency.exponentialRampToValueAtTime(20, now + 0.55);
     const subGain = ctx.createGain();
-    const subEnd = this.applyPercussiveEnvelope(subGain.gain, now, 0.95, 0.5);
+    const subEnd = this.applyPercussiveEnvelope(subGain.gain, now, 0.92, 0.5);
     sub.connect(subGain);
     subGain.connect(out);
     sub.onended = () => {
@@ -1239,28 +1568,12 @@ export class SoundEngine {
     sub.start(now);
     sub.stop(subEnd + 0.005);
 
-    // 2) Sharp Muzzle Blast Square Crack
-    const crack = ctx.createOscillator();
-    crack.type = 'square';
-    crack.frequency.setValueAtTime(880, now);
-    crack.frequency.exponentialRampToValueAtTime(85, now + 0.06);
-    const crackGain = ctx.createGain();
-    const crackEnd = this.applyPercussiveEnvelope(crackGain.gain, now, 0.45, 0.07);
-    crack.connect(crackGain);
-    crackGain.connect(out);
-    crack.onended = () => {
-      this.safeDisconnect(crack, crackGain);
-      markDone();
-    };
-    crack.start(now);
-    crack.stop(crackEnd + 0.005);
-
-    // 3) Wide Muzzle Noise Blast & Shockwave Tail
+    // 2) Wide Muzzle Noise Blast & Shockwave Tail
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(3200, now);
+    lp.frequency.setValueAtTime(2800, now);
     lp.frequency.exponentialRampToValueAtTime(120, now + 0.5);
     const nGain = ctx.createGain();
     const nEnd = this.applyPercussiveEnvelope(nGain.gain, now, 0.78, 0.45);
@@ -1272,23 +1585,6 @@ export class SoundEngine {
       markDone();
     };
     noise.start(now, 0, nEnd - now + 0.005);
-
-    // 4) Metallic Breech Recoil Clank
-    const clank = ctx.createOscillator();
-    clank.type = 'triangle';
-    const cStart = now + 0.08;
-    clank.frequency.setValueAtTime(1450, cStart);
-    clank.frequency.exponentialRampToValueAtTime(320, cStart + 0.12);
-    const cGain = ctx.createGain();
-    const clankEnd = this.applyPercussiveEnvelope(cGain.gain, cStart, 0.28, 0.12);
-    clank.connect(cGain);
-    cGain.connect(out);
-    clank.onended = () => {
-      this.safeDisconnect(clank, cGain);
-      markDone();
-    };
-    clank.start(cStart);
-    clank.stop(clankEnd + 0.005);
   }
 
   public playMortarFire(pan = 0, atTime?: number): void {
@@ -1296,6 +1592,7 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['mortar', 'mortar_fire', 'artillery'], now, { pan, gain: 0.85 })) return;
     const panner = this.createPanner(ctx, pan);
 
     const osc = ctx.createOscillator();
@@ -1321,6 +1618,9 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['missile_launch', 'missile', 'rocket_launch', 'sam_launch'], now, { pan, gain: 0.9 })) {
+      return;
+    }
     const panner = this.createPanner(ctx, pan);
 
     const src = ctx.createBufferSource();
@@ -1347,47 +1647,7 @@ export class SoundEngine {
   /** SOLDIER_RUN_RELOAD: Crisp mag release + bolt-rack metallic snap */
   public playReloadClick(pan = 0, atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.noiseBuffer) return;
-    const now = this.resolveTime(ctx, atTime);
-    const panner = this.createPanner(ctx, pan);
-    const out = panner.node;
-
-    let remaining = 2;
-    const markDone = () => {
-      if (--remaining === 0) panner.dispose();
-    };
-
-    const snap = ctx.createOscillator();
-    snap.type = 'triangle';
-    snap.frequency.setValueAtTime(1650, now);
-    snap.frequency.exponentialRampToValueAtTime(520, now + 0.032);
-    const sGain = ctx.createGain();
-    const snapEnd = this.applyPercussiveEnvelope(sGain.gain, now, 0.18, 0.036);
-    snap.connect(sGain);
-    sGain.connect(out);
-    snap.onended = () => {
-      this.safeDisconnect(snap, sGain);
-      markDone();
-    };
-    snap.start(now);
-    snap.stop(snapEnd + 0.005);
-
-    const bolt = ctx.createOscillator();
-    bolt.type = 'square';
-    const bStart = now + 0.075;
-    bolt.frequency.setValueAtTime(2250, bStart);
-    bolt.frequency.exponentialRampToValueAtTime(980, now + 0.115);
-    const bGain = ctx.createGain();
-    const boltEnd = this.applyPercussiveEnvelope(bGain.gain, bStart, 0.13, 0.05);
-    bolt.connect(bGain);
-    bGain.connect(out);
-    bolt.onended = () => {
-      this.safeDisconnect(bolt, bGain);
-      markDone();
-    };
-    bolt.start(bStart);
-    bolt.stop(boltEnd + 0.005);
+    this.playMappedWav(['reload', 'reload_click', 'gun_reload', 'mag_click'], atTime, { pan, gain: 0.7 });
   }
 
   /** JET_CLOSEUP: Wing-rail air-to-air missile ignition shriek */
@@ -1396,6 +1656,7 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['jet_missile', 'missile_launch', 'missile'], now, { pan, gain: 0.85 })) return;
     const panner = this.createPanner(ctx, pan);
 
     const src = ctx.createBufferSource();
@@ -1428,29 +1689,15 @@ export class SoundEngine {
     const now = this.resolveTime(ctx, atTime);
     if (atTime === undefined && now - this.lastPttTime < 0.12) return;
     if (atTime === undefined) this.lastPttTime = now;
+    if (this.playMappedWav(['radio_ptt', 'radio_click', 'radio', 'comms'], now, { pan, gain: 0.65 })) return;
 
     const panner = this.createPanner(ctx, pan);
     const out = panner.node;
 
-    let remaining = 2;
+    let remaining = 1;
     const markDone = () => {
       if (--remaining === 0) panner.dispose();
     };
-
-    const click = ctx.createOscillator();
-    click.type = 'triangle';
-    click.frequency.setValueAtTime(1800, now);
-    click.frequency.exponentialRampToValueAtTime(1120, now + 0.018);
-    const cGain = ctx.createGain();
-    const clickEnd = this.applyPercussiveEnvelope(cGain.gain, now, 0.18, 0.022);
-    click.connect(cGain);
-    cGain.connect(out);
-    click.onended = () => {
-      this.safeDisconnect(click, cGain);
-      markDone();
-    };
-    click.start(now);
-    click.stop(clickEnd + 0.005);
 
     const hiss = ctx.createBufferSource();
     hiss.buffer = this.noiseBuffer;
@@ -1483,74 +1730,13 @@ export class SoundEngine {
     if (atTime === undefined && now - this.lastKlaxonTime < minGap) return;
     if (atTime === undefined) this.lastKlaxonTime = now;
 
-    const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    osc1.type = 'sawtooth';
-    osc2.type = 'sawtooth';
-
-    const dur = muffledBunker ? 0.3 : 0.42;
-    osc1.frequency.setValueAtTime(440, now);
-    osc2.frequency.setValueAtTime(447, now);
-    if (!muffledBunker) {
-      osc1.frequency.exponentialRampToValueAtTime(412, now + dur);
-      osc2.frequency.exponentialRampToValueAtTime(419, now + dur);
-    }
-
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1200;
-    bp.Q.value = 1.65;
-
-    const dryGain = ctx.createGain();
-    const peak = muffledBunker ? 0.22 : 0.28;
-    const sus = muffledBunker ? 0.2 : 0.25;
-    this.applySustainEnvelope(dryGain.gain, now, peak, 0.02, sus, now + dur * 0.7, now + dur + 0.03);
-
-    const postFilter = ctx.createBiquadFilter();
-    postFilter.type = 'lowpass';
-    postFilter.frequency.value = muffledBunker ? 980 : 3200;
-
-    // Short metallic echo tail with bounded finite feedback ramped to 0 before disconnect
-    const delay = ctx.createDelay(0.4);
-    delay.delayTime.value = 0.11;
-    const fb = ctx.createGain();
-    const tailStart = now + dur + 0.18;
-    const tailEnd = now + dur + 0.52;
-    fb.gain.setValueAtTime(0.28, now);
-    fb.gain.setValueAtTime(0.28, tailStart);
-    fb.gain.linearRampToValueAtTime(0, tailEnd);
-
-    const echoFilter = ctx.createBiquadFilter();
-    echoFilter.type = 'bandpass';
-    echoFilter.frequency.value = 1450;
-    echoFilter.Q.value = 1.4;
-
-    const wetGain = ctx.createGain();
-    wetGain.gain.setValueAtTime(0.38, now);
-    wetGain.gain.setValueAtTime(0.38, tailStart + 0.04);
-    wetGain.gain.linearRampToValueAtTime(0, tailEnd);
-
-    osc1.connect(bp);
-    osc2.connect(bp);
-    bp.connect(dryGain);
-    dryGain.connect(postFilter);
-    postFilter.connect(this.dspInput);
-
-    postFilter.connect(delay);
-    delay.connect(echoFilter);
-    echoFilter.connect(fb);
-    fb.connect(delay);
-    echoFilter.connect(wetGain);
-    wetGain.connect(this.dspInput);
-
-    const stopTime = tailEnd + 0.02;
-    osc1.onended = () => {
-      this.safeDisconnect(osc1, osc2, bp, dryGain, postFilter, delay, echoFilter, fb, wetGain);
-    };
-    osc1.start(now);
-    osc2.start(now);
-    osc1.stop(stopTime);
-    osc2.stop(stopTime);
+    this.playMappedWav(
+      muffledBunker
+        ? ['bunker_alarm', 'alarm_klaxon', 'alarm', 'siren']
+        : ['naval_horn', 'naval_klaxon', 'klaxon', 'siren', 'air_raid', 'alarm'],
+      now,
+      { gain: 0.8 },
+    );
   }
 
   /** Act 1: Muffled underground bunker klaxon */
@@ -1564,49 +1750,9 @@ export class SoundEngine {
   }
 
   /** Act 1: Heavy mechanical key-turn clack-click */
-  public playKeyTurnClick(slotIndex = 0, atTime?: number): void {
+  public playKeyTurnClick(_slotIndex = 0, atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.noiseBuffer || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-
-    const clack = ctx.createOscillator();
-    clack.type = 'square';
-    clack.frequency.setValueAtTime(340, now);
-    clack.frequency.exponentialRampToValueAtTime(82, now + 0.055);
-    const clackGain = ctx.createGain();
-    const clackEnd = this.applyPercussiveEnvelope(clackGain.gain, now, 0.32, 0.06);
-    clack.connect(clackGain);
-    clackGain.connect(this.dspInput);
-    clack.onended = () => this.safeDisconnect(clack, clackGain);
-    clack.start(now);
-    clack.stop(clackEnd + 0.005);
-
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 2600;
-    filter.Q.value = 2.2;
-    const nGain = ctx.createGain();
-    const nEnd = this.applyPercussiveEnvelope(nGain.gain, now, 0.42, 0.05);
-    src.connect(filter);
-    filter.connect(nGain);
-    nGain.connect(this.dspInput);
-    src.onended = () => this.safeDisconnect(src, filter, nGain);
-    src.start(now, 0, nEnd - now + 0.005);
-
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    const oStart = now + 0.025;
-    osc.frequency.setValueAtTime(680 + slotIndex * 185, oStart);
-    const oGain = ctx.createGain();
-    const oEnd = this.applyPercussiveEnvelope(oGain.gain, oStart, 0.24, 0.115);
-    osc.connect(oGain);
-    oGain.connect(this.dspInput);
-    osc.onended = () => this.safeDisconnect(osc, oGain);
-    osc.start(oStart);
-    osc.stop(oEnd + 0.005);
+    this.playMappedWav(['key_turn', 'key_click', 'switch_click', 'click'], atTime, { gain: 0.65 });
   }
 
   /** Act 1: Big red LAUNCH trigger slam */
@@ -1615,30 +1761,19 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['launch_slam', 'impact', 'slam', 'thud'], now, { gain: 0.9 })) return;
 
     const osc = ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(145, now);
     osc.frequency.exponentialRampToValueAtTime(32, now + 0.26);
     const gain = ctx.createGain();
-    const oscEnd = this.applyPercussiveEnvelope(gain.gain, now, 0.78, 0.3);
+    const oscEnd = this.applyPercussiveEnvelope(gain.gain, now, 0.72, 0.3);
     osc.connect(gain);
     gain.connect(this.dspInput);
     osc.onended = () => this.safeDisconnect(osc, gain);
     osc.start(now);
     osc.stop(oscEnd + 0.005);
-
-    const clack = ctx.createOscillator();
-    clack.type = 'square';
-    clack.frequency.setValueAtTime(520, now);
-    clack.frequency.exponentialRampToValueAtTime(105, now + 0.07);
-    const cGain = ctx.createGain();
-    const clackEnd = this.applyPercussiveEnvelope(cGain.gain, now, 0.28, 0.08);
-    clack.connect(cGain);
-    cGain.connect(this.dspInput);
-    clack.onended = () => this.safeDisconnect(clack, cGain);
-    clack.start(now);
-    clack.stop(clackEnd + 0.005);
   }
 
   /** Supersonic Rocket Booster Exhaust Roar & Ignition Hiss (zero truck rumble) */
@@ -1648,8 +1783,11 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.4, duration);
+    if (this.playMappedWav(['rocket_roar', 'rocket', 'missile_roar', 'afterburner'], now, { gain: 0.85, maxDuration: dur })) {
+      return;
+    }
 
-    // 1) High-pressure solid-propellant/hydrogen combustion roar (wide bandpass noise)
+    // High-pressure solid-propellant/hydrogen combustion roar (wide bandpass noise)
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     src.loop = true;
@@ -1662,7 +1800,7 @@ export class SoundEngine {
     bp.Q.value = 1.4;
 
     const gain = ctx.createGain();
-    const nEnd = this.applySustainEnvelope(gain.gain, now, 0.82, 0.25, 0.72, now + dur - 0.3, now + dur);
+    const nEnd = this.applySustainEnvelope(gain.gain, now, 0.72, 0.25, 0.64, now + dur - 0.3, now + dur);
 
     src.connect(bp);
     bp.connect(gain);
@@ -1670,34 +1808,6 @@ export class SoundEngine {
     src.onended = () => this.safeDisconnect(src, bp, gain);
     src.start(now);
     src.stop(nEnd + 0.005);
-
-    // 2) Supersonic Aerodynamic Thrust Whistle (high oscillator sweep)
-    const whistle = ctx.createOscillator();
-    whistle.type = 'sawtooth';
-    whistle.frequency.setValueAtTime(1200, now);
-    whistle.frequency.exponentialRampToValueAtTime(2600, now + dur * 0.6);
-    whistle.frequency.linearRampToValueAtTime(1800, now + dur);
-
-    const wLp = ctx.createBiquadFilter();
-    wLp.type = 'lowpass';
-    wLp.frequency.setValueAtTime(2200, now);
-
-    const wGain = ctx.createGain();
-    const wEnd = this.applySustainEnvelope(
-      wGain.gain,
-      now,
-      0.35,
-      0.2,
-      0.28,
-      now + dur - 0.2,
-      now + dur,
-    );
-    whistle.connect(wLp);
-    wLp.connect(wGain);
-    wGain.connect(this.dspInput);
-    whistle.onended = () => this.safeDisconnect(whistle, wLp, wGain);
-    whistle.start(now);
-    whistle.stop(wEnd + 0.005);
   }
 
   /** Act 3: Metallic clunk on stage separation */
@@ -1706,30 +1816,19 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['stage_sep', 'metal_clunk', 'clunk', 'impact'], now, { gain: 0.85 })) return;
 
     const ping = ctx.createOscillator();
-    ping.type = 'triangle';
-    ping.frequency.setValueAtTime(480, now);
-    ping.frequency.exponentialRampToValueAtTime(84, now + 0.17);
+    ping.type = 'sine';
+    ping.frequency.setValueAtTime(220, now);
+    ping.frequency.exponentialRampToValueAtTime(64, now + 0.17);
     const pGain = ctx.createGain();
-    const pingEnd = this.applyPercussiveEnvelope(pGain.gain, now, 0.58, 0.19);
+    const pingEnd = this.applyPercussiveEnvelope(pGain.gain, now, 0.52, 0.19);
     ping.connect(pGain);
     pGain.connect(this.dspInput);
     ping.onended = () => this.safeDisconnect(ping, pGain);
     ping.start(now);
     ping.stop(pingEnd + 0.005);
-
-    const clang = ctx.createOscillator();
-    clang.type = 'square';
-    clang.frequency.setValueAtTime(890, now);
-    clang.frequency.exponentialRampToValueAtTime(340, now + 0.09);
-    const cg = ctx.createGain();
-    const clangEnd = this.applyPercussiveEnvelope(cg.gain, now, 0.18, 0.1);
-    clang.connect(cg);
-    cg.connect(this.dspInput);
-    clang.onended = () => this.safeDisconnect(clang, cg);
-    clang.start(now);
-    clang.stop(clangEnd + 0.005);
 
     const hiss = ctx.createBufferSource();
     hiss.buffer = this.noiseBuffer;
@@ -1752,33 +1851,9 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.25, duration);
-
-    const layers = [
-      { start: 340, end: 1120, peak: 0.16, peakAt: 0.45 },
-      { start: 680, end: 2240, peak: 0.2, peakAt: 0.65 },
-      { start: 1360, end: 3600, peak: 0.15, peakAt: 0.82 },
-    ];
-    layers.forEach((layer) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(layer.start, now);
-      osc.frequency.exponentialRampToValueAtTime(layer.end, now + dur);
-      const g = ctx.createGain();
-      const envEnd = this.applySustainEnvelope(
-        g.gain,
-        now,
-        layer.peak,
-        dur * layer.peakAt,
-        layer.peak * 0.9,
-        now + dur * 0.92,
-        now + dur,
-      );
-      osc.connect(g);
-      g.connect(this.dspInput!);
-      osc.onended = () => this.safeDisconnect(osc, g);
-      osc.start(now);
-      osc.stop(envEnd + 0.005);
-    });
+    if (this.playMappedWav(['reentry', 'reentry_whistle', 'missile_incoming', 'whoosh'], now, { gain: 0.85, maxDuration: dur })) {
+      return;
+    }
 
     const air = ctx.createBufferSource();
     air.buffer = this.noiseBuffer;
@@ -1812,9 +1887,19 @@ export class SoundEngine {
     if (atTime === undefined && now - this.lastExplosionTime < 0.065) return;
     if (atTime === undefined) this.lastExplosionTime = now;
 
+    const amp = Math.min(2.5, Math.max(0.35, intensity * this.explosionPunch));
+    if (
+      this.playMappedWav(
+        ['explosion', 'blast', 'boom', 'impact', 'intercept_blast', 'artillery_impact'],
+        now,
+        { pan, gain: Math.min(1.0, 0.55 * amp) },
+      )
+    ) {
+      return;
+    }
+
     const panner = this.createPanner(ctx, pan);
     const out = panner.node;
-    const amp = Math.min(2.5, Math.max(0.35, intensity * this.explosionPunch));
     this.scheduleDuckingWindow(now, now + 0.75, { duckDb: this.ambientDuckDepthDb });
 
     let remaining = 2;
@@ -1823,7 +1908,7 @@ export class SoundEngine {
     };
 
     const osc = ctx.createOscillator();
-    osc.type = 'triangle';
+    osc.type = 'sine';
     osc.frequency.setValueAtTime(118, now);
     osc.frequency.exponentialRampToValueAtTime(24, now + 0.5);
     const oscGain = ctx.createGain();
@@ -1868,16 +1953,7 @@ export class SoundEngine {
     this.sfxDropGain.gain.setValueAtTime(0.0001, now + 0.245);
     this.sfxDropGain.gain.linearRampToValueAtTime(1.0, now + 0.255);
 
-    const ring = ctx.createOscillator();
-    ring.type = 'sine';
-    ring.frequency.setValueAtTime(3500, now);
-    const rGain = ctx.createGain();
-    const ringEnd = this.applySustainEnvelope(rGain.gain, now, 0.045, 0.03, 0.04, now + 0.24, now + 0.95);
-    ring.connect(rGain);
-    rGain.connect(this.masterGain);
-    ring.onended = () => this.safeDisconnect(ring, rGain);
-    ring.start(now);
-    ring.stop(ringEnd + 0.005);
+    this.playMappedWav(['nuke_flash', 'ear_ring', 'flashbang'], now, { gain: 0.45 });
   }
 
   /** Act 4 Boom: Massive 110 Hz -> 28 Hz sub-bass shockwave + layered glass-shatter crackle */
@@ -1886,6 +1962,9 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['nuke_boom', 'nuclear_explosion', 'big_explosion', 'explosion'], now, { gain: 1.0 })) {
+      return;
+    }
 
     const sub = ctx.createOscillator();
     sub.type = 'sine';
@@ -1927,22 +2006,6 @@ export class SoundEngine {
       cGain.connect(this.dspInput);
       crackNoise.onended = () => this.safeDisconnect(crackNoise, hp, cGain);
       crackNoise.start(cnStart, 0.1, cnEnd - cnStart + 0.005);
-
-      const shardFreqs = [3100, 4450, 5600, 3900, 4950];
-      shardFreqs.forEach((f, i) => {
-        const sOsc = ctx.createOscillator();
-        sOsc.type = 'triangle';
-        const st = now + 0.04 + i * 0.032;
-        sOsc.frequency.setValueAtTime(f, st);
-        sOsc.frequency.exponentialRampToValueAtTime(f * 0.6, st + 0.12);
-        const sGain = ctx.createGain();
-        const sEnd = this.applyPercussiveEnvelope(sGain.gain, st, 0.18, 0.13);
-        sOsc.connect(sGain);
-        sGain.connect(this.dspInput!);
-        sOsc.onended = () => this.safeDisconnect(sOsc, sGain);
-        sOsc.start(st);
-        sOsc.stop(sEnd + 0.005);
-      });
     }
   }
 
@@ -1969,9 +2032,10 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.4, duration);
+    if (this.playMappedWav(['chopper_mayday', 'helicopter', 'rotor'], now, { gain: 0.8, maxDuration: dur })) return;
 
     const rotorSub = ctx.createOscillator();
-    rotorSub.type = 'triangle';
+    rotorSub.type = 'sine';
     rotorSub.frequency.setValueAtTime(118, now);
     rotorSub.frequency.linearRampToValueAtTime(110, now + dur);
 
@@ -2025,22 +2089,8 @@ export class SoundEngine {
   /** CHOPPER_MAYDAY: Urgent 2.8 kHz double-chirp MASTER CAUTION alarm */
   public playCockpitWarningBeep(atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-
-    [0, 0.1].forEach((offset) => {
-      const st = now + offset;
-      const osc = ctx.createOscillator();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(2800, st);
-      const g = ctx.createGain();
-      const envEnd = this.applySustainEnvelope(g.gain, st, 0.16, 0.006, 0.15, st + 0.055, st + 0.075);
-      osc.connect(g);
-      g.connect(this.dspInput!);
-      osc.onended = () => this.safeDisconnect(osc, g);
-      osc.start(st);
-      osc.stop(envEnd + 0.005);
+    this.playMappedWav(['cockpit_warning', 'master_caution', 'warning_beep', 'radar_lock', 'alarm'], atTime, {
+      gain: 0.7,
     });
   }
 
@@ -2071,6 +2121,7 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['radio_squelch', 'radio_static', 'radio', 'comms'], now, { gain: 0.6 })) return;
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -2080,25 +2131,12 @@ export class SoundEngine {
     bp.frequency.exponentialRampToValueAtTime(1400, now + 0.34);
     bp.Q.value = 1.9;
     const g = ctx.createGain();
-    const sEnd = this.applySustainEnvelope(g.gain, now, 0.36, 0.004, 0.32, now + 0.22, now + 0.38);
+    const sEnd = this.applySustainEnvelope(g.gain, now, 0.28, 0.004, 0.24, now + 0.22, now + 0.38);
     src.connect(bp);
     bp.connect(g);
     g.connect(this.dspInput);
     src.onended = () => this.safeDisconnect(src, bp, g);
     src.start(now, 0.05, sEnd - now + 0.005);
-
-    const click = ctx.createOscillator();
-    click.type = 'sine';
-    const cStart = now + 0.32;
-    click.frequency.setValueAtTime(1320, cStart);
-    click.frequency.exponentialRampToValueAtTime(480, now + 0.37);
-    const cg = ctx.createGain();
-    const cEnd = this.applyPercussiveEnvelope(cg.gain, cStart, 0.18, 0.06);
-    click.connect(cg);
-    cg.connect(this.dspInput);
-    click.onended = () => this.safeDisconnect(click, cg);
-    click.start(cStart);
-    click.stop(cEnd + 0.005);
   }
 
   /** SHIP_SINKING: Deep metallic hull-crunch + steel buckling clang */
@@ -2107,27 +2145,28 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['ship_crunch', 'hull_crunch', 'explosion', 'impact'], now, { gain: 0.9 })) return;
 
     const sub = ctx.createOscillator();
     sub.type = 'sine';
     sub.frequency.setValueAtTime(125, now);
     sub.frequency.exponentialRampToValueAtTime(26, now + 0.65);
     const sGain = ctx.createGain();
-    const subEnd = this.applyPercussiveEnvelope(sGain.gain, now, 0.84, 0.7);
+    const subEnd = this.applyPercussiveEnvelope(sGain.gain, now, 0.78, 0.7);
     sub.connect(sGain);
     sGain.connect(this.dspInput);
     sub.onended = () => this.safeDisconnect(sub, sGain);
     sub.start(now);
     sub.stop(subEnd + 0.005);
 
-    [195, 312, 540].forEach((freq, idx) => {
+    [165, 240].forEach((freq, idx) => {
       const m = ctx.createOscillator();
-      m.type = idx === 0 ? 'sawtooth' : 'triangle';
+      m.type = 'sine';
       const st = now + idx * 0.04;
       m.frequency.setValueAtTime(freq, st);
       m.frequency.exponentialRampToValueAtTime(freq * 0.58, now + 0.52);
       const mg = ctx.createGain();
-      const mEnd = this.applyPercussiveEnvelope(mg.gain, st, 0.24, Math.max(0.15, 0.52 - idx * 0.04));
+      const mEnd = this.applyPercussiveEnvelope(mg.gain, st, 0.12, Math.max(0.15, 0.52 - idx * 0.04));
       m.connect(mg);
       mg.connect(this.dspInput!);
       m.onended = () => this.safeDisconnect(m, mg);
@@ -2192,10 +2231,13 @@ export class SoundEngine {
     if (!ctx || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.8, duration);
+    if (this.playMappedWav(['ship_groan', 'hull_groan', 'metal_groan', 'sub_groan'], now, { gain: 0.75, maxDuration: dur })) {
+      return;
+    }
 
     [114, 172, 246].forEach((baseFreq, idx) => {
       const osc = ctx.createOscillator();
-      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      osc.type = 'sine';
       osc.frequency.setValueAtTime(baseFreq, now);
       osc.frequency.linearRampToValueAtTime(baseFreq * 0.86, now + dur * 0.55);
       osc.frequency.linearRampToValueAtTime(baseFreq * 0.94, now + dur);
@@ -2230,55 +2272,20 @@ export class SoundEngine {
   /** SATELLITE_ORBIT_LOCK: Clean high-passed orbital telemetry carrier shimmer */
   public playSatelliteOrbitHum(duration = 4.8, atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-    const dur = Math.max(0.7, duration);
-
-    const hum = ctx.createOscillator();
-    hum.type = 'sine';
-    hum.frequency.setValueAtTime(160, now);
-    hum.frequency.linearRampToValueAtTime(185, now + dur * 0.65);
-    hum.frequency.linearRampToValueAtTime(155, now + dur);
-
-    const g = ctx.createGain();
-    const envEnd = this.applySustainEnvelope(g.gain, now, 0.042, 0.35, 0.034, now + dur - 0.5, now + dur);
-
-    hum.connect(g);
-    g.connect(this.dspInput);
-    hum.onended = () => this.safeDisconnect(hum, g);
-    hum.start(now);
-    hum.stop(envEnd + 0.005);
+    this.playMappedWav(['orbit_hum', 'satellite', 'space_hum', 'ambience'], atTime, {
+      gain: 0.45,
+      maxDuration: Math.max(0.7, duration),
+      loop: true,
+    });
   }
 
   public playOrbitLaserPing(locked = false, atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-
-    const osc = ctx.createOscillator();
-    osc.type = locked ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(locked ? 1560 : 980, now);
-    if (locked) {
-      osc.frequency.setValueAtTime(2080, now + 0.09);
-    } else {
-      osc.frequency.exponentialRampToValueAtTime(1240, now + 0.14);
-    }
-
-    const g = ctx.createGain();
-    const envEnd = this.applyPercussiveEnvelope(
-      g.gain,
-      now,
-      locked ? 0.26 : 0.14,
-      locked ? 0.24 : 0.16,
-      0.01,
+    this.playMappedWav(
+      locked ? ['radar_lock', 'sonar_ping', 'laser_ping', 'ping'] : ['radar_ping', 'sonar_ping', 'ping'],
+      atTime,
+      { gain: 0.65 },
     );
-    osc.connect(g);
-    g.connect(this.dspInput);
-    osc.onended = () => this.safeDisconnect(osc, g);
-    osc.start(now);
-    osc.stop(envEnd + 0.005);
   }
 
   /** TANK_INTERIOR_CREW: Heavy steel breech slam & hydraulic lock clunk */
@@ -2287,31 +2294,19 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['breech_slam', 'reload', 'slam', 'thud'], now, { gain: 0.85 })) return;
 
     const sub = ctx.createOscillator();
     sub.type = 'sine';
     sub.frequency.setValueAtTime(165, now);
     sub.frequency.exponentialRampToValueAtTime(38, now + 0.18);
     const sg = ctx.createGain();
-    const subEnd = this.applyPercussiveEnvelope(sg.gain, now, 0.68, 0.2);
+    const subEnd = this.applyPercussiveEnvelope(sg.gain, now, 0.62, 0.2);
     sub.connect(sg);
     sg.connect(this.dspInput);
     sub.onended = () => this.safeDisconnect(sub, sg);
     sub.start(now);
     sub.stop(subEnd + 0.005);
-
-    const clang = ctx.createOscillator();
-    clang.type = 'square';
-    const cStart = now + 0.03;
-    clang.frequency.setValueAtTime(590, cStart);
-    clang.frequency.exponentialRampToValueAtTime(210, now + 0.11);
-    const cg = ctx.createGain();
-    const cEnd = this.applyPercussiveEnvelope(cg.gain, cStart, 0.26, 0.09);
-    clang.connect(cg);
-    cg.connect(this.dspInput);
-    clang.onended = () => this.safeDisconnect(clang, cg);
-    clang.start(cStart);
-    clang.stop(cEnd + 0.005);
 
     const n = ctx.createBufferSource();
     n.buffer = this.noiseBuffer;
@@ -2331,51 +2326,7 @@ export class SoundEngine {
   /** TANK_INTERIOR_CREW: Armor-piercing breach spark shower + metallic tear */
   public playArmorBreachSpark(atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.noiseBuffer || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-
-    const sub = ctx.createOscillator();
-    sub.type = 'triangle';
-    sub.frequency.setValueAtTime(190, now);
-    sub.frequency.exponentialRampToValueAtTime(34, now + 0.35);
-    const sg = ctx.createGain();
-    const subEnd = this.applyPercussiveEnvelope(sg.gain, now, 0.74, 0.38);
-    sub.connect(sg);
-    sg.connect(this.dspInput);
-    sub.onended = () => this.safeDisconnect(sub, sg);
-    sub.start(now);
-    sub.stop(subEnd + 0.005);
-
-    const screech = ctx.createOscillator();
-    screech.type = 'sawtooth';
-    screech.frequency.setValueAtTime(1650, now);
-    screech.frequency.exponentialRampToValueAtTime(520, now + 0.28);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1800;
-    bp.Q.value = 2.0;
-    const scg = ctx.createGain();
-    const scEnd = this.applyPercussiveEnvelope(scg.gain, now, 0.26, 0.3);
-    screech.connect(bp);
-    bp.connect(scg);
-    scg.connect(this.dspInput);
-    screech.onended = () => this.safeDisconnect(screech, bp, scg);
-    screech.start(now);
-    screech.stop(scEnd + 0.005);
-
-    const hiss = ctx.createBufferSource();
-    hiss.buffer = this.noiseBuffer;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 2600;
-    const hg = ctx.createGain();
-    const hEnd = this.applyPercussiveEnvelope(hg.gain, now, 0.45, 0.48);
-    hiss.connect(hp);
-    hp.connect(hg);
-    hg.connect(this.dspInput);
-    hiss.onended = () => this.safeDisconnect(hiss, hp, hg);
-    hiss.start(now, 0, hEnd - now + 0.005);
+    this.playMappedWav(['armor_breach', 'ricochet', 'metal_spark', 'spark'], atTime, { gain: 0.75 });
   }
 
   /** MEDIC_CPR_EVAC: Pressurized red signal flare hiss + rhythmic chest compression thump */
@@ -2385,6 +2336,7 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.5, duration);
+    if (this.playMappedWav(['flare', 'flare_hiss', 'hiss'], now, { gain: 0.7, maxDuration: dur })) return;
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -2427,6 +2379,7 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['footstep', 'boot_step', 'march', 'steps'], now, { gain: 0.65 })) return;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const lp = ctx.createBiquadFilter();
@@ -2449,6 +2402,7 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.4, duration);
+    if (this.playMappedWav(['room_tone', 'ambience'], now, { gain: 0.4, maxDuration: dur, loop: true })) return;
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -2477,6 +2431,7 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['paper_rustle', 'paper', 'dossier'], now, { gain: 0.65 })) return;
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -2500,10 +2455,11 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['stamp', 'stamp_thud', 'thud', 'table_slam'], now, { gain: 0.85 })) return;
 
     // 1. Woody desk body drop
     const body = ctx.createOscillator();
-    body.type = 'triangle';
+    body.type = 'sine';
     body.frequency.setValueAtTime(175, now);
     body.frequency.exponentialRampToValueAtTime(52, now + 0.095);
     const bodyG = ctx.createGain();
@@ -2536,6 +2492,7 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['table_slam', 'slam', 'thud', 'impact'], now, { gain: 0.85 })) return;
 
     const thump = ctx.createOscillator();
     thump.type = 'sine';
@@ -2569,133 +2526,25 @@ export class SoundEngine {
   /** Diplomatic pen nib scratch across treaty parchment + warm solemn chord chime */
   public playPenScratchChime(atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.noiseBuffer || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-
-    // Two subtle pen-nib strokes
-    for (let i = 0; i < 2; i++) {
-      const t = now + i * 0.22;
-      const src = ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'bandpass';
-      hp.frequency.value = 3200 + i * 350;
-      hp.Q.value = 2.6;
-      const g = ctx.createGain();
-      const end = this.applyPercussiveEnvelope(g.gain, t, 0.13, 0.11);
-      src.connect(hp);
-      hp.connect(g);
-      g.connect(this.dspInput);
-      src.onended = () => this.safeDisconnect(src, hp, g);
-      src.start(t, this.nextRand() * 0.3, end - t + 0.005);
-    }
-
-    // Warm solemn harmonic triad (G4, D5, G5)
-    const freqs = [392.0, 587.33, 783.99];
-    const chimeStart = now + 0.32;
-    freqs.forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, chimeStart);
-      const g = ctx.createGain();
-      const peak = idx === 0 ? 0.12 : idx === 1 ? 0.08 : 0.05;
-      const end = this.applySustainEnvelope(g.gain, chimeStart, peak, 0.06, peak * 0.7, chimeStart + 0.42, chimeStart + 1.25);
-      osc.connect(g);
-      g.connect(this.dspInput!);
-      osc.onended = () => this.safeDisconnect(osc, g);
-      osc.start(chimeStart);
-      osc.stop(end + 0.005);
-    });
+    this.playMappedWav(['pen_scratch', 'signature', 'chime', 'diplomatic'], atTime, { gain: 0.65 });
   }
 
-  /** Crisp 3-note newsroom breaking-bulletin chime */
+  /** Crisp 3-note newsroom breaking-bulletin chime (WAV-only) */
   public playBroadcastChime(atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-
-    const notes = [587.33, 783.99, 1174.66];
-    notes.forEach((freq, idx) => {
-      const t = now + idx * 0.11;
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      const g = ctx.createGain();
-      const end = this.applyPercussiveEnvelope(g.gain, t, 0.16, idx === 2 ? 0.42 : 0.16);
-      osc.connect(g);
-      g.connect(this.dspInput!);
-      osc.onended = () => this.safeDisconnect(osc, g);
-      osc.start(t);
-      osc.stop(end + 0.005);
-    });
+    this.playMappedWav(['broadcast_chime', 'breaking_news', 'news_chime', 'news_sting'], atTime, { gain: 0.7 });
   }
 
-  /** Rapid clean digital telemetry / cyber / ticker micro-ticks */
-  public playTelemetryTicks(count = 6, atTime?: number): void {
+  /** Digital telemetry / cyber / ticker micro-ticks (WAV-only) */
+  public playTelemetryTicks(_count = 6, atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-    const n = Math.max(1, Math.min(14, count));
-
-    for (let i = 0; i < n; i++) {
-      const t = now + i * (0.09 + (i % 3) * 0.025);
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(1680 + ((i * 211) % 720), t);
-      const g = ctx.createGain();
-      const end = this.applyPercussiveEnvelope(g.gain, t, 0.085, 0.022);
-      osc.connect(g);
-      g.connect(this.dspInput);
-      osc.onended = () => this.safeDisconnect(osc, g);
-      osc.start(t);
-      osc.stop(end + 0.005);
-    }
+    this.playMappedWav(['telemetry_ticks', 'ticker', 'data_ticks', 'typing'], atTime, { gain: 0.55 });
   }
 
-  /** Classic urgent dual-tone high-command red hotline telephone ring */
+  /** High-command red hotline telephone ring (WAV-only) */
   public playPhoneRing(atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-    const ringDur = 0.62;
-
-    const oscA = ctx.createOscillator();
-    oscA.type = 'sine';
-    oscA.frequency.setValueAtTime(440, now);
-    const oscB = ctx.createOscillator();
-    oscB.type = 'sine';
-    oscB.frequency.setValueAtTime(480, now);
-
-    const mod = ctx.createOscillator();
-    mod.type = 'sine';
-    mod.frequency.setValueAtTime(20, now);
-    const modGain = ctx.createGain();
-    modGain.gain.setValueAtTime(0.45, now);
-
-    const ringGate = ctx.createGain();
-    ringGate.gain.setValueAtTime(0.55, now);
-    mod.connect(modGain);
-    modGain.connect(ringGate.gain);
-
-    const out = ctx.createGain();
-    const envEnd = this.applySustainEnvelope(out.gain, now, 0.16, 0.02, 0.15, now + ringDur - 0.04, now + ringDur);
-
-    oscA.connect(ringGate);
-    oscB.connect(ringGate);
-    ringGate.connect(out);
-    out.connect(this.dspInput);
-
-    oscA.onended = () => this.safeDisconnect(oscA, oscB, mod, modGain, ringGate, out);
-    oscA.start(now);
-    oscB.start(now);
-    mod.start(now);
-    oscA.stop(envEnd + 0.005);
-    oscB.stop(envEnd + 0.005);
-    mod.stop(envEnd + 0.005);
+    this.playMappedWav(['phone_ring', 'red_phone', 'hotline', 'telephone'], atTime, { gain: 0.7 });
   }
 
   /** High-passed industrial / reactor mechanical hum (>= 110 Hz, -14 dB headroom) */
@@ -2705,16 +2554,19 @@ export class SoundEngine {
     if (!ctx || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.5, duration);
+    if (this.playMappedWav(['industrial_hum', 'factory_hum', 'reactor_hum'], now, { gain: 0.45, maxDuration: dur, loop: true })) {
+      return;
+    }
     const baseF = Math.max(110, freq);
 
     const f1 = ctx.createOscillator();
     f1.type = 'sine';
     f1.frequency.setValueAtTime(baseF, now);
     const f2 = ctx.createOscillator();
-    f2.type = 'triangle';
+    f2.type = 'sine';
     f2.frequency.setValueAtTime(baseF * 2, now);
     const f3 = ctx.createOscillator();
-    f3.type = 'triangle';
+    f3.type = 'sine';
     f3.frequency.setValueAtTime(baseF * 3, now);
     const f3Gain = ctx.createGain();
     f3Gain.gain.setValueAtTime(0.32, now);
@@ -2750,6 +2602,7 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['industrial_press', 'press', 'hydraulic', 'factory'], now, { gain: 0.75 })) return;
 
     // 1. Pressurized pneumatic hiss
     const hiss = ctx.createBufferSource();
@@ -2767,10 +2620,10 @@ export class SoundEngine {
     hiss.onended = () => this.safeDisconnect(hiss, bp, hissG);
     hiss.start(now, this.nextRand() * 0.3, hissEnd - now + 0.005);
 
-    // 2. Heavy steel press thump + metallic ring
+    // 2. Heavy steel press thump
     const clangAt = now + 0.12;
     const thump = ctx.createOscillator();
-    thump.type = 'triangle';
+    thump.type = 'sine';
     thump.frequency.setValueAtTime(145, clangAt);
     thump.frequency.exponentialRampToValueAtTime(52, clangAt + 0.1);
     const tG = ctx.createGain();
@@ -2780,22 +2633,6 @@ export class SoundEngine {
     thump.onended = () => this.safeDisconnect(thump, tG);
     thump.start(clangAt);
     thump.stop(tEnd + 0.005);
-
-    const ring = ctx.createOscillator();
-    ring.type = 'square';
-    ring.frequency.setValueAtTime(840, clangAt);
-    const rBp = ctx.createBiquadFilter();
-    rBp.type = 'bandpass';
-    rBp.frequency.value = 1280;
-    rBp.Q.value = 4.5;
-    const rG = ctx.createGain();
-    const rEnd = this.applyPercussiveEnvelope(rG.gain, clangAt, 0.09, 0.16);
-    ring.connect(rBp);
-    rBp.connect(rG);
-    rG.connect(this.dspInput);
-    ring.onended = () => this.safeDisconnect(ring, rBp, rG);
-    ring.start(clangAt);
-    ring.stop(rEnd + 0.005);
   }
 
   /** Crisp randomized Geiger counter radiation clicks */
@@ -2806,6 +2643,7 @@ export class SoundEngine {
     const now = this.resolveTime(ctx, atTime);
     const n = Math.max(2, Math.min(24, count));
     const span = Math.max(0.5, durationSec);
+    if (this.playMappedWav(['geiger', 'geiger_clicks', 'radiation'], now, { gain: 0.7, maxDuration: span })) return;
 
     let offset = 0.04;
     for (let i = 0; i < n; i++) {
@@ -2832,6 +2670,7 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
+    if (this.playMappedWav(['heartbeat', 'tension_heartbeat'], now, { gain: 0.75 })) return;
     const n = Math.max(1, Math.min(6, beats));
 
     for (let i = 0; i < n; i++) {
@@ -2863,6 +2702,7 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.5, duration);
+    if (this.playMappedWav(['helicopter', 'rotor', 'chopper', 'helo'], now, { gain: 0.75, maxDuration: dur })) return;
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -2907,12 +2747,15 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.5, duration);
+    if (this.playMappedWav(['tank_engine', 'diesel_rumble', 'convoy', 'engine_rumble'], now, { gain: 0.7, maxDuration: dur })) {
+      return;
+    }
 
     const eng = ctx.createOscillator();
-    eng.type = 'sawtooth';
+    eng.type = 'sine';
     eng.frequency.setValueAtTime(114, now);
     const sub = ctx.createOscillator();
-    sub.type = 'triangle';
+    sub.type = 'sine';
     sub.frequency.setValueAtTime(171, now);
 
     const hp = ctx.createBiquadFilter();
@@ -2973,6 +2816,9 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.6, duration);
+    if (this.playMappedWav(['jet_flyby', 'fighter_jet', 'jet_pass', 'jet', 'whoosh'], now, { gain: 0.85, maxDuration: dur })) {
+      return;
+    }
     const peakT = now + dur * 0.45;
 
     const src = ctx.createBufferSource();
@@ -3005,118 +2851,37 @@ export class SoundEngine {
     const dur = Math.max(0.9, duration);
     const hitAt = now + dur * 0.85;
 
-    const buzz = ctx.createOscillator();
-    buzz.type = 'sawtooth';
-    buzz.frequency.setValueAtTime(isBoat ? 120 : 285, now);
-    buzz.frequency.exponentialRampToValueAtTime(isBoat ? 195 : 560, hitAt);
-
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(isBoat ? 420 : 1250, now);
-    bp.frequency.exponentialRampToValueAtTime(isBoat ? 780 : 2400, hitAt);
-    bp.Q.value = isBoat ? 1.2 : 2.2;
-
-    const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(isBoat ? 18 : 36, now);
-    const lfoG = ctx.createGain();
-    lfoG.gain.setValueAtTime(0.28, now);
-    const gate = ctx.createGain();
-    gate.gain.setValueAtTime(0.72, now);
-    lfo.connect(lfoG);
-    lfoG.connect(gate.gain);
-
-    const envG = ctx.createGain();
-    const envEnd = this.applySustainEnvelope(
-      envG.gain,
-      now,
-      isBoat ? 0.24 : 0.2,
-      0.16,
-      isBoat ? 0.22 : 0.18,
-      hitAt - 0.04,
-      hitAt,
-    );
-
-    buzz.connect(bp);
-    bp.connect(gate);
-    gate.connect(envG);
-    envG.connect(this.dspInput);
-    buzz.onended = () => this.safeDisconnect(buzz, bp, lfo, lfoG, gate, envG);
-    buzz.start(now);
-    lfo.start(now);
-    buzz.stop(envEnd + 0.005);
-    lfo.stop(envEnd + 0.005);
+    if (
+      this.playMappedWav(
+        isBoat ? ['usv_boat', 'boat_engine', 'drone_boat'] : ['fpv_drone', 'drone_buzz', 'drone'],
+        now,
+        { gain: 0.75, maxDuration: dur },
+      )
+    ) {
+      return;
+    }
 
     if (isBoat) {
       this.playRushingWater(Math.max(0.6, dur * 0.78), now);
     }
 
-    // Impact crunch & abrupt signal static cut
+    // Impact crunch & abrupt signal static cut (raw sawtooth buzz stripped)
     this.playExplosion(0.88, 0, hitAt);
     if (!isBoat) {
       this.playCockpitCrackle(hitAt + 0.02);
     }
   }
 
-  /** Mechanical split-flap DEFCON board clicks */
-  public playBoardFlipClicks(count = 5, spanSec = 3.2, atTime?: number): void {
+  /** Mechanical split-flap DEFCON board clicks (WAV-only) */
+  public playBoardFlipClicks(_count = 5, _spanSec = 3.2, atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.noiseBuffer || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-    const n = Math.max(2, Math.min(8, count));
-    const step = Math.max(0.18, spanSec / n);
-
-    for (let i = 0; i < n; i++) {
-      const t = now + i * step;
-      const clack = ctx.createOscillator();
-      clack.type = 'square';
-      clack.frequency.setValueAtTime(640 - i * 45, t);
-      clack.frequency.exponentialRampToValueAtTime(140, t + 0.045);
-      const cg = ctx.createGain();
-      const cEnd = this.applyPercussiveEnvelope(cg.gain, t, 0.22, 0.05);
-      clack.connect(cg);
-      cg.connect(this.dspInput);
-      clack.onended = () => this.safeDisconnect(clack, cg);
-      clack.start(t);
-      clack.stop(cEnd + 0.005);
-
-      const snap = ctx.createBufferSource();
-      snap.buffer = this.noiseBuffer;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 1950;
-      bp.Q.value = 1.6;
-      const sg = ctx.createGain();
-      const sEnd = this.applyPercussiveEnvelope(sg.gain, t, 0.2, 0.04);
-      snap.connect(bp);
-      bp.connect(sg);
-      sg.connect(this.dspInput);
-      snap.onended = () => this.safeDisconnect(snap, bp, sg);
-      snap.start(t, this.nextRand() * 0.3, sEnd - t + 0.004);
-    }
+    this.playMappedWav(['board_flip', 'defcon_flip', 'split_flap', 'ticker', 'click'], atTime, { gain: 0.65 });
   }
 
-  /** Sharp downward digital access-revoked / carrier-lost cutoff beeps */
+  /** Downward digital access-revoked / carrier-lost cutoff beeps (WAV-only) */
   public playAccessRevokedBeeps(atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-    const tones = [980, 620, 310];
-    tones.forEach((freq, idx) => {
-      const t = now + idx * 0.13;
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      const g = ctx.createGain();
-      const end = this.applyPercussiveEnvelope(g.gain, t, 0.2, idx === 2 ? 0.26 : 0.1);
-      osc.connect(g);
-      g.connect(this.dspInput!);
-      osc.onended = () => this.safeDisconnect(osc, g);
-      osc.start(t);
-      osc.stop(end + 0.005);
-    });
+    this.playMappedWav(['access_revoked', 'access_denied', 'error_beep', 'alarm'], atTime, { gain: 0.65 });
   }
 
   /** Distant muffled artillery rumble (HPF >= 95 Hz, light ambient level, strictly clamped to duration) */
@@ -3126,6 +2891,9 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.1, duration);
+    if (this.playMappedWav(['distant_rumble', 'rumble', 'artillery_distant'], now, { gain: 0.55, maxDuration: dur, loop: true })) {
+      return;
+    }
     const atk = Math.min(0.15, dur * 0.25);
     const relStart = Math.max(now + atk * 0.5, now + dur - Math.min(0.22, dur * 0.3));
 
@@ -3158,6 +2926,9 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.5, duration);
+    if (this.playMappedWav(['jet_turbine', 'jet_engine', 'afterburner', 'jet'], now, { gain: 0.65, maxDuration: dur })) {
+      return;
+    }
 
     const air = ctx.createBufferSource();
     air.buffer = this.noiseBuffer;
@@ -3173,7 +2944,7 @@ export class SoundEngine {
     bp.Q.value = isDroneOrRotor ? 1.2 : 0.8;
 
     const turb = ctx.createOscillator();
-    turb.type = 'sawtooth';
+    turb.type = 'sine';
     turb.frequency.setValueAtTime(isDroneOrRotor ? 190 : 125, now);
     turb.frequency.linearRampToValueAtTime(isDroneOrRotor ? 235 : 160, now + dur * 0.6);
     const turbLp = ctx.createBiquadFilter();
@@ -3215,6 +2986,9 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.1, duration);
+    if (this.playMappedWav(['wind', 'urban_wind', 'wind_bed', 'ambience'], now, { gain: 0.45, maxDuration: dur, loop: true })) {
+      return;
+    }
     const atk = Math.min(0.2, dur * 0.25);
     const relStart = Math.max(now + atk * 0.5, now + dur - Math.min(0.22, dur * 0.3));
 
@@ -3252,6 +3026,9 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.5, duration);
+    if (this.playMappedWav(['bunker_bed', 'command_bunker', 'room_tone', 'ambience'], now, { gain: 0.45, maxDuration: dur, loop: true })) {
+      return;
+    }
 
     const vent = ctx.createBufferSource();
     vent.buffer = this.noiseBuffer;
@@ -3280,46 +3057,11 @@ export class SoundEngine {
   /** Crisp high-passed cyber / telemetry stream shimmer (no 220 Hz lowpass drone) */
   public playDigitalDataBed(duration = 4.5, atTime?: number): void {
     if (this.muted) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.noiseBuffer || !this.dspInput) return;
-    const now = this.resolveTime(ctx, atTime);
-    const dur = Math.max(0.5, duration);
-
-    const stream = ctx.createBufferSource();
-    stream.buffer = this.noiseBuffer;
-    stream.loop = true;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 600;
-    const sBp = ctx.createBiquadFilter();
-    sBp.type = 'bandpass';
-    sBp.frequency.value = 1850;
-    sBp.Q.value = 2.2;
-
-    const lfo = ctx.createOscillator();
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(9, now);
-    const lfoG = ctx.createGain();
-    lfoG.gain.setValueAtTime(0.3, now);
-    const gate = ctx.createGain();
-    gate.gain.setValueAtTime(0.7, now);
-    lfo.connect(lfoG);
-    lfoG.connect(gate.gain);
-
-    const out = ctx.createGain();
-    const envEnd = this.applySustainEnvelope(out.gain, now, 0.04, 0.14, 0.034, now + dur - 0.25, now + dur);
-
-    stream.connect(hp);
-    hp.connect(sBp);
-    sBp.connect(gate);
-    gate.connect(out);
-    out.connect(this.dspInput);
-
-    stream.onended = () => this.safeDisconnect(lfo, lfoG, gate, stream, hp, sBp, out);
-    lfo.start(now);
-    stream.start(now);
-    lfo.stop(envEnd + 0.005);
-    stream.stop(envEnd + 0.005);
+    this.playMappedWav(['digital_data', 'cyber_bed', 'data_bed', 'server_room'], atTime, {
+      gain: 0.5,
+      maxDuration: Math.max(0.5, duration),
+      loop: true,
+    });
   }
 
   /** Continuous crackling inferno / burning wreckage blaze + crisp ember pops (HPF >= 120 Hz, strictly clamped) */
@@ -3329,6 +3071,9 @@ export class SoundEngine {
     if (!ctx || !this.noiseBuffer || !this.dspInput) return;
     const now = this.resolveTime(ctx, atTime);
     const dur = Math.max(0.1, duration);
+    if (this.playMappedWav(['fire_crackle', 'fire_burn', 'fire'], now, { gain: 0.55, maxDuration: dur, loop: true })) {
+      return;
+    }
     const atk = Math.min(0.18, dur * 0.25);
     const relStart = Math.max(now + atk * 0.5, now + dur - Math.min(0.22, dur * 0.3));
 

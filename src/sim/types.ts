@@ -160,7 +160,7 @@ export type SceneFxKind =
 
 export interface SceneSpec {
   environment?: SceneEnvironmentKind;
-  light?: 'day' | 'dawn' | 'dusk' | 'night' | 'thermal' | 'storm' | 'deep';
+  light?: 'day' | 'dawn' | 'dusk' | 'night' | 'thermal' | 'storm' | 'deep' | 'overcast';
   actors?: SceneSpecActor[];
   fx?: SceneFxKind[];
   camera?: CameraMode | string;
@@ -570,7 +570,8 @@ export type ParticleKind =
   | 'spark'
   | 'debris'
   | 'snow_puff'
-  | 'water_splash';
+  | 'water_splash'
+  | 'muzzle_cone';
 
 export interface Particle {
   x: number;

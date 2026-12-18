@@ -225,8 +225,52 @@ export class BattleEngine {
   private camVelX = 0;
   private camVelY = 0;
   private camVelZoom = 0;
+  private cameraModeTransition: {
+    active: boolean;
+    fromX: number;
+    fromY: number;
+    fromZoom: number;
+    fromMode: CameraMode;
+    toMode: CameraMode;
+    elapsed: number;
+    duration: number;
+  } = {
+    active: false,
+    fromX: WORLD_W / 2,
+    fromY: CAMERA_PIVOT_Y,
+    fromZoom: 1.0,
+    fromMode: 'PAN_CLASH',
+    toMode: 'PAN_CLASH',
+    elapsed: 0,
+    duration: 0.72,
+  };
   private sound: SoundEngine;
   private onScenarioChange?: (scenario: ScenarioConfig) => void;
+
+  private estimateModeZoom(mode: CameraMode): number {
+    switch (mode) {
+      case 'LOCKED_WIDE':
+      case 'TACTICAL_MAP':
+        return 0.36;
+      case 'BIRDS_EYE_OVERWATCH':
+        return 0.62;
+      case 'MISSILE_TRACK':
+        return 0.9;
+      case 'TRENCH_POV':
+        return 1.25;
+      case 'JET_CLOSEUP':
+        return 2.15;
+      case 'SOLDIER_RUN_RELOAD':
+        return 2.45;
+      case 'SHELL_FOLLOW_CAM':
+        return 2.85;
+      case 'TANK_TURRET_GIMBAL':
+        return 3.1;
+      case 'PAN_CLASH':
+      default:
+        return 1.04;
+    }
+  }
 
   constructor(sound: SoundEngine, onScenarioChange?: (scenario: ScenarioConfig) => void) {
     this.sound = sound;
@@ -301,7 +345,11 @@ export class BattleEngine {
     this.camera.zoom = Math.max(this.camera.zoom, 1.05);
   }
 
-  public setCameraMode(mode: CameraMode): void {
+  public setCameraMode(
+    mode: CameraMode,
+    opts?: { instant?: boolean; durationSec?: number },
+  ): void {
+    const prevMode = this.cameraMode;
     this.cameraMode = mode;
     this.mapZoomTransition.active = false;
     if (mode !== 'SHELL_FOLLOW_CAM') {
@@ -314,6 +362,28 @@ export class BattleEngine {
       this.camera.tankCycleLockTimer = 0;
     }
     this.ensureCameraSubjectExists(mode);
+
+    if (!opts?.instant && prevMode !== mode && this.scenarioElapsed > 0.02) {
+      const curZoom = Math.max(0.2, this.camera.zoom);
+      const nextZoomGuess = Math.max(0.2, this.estimateModeZoom(mode));
+      const zoomRatioLog = Math.abs(Math.log(nextZoomGuess / curZoom));
+      const duration = opts?.durationSec ?? Math.max(0.55, Math.min(0.95, 0.5 + zoomRatioLog * 0.22));
+      this.cameraModeTransition = {
+        active: true,
+        fromX: this.camera.x,
+        fromY: this.camera.y,
+        fromZoom: curZoom,
+        fromMode: prevMode,
+        toMode: mode,
+        elapsed: 0,
+        duration,
+      };
+      this.camVelX = 0;
+      this.camVelY = 0;
+      this.camVelZoom = 0;
+    } else if (opts?.instant) {
+      this.cameraModeTransition.active = false;
+    }
   }
 
   public setOpticsMode(mode: OpticsMode): void {
@@ -820,6 +890,7 @@ export class BattleEngine {
     this.camVelX = 0;
     this.camVelY = 0;
     this.camVelZoom = 0;
+    this.cameraModeTransition.active = false;
     this.camera.trauma = 0.14;
     this.camera.screenFlash = 0;
     this.camera.aberration = 0;
@@ -1741,6 +1812,7 @@ export class BattleEngine {
         const targetCutscene = this.mapZoomTransition.heroCutscene;
         this.mapZoomTransition.active = false;
         this.mapZoomTransition.progress = 0;
+        this.cameraModeTransition.active = false;
         this.cameraMode = targetMode;
         if (targetMode !== 'SHELL_FOLLOW_CAM') {
           this.camera.timeScale = 1.0;
@@ -3853,6 +3925,32 @@ export class BattleEngine {
       });
     }
 
+    // Ground impact soil/gravel ejecta fountain when detonating near terrain
+    if (!this.isOceanAt(x) && y >= this.getGroundY(x) - 90) {
+      const ejectaCount = isNuclear ? 18 : 7;
+      for (let i = 0; i < ejectaCount; i++) {
+        const spread = (Math.random() - 0.5) * 0.95;
+        const vyUp = -(190 + Math.random() * (isNuclear ? 340 : 185));
+        const vxSpread = Math.sin(spread) * (95 + Math.random() * 140) + this.scenario.windX * 0.25;
+        this.particles.push({
+          x: x + (Math.random() - 0.5) * 26,
+          y: this.getGroundY(x) - 4,
+          vx: vxSpread,
+          vy: vyUp,
+          size: (isNuclear ? 14 : 6) + Math.random() * 6,
+          endSize: 2.5,
+          life: 0,
+          maxLife: 0.42 + Math.random() * 0.35,
+          color: i % 2 === 0 ? '#475569' : '#78350f',
+          outline: false,
+          gravity: 560,
+          rotation: Math.random() * Math.PI * 2,
+          rotSpeed: (Math.random() - 0.5) * 14,
+          kind: 'debris',
+        });
+      }
+    }
+
     this.spawnImpactSparks(x, y - 6, '#ff9e1b');
     this.spawnArmorDebris(x, y - 4, isNuclear ? 36 : 16);
   }
@@ -4035,32 +4133,72 @@ export class BattleEngine {
     }
   }
 
-  private spawnMuzzleFlash(x: number, y: number, _angle: number, size: number, color: string): void {
+  private spawnMuzzleFlash(x: number, y: number, angle: number, size: number, color: string): void {
     this.dynamicLights.push({
       x,
       y,
-      radius: Math.max(55, size * 3.8),
+      radius: Math.max(64, size * 4.2),
       color,
       life: 0,
-      maxLife: 0.1,
+      maxLife: 0.11,
       isBlast: false,
     });
+    // Directional starburst & side-baffle muzzle blast cone
     this.particles.push({
       x,
       y,
-      vx: 0,
-      vy: 0,
-      size,
-      endSize: size * 0.3,
+      vx: Math.cos(angle) * 22,
+      vy: Math.sin(angle) * 22,
+      size: size * 1.15,
+      endSize: size * 0.55,
       life: 0,
-      maxLife: 0.085,
+      maxLife: 0.09,
       color,
       outline: false,
       gravity: 0,
-      rotation: Math.random() * Math.PI,
+      rotation: angle,
       rotSpeed: 0,
-      kind: 'fire',
+      kind: 'muzzle_cone',
     });
+
+    // Forward burning propellant sparks
+    const sparkCount = size >= 24 ? 6 : 3;
+    for (let i = 0; i < sparkCount; i++) {
+      const a = angle + (Math.random() - 0.5) * 0.58;
+      const spd = 210 + Math.random() * (size >= 24 ? 260 : 150);
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: size >= 24 ? 4.2 : 2.8,
+        endSize: 1,
+        life: 0,
+        maxLife: 0.16 + Math.random() * 0.14,
+        color: i % 2 === 0 ? '#fef08a' : color,
+        outline: false,
+        gravity: 220,
+        rotation: a,
+        rotSpeed: 0,
+        kind: 'spark',
+      });
+    }
+
+    // Heavy cannon overpressure wave & propellant smoke puff
+    if (size >= 22) {
+      this.shockwaves.push({
+        x: x + Math.cos(angle) * 14,
+        y: y + Math.sin(angle) * 14,
+        radius: 6,
+        maxRadius: size * 2.1,
+        life: 0,
+        maxLife: 0.22,
+        color: 'rgba(253, 224, 71, 0.58)',
+        lineWidth: 3.2,
+        elliptical: false,
+      });
+      this.spawnSmokePuff(x + Math.cos(angle) * 16, y + Math.sin(angle) * 16, size * 1.4, '#475569');
+    }
   }
 
   private updateDynamicLights(dt: number): void {
@@ -4513,6 +4651,38 @@ export class BattleEngine {
       const panSweep = Math.sin(this.scenarioElapsed * 0.28) * 340;
       const desiredX = frontlineX + panSweep + hotspotBias;
       this.camera.targetX = Math.max(halfView, Math.min(WORLD_W - halfView, desiredX));
+    }
+
+    if (this.cameraModeTransition.active && !this.mapZoomTransition.active) {
+      const tr = this.cameraModeTransition;
+      tr.elapsed += dt;
+      const u = Math.max(0, Math.min(1, tr.elapsed / Math.max(0.1, tr.duration)));
+      // Quintic S-curve for smooth departure and velvet deceleration across mode switches
+      const ease =
+        u < 0.5 ? 16 * u * u * u * u * u : 1 - Math.pow(-2 * u + 2, 5) * 0.5;
+
+      const targetZoom = Math.max(0.2, this.camera.targetZoom);
+      const fromZoom = Math.max(0.2, tr.fromZoom);
+      const nextX = tr.fromX + (this.camera.targetX - tr.fromX) * ease;
+      const nextY = tr.fromY + (this.camera.targetY - tr.fromY) * ease;
+      // Logarithmic perceptual zoom interpolation eliminates linear zoom warp
+      const nextZoom = Math.exp(
+        Math.log(fromZoom) + (Math.log(targetZoom) - Math.log(fromZoom)) * ease,
+      );
+
+      const safeDt = Math.max(1e-4, dt);
+      this.camVelX = (nextX - this.camera.x) / safeDt;
+      this.camVelY = (nextY - this.camera.y) / safeDt;
+      this.camVelZoom = (nextZoom - this.camera.zoom) / safeDt;
+      this.camera.x = nextX;
+      this.camera.y = nextY;
+      this.camera.zoom = nextZoom;
+
+      if (u >= 1) {
+        tr.active = false;
+      }
+      this.updateCameraShakeAndFlash(dt);
+      return;
     }
 
     // Critically-damped gimbal spring inertia across X, Y & zoom

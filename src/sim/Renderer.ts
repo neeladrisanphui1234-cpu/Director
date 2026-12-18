@@ -1564,7 +1564,7 @@ export class BattleRenderer {
   private drawUnitShadow(ctx: CanvasRenderingContext2D, u: Unit, groundY: number): void {
     if (!u.alive && u.deathTimer > 1.2) return;
     const alt = Math.max(0, groundY - u.y);
-    const alpha = Math.max(0.14, 0.5 - alt * 0.00055);
+    const alpha = Math.max(0.16, 0.64 - alt * 0.00065);
     const baseRadius =
       (u.kind === 'tank_heavy' || u.kind === 'nuclear_silo'
         ? 58
@@ -1574,23 +1574,25 @@ export class BattleRenderer {
             ? 42
             : u.kind === 'drone'
               ? 18
-              : 16) * 1.25;
+              : 16) * 1.28;
 
-    // Angled 2.5D ground shadow offset along directional sun/horizon light vector
-    const sunShiftX = 16 + alt * 0.14;
+    // Angled 2.5D multi-stop radial ground contact shadow along directional light vector
+    const sunShiftX = 14 + alt * 0.14;
     const sunShiftY = 6 + Math.min(8, alt * 0.02);
+    const rx = baseRadius * Math.max(0.45, 1 - alt * 0.00075);
+    const ry = Math.max(4.5, rx * 0.18);
+
     ctx.save();
-    ctx.fillStyle = `rgba(9, 13, 22, ${alpha})`;
+    ctx.translate(u.x + sunShiftX * 0.52, groundY + sunShiftY);
+    ctx.rotate(-0.06);
+    ctx.scale(1, ry / rx);
+    const grad = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+    grad.addColorStop(0, `rgba(4, 7, 13, ${alpha.toFixed(3)})`);
+    grad.addColorStop(0.55, `rgba(6, 10, 18, ${(alpha * 0.54).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(6, 10, 18, 0)');
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.ellipse(
-      u.x + sunShiftX * 0.55,
-      groundY + sunShiftY,
-      baseRadius * Math.max(0.45, 1 - alt * 0.00075),
-      9.5,
-      -0.08,
-      0,
-      Math.PI * 2
-    );
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -3687,23 +3689,30 @@ export class BattleRenderer {
         ctx.lineTo(5, 0);
         ctx.stroke();
       } else {
+        // Tapered thermal tracer wake + crisp ink rim & white-hot nose
+        const wakeGrad = ctx.createLinearGradient(-len, 0, 0, 0);
+        wakeGrad.addColorStop(0, 'rgba(255, 180, 60, 0)');
+        wakeGrad.addColorStop(0.55, color);
+        wakeGrad.addColorStop(1, '#ffffff');
+
         ctx.strokeStyle = this.getStyleInk(preset);
-        ctx.lineWidth = p.kind === 'bullet' ? 5 : 6.5;
+        ctx.lineWidth = p.kind === 'bullet' ? 4.8 : 6.4;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(-len, 0);
-        ctx.lineTo(0, 0);
+        ctx.moveTo(-len * 0.85, 0);
+        ctx.lineTo(1, 0);
         ctx.stroke();
 
-        ctx.strokeStyle = color;
-        ctx.lineWidth = p.kind === 'bullet' ? 2.5 : 3.5;
+        ctx.strokeStyle = wakeGrad;
+        ctx.lineWidth = p.kind === 'bullet' ? 2.4 : 3.4;
         ctx.beginPath();
         ctx.moveTo(-len, 0);
-        ctx.lineTo(0, 0);
+        ctx.lineTo(1, 0);
         ctx.stroke();
 
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+        ctx.arc(1, 0, 2.3, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -3714,7 +3723,7 @@ export class BattleRenderer {
     const gy = engine.getGroundY(p.x);
     const alt = gy - p.y;
     if (alt >= 0 && alt < 520) {
-      const shAlpha = Math.max(0.1, 0.36 * (1 - alt / 520));
+      const shAlpha = Math.max(0.1, 0.38 * (1 - alt / 520));
       ctx.save();
       ctx.fillStyle = `rgba(9, 13, 22, ${shAlpha})`;
       ctx.beginPath();
@@ -3730,11 +3739,16 @@ export class BattleRenderer {
     ctx.lineWidth = 2.8;
 
     if (p.kind === 'ballistic_nuke') {
-      ctx.fillStyle = isNeon ? theme.tracer : '#fb923c';
+      const plumeLen = 64 + Math.sin(engine.scenarioElapsed * 42 + p.id) * 8;
+      const plumeGrad = ctx.createLinearGradient(-18, 0, -18 - plumeLen, 0);
+      plumeGrad.addColorStop(0, '#ffffff');
+      plumeGrad.addColorStop(0.28, isNeon ? theme.tracer : '#fb923c');
+      plumeGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.fillStyle = plumeGrad;
       ctx.beginPath();
-      ctx.moveTo(-18, -7);
-      ctx.lineTo(-56 - Math.random() * 14, 0);
-      ctx.lineTo(-18, 7);
+      ctx.moveTo(-18, -8);
+      ctx.lineTo(-18 - plumeLen, 0);
+      ctx.lineTo(-18, 8);
       ctx.closePath();
       ctx.fill();
 
@@ -3753,15 +3767,22 @@ export class BattleRenderer {
       ctx.fill();
       ctx.stroke();
     } else if (p.kind === 'rocket' || p.kind === 'sam_interceptor' || p.kind === 'aa_missile') {
+      const plumeLen = 30 + Math.sin(engine.scenarioElapsed * 55 + p.id) * 6;
+      const flameCol = isNeon ? theme.tracer : p.kind === 'sam_interceptor' ? theme.tracer : '#fb923c';
+      const plumeGrad = ctx.createLinearGradient(-12, 0, -12 - plumeLen, 0);
+      plumeGrad.addColorStop(0, '#fff7ed');
+      plumeGrad.addColorStop(0.35, flameCol);
+      plumeGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+
       const samMissileImg = !isNeon && !isFlir && (p.kind === 'sam_interceptor' || p.kind === 'aa_missile')
         ? getSamMissileImage()
         : null;
       if (samMissileImg) {
-        ctx.fillStyle = p.kind === 'sam_interceptor' ? theme.tracer : '#fb923c';
+        ctx.fillStyle = plumeGrad;
         ctx.beginPath();
-        ctx.moveTo(-16, -3.2);
-        ctx.lineTo(-34 - Math.random() * 10, 0);
-        ctx.lineTo(-16, 3.2);
+        ctx.moveTo(-14, -3.5);
+        ctx.lineTo(-14 - plumeLen, 0);
+        ctx.lineTo(-14, 3.5);
         ctx.closePath();
         ctx.fill();
 
@@ -3769,11 +3790,11 @@ export class BattleRenderer {
         const mH = mW * (176 / 960);
         ctx.drawImage(samMissileImg, -mW * 0.5, -mH * 0.5, mW, mH);
       } else {
-        ctx.fillStyle = isNeon ? theme.tracer : p.kind === 'sam_interceptor' ? theme.tracer : '#fb923c';
+        ctx.fillStyle = plumeGrad;
         ctx.beginPath();
-        ctx.moveTo(-8, -3.5);
-        ctx.lineTo(-28 - Math.random() * 10, 0);
-        ctx.lineTo(-8, 3.5);
+        ctx.moveTo(-8, -3.8);
+        ctx.lineTo(-8 - plumeLen, 0);
+        ctx.lineTo(-8, 3.8);
         ctx.closePath();
         ctx.fill();
 
@@ -3810,10 +3831,22 @@ export class BattleRenderer {
         ctx.ellipse(-10, 0, 3, 7.5, 0, 0, Math.PI * 2);
         ctx.stroke();
       } else {
-        ctx.strokeStyle = isFlir ? '#ffb020' : 'rgba(251, 146, 60, 0.85)';
-        ctx.lineWidth = 3.2;
+        // Supersonic APFSDS Mach vapor cone & gradient hot tracer wake
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.34)';
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(-28, 0);
+        ctx.moveTo(-2, -13);
+        ctx.lineTo(21, 0);
+        ctx.lineTo(-2, 13);
+        ctx.stroke();
+
+        const tailGrad = ctx.createLinearGradient(-44, 0, -4, 0);
+        tailGrad.addColorStop(0, 'rgba(251, 146, 60, 0)');
+        tailGrad.addColorStop(1, isFlir ? '#ffb020' : '#fb923c');
+        ctx.strokeStyle = tailGrad;
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.moveTo(-44, 0);
         ctx.lineTo(-6, 0);
         ctx.stroke();
 
@@ -3858,6 +3891,19 @@ export class BattleRenderer {
       const t = s.life / s.maxLife;
       const alpha = Math.max(0, 1 - t);
       ctx.save();
+      // Subtle outer refraction pressure wave
+      ctx.globalAlpha = alpha * 0.32;
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = Math.max(1.2, s.lineWidth * 1.9 * (1 - t * 0.65));
+      ctx.beginPath();
+      if (s.elliptical) {
+        ctx.ellipse(s.x, s.y, s.radius * 1.07, s.radius * 1.07 * 0.34, 0, 0, Math.PI * 2);
+      } else {
+        ctx.arc(s.x, s.y, s.radius * 1.07, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+
+      // Crisp inner blast front
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = s.color;
       ctx.lineWidth = s.lineWidth * (1 - t * 0.65);
@@ -3883,6 +3929,51 @@ export class BattleRenderer {
     p: BattleEngine['particles'][number]
   ): void {
     const t = p.life / p.maxLife;
+
+    if (p.kind === 'muzzle_cone') {
+      const alpha = Math.max(0, 1 - t * t);
+      const sz = p.size + (p.endSize - p.size) * t;
+      if (alpha <= 0.02) return;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rotation);
+
+      // Main forward propellant flash spear
+      const coneLen = sz * 2.15;
+      const coneHalfW = sz * 0.52;
+      const coneGrad = ctx.createLinearGradient(0, 0, coneLen, 0);
+      coneGrad.addColorStop(0, '#ffffff');
+      coneGrad.addColorStop(0.35, p.color);
+      coneGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.fillStyle = coneGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, -coneHalfW * 0.45);
+      ctx.lineTo(coneLen, 0);
+      ctx.lineTo(0, coneHalfW * 0.45);
+      ctx.closePath();
+      ctx.fill();
+
+      // Side muzzle brake baffle vents (top/bottom directional lobes)
+      const baffleLen = sz * 0.95;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(sz * 0.12, 0);
+        ctx.lineTo(sz * 0.42, side * baffleLen);
+        ctx.lineTo(-sz * 0.08, side * baffleLen * 0.72);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Bright bore core
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(sz * 0.2, 0, sz * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
 
     if (p.kind === 'fire_core') {
       const holdAlpha = t < 0.72 ? 1 : Math.max(0, 1 - (t - 0.72) / 0.28);

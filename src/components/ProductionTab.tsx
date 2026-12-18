@@ -102,7 +102,28 @@ import {
   type VoxStyleConfig,
 } from '../capture/ProductionRenderer';
 import { generateScriptAndVoiceover } from '../capture/DirectorAiClient';
+import {
+  copySceneAuditReport,
+  downloadSceneAuditReport,
+  runAllScenesAudit,
+  type SceneAuditEntry,
+  type SceneAuditReport,
+} from '../capture/SceneAuditor';
+import {
+  buildDefaultYouTubeQueuePackage,
+  copyYouTubeQueuePackage,
+  downloadYouTubeQueuePackage,
+  ensureShortsSuffix,
+  serializeYouTubeQueuePackage,
+  slugifyQueueFilename,
+  type YouTubeQueuePackage,
+} from '../capture/YouTubeQueuePackage';
 import { SoundEngine, resolveSceneSfxTier, type AudioPresetId } from '../audio/SoundEngine';
+import { Check, Copy, Download, FileJson, Grid, RotateCw, X } from 'lucide-react';
+import {
+  BeatTimelineScrubber,
+  type BeatTimelineScrubberHandle,
+} from './BeatTimelineScrubber';
 import { MiniFlagSvg } from './MiniFlagSvg';
 
 interface ProductionTabProps {
@@ -141,6 +162,17 @@ const GROUP_SHORT_LABELS: Record<SceneGroup, string> = {
   DIRECTOR_CUTSCENES: 'Cutscenes',
   SLICE_OF_LIFE: 'Life',
   LIVE_SIM: 'Live Sim',
+  WAR_ROOM_POLITICS: 'MW4',
+  TANK_DUEL: 'Armor Pack',
+  AERIAL_COMBAT: 'Aerial',
+  NAVAL_SHOWDOWN: 'Naval Pack',
+  TRENCH_ASSAULT: 'Trench',
+  SPEC_OPS_BREACH: 'Breach',
+  DRONE_STRIKE: 'Drones',
+  ORBITAL_STRIKE: 'Orbital',
+  CYBER_WARFARE: 'Cyber Pack',
+  MISSILE_LAUNCH: 'Silo/ICBM',
+  WAR_ROOM: 'Bunker',
 };
 
 const REGIONS: Array<CountryRegion | 'All' | 'Tactical'> = [
@@ -419,7 +451,7 @@ export function ProductionTab({
   scenarioId,
 }: ProductionTabProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const scrubberRef = useRef<HTMLInputElement>(null);
+  const timelineScrubberRef = useRef<BeatTimelineScrubberHandle>(null);
 
   // Mobile-first 3-step studio navigation
   const [activeTab, setActiveTab] = useState<StudioTabId>('build');
@@ -531,6 +563,35 @@ export function ProductionTab({
   useEffect(() => {
     previewSoundRef.current?.setMasterVolume(masterVolume);
   }, [masterVolume]);
+
+  // In-app offscreen 180×320 scene audit state
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [auditRunning, setAuditRunning] = useState(false);
+  const auditRunningRef = useRef(false);
+  auditRunningRef.current = auditRunning;
+  const [auditProgress, setAuditProgress] = useState<{ done: number; total: number; currentId: string }>({
+    done: 0,
+    total: SCENE_CATALOG.length,
+    currentId: '',
+  });
+  const [auditReport, setAuditReport] = useState<SceneAuditReport | null>(null);
+  const [auditCopied, setAuditCopied] = useState(false);
+  const auditAbortRef = useRef<AbortController | null>(null);
+  const pendingAuditSeekRef = useRef<number | null>(null);
+
+  // Safe-zone preview overlay (A/B poll y=0.28..0.58 + raised caption safe line y=0.67) & YouTube Queue JSON export
+  const [showSafeZone, setShowSafeZone] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [queueCopied, setQueueCopied] = useState(false);
+  const [queueSlug, setQueueSlug] = useState('director-short');
+  const [queueTagsText, setQueueTagsText] = useState('');
+  const [queuePkg, setQueuePkg] = useState<YouTubeQueuePackage>(() => ({
+    title: 'Tactical Simulation Briefing',
+    description: '#Shorts',
+    tags: ['military analysis', 'geopolitics', 'shorts'],
+    categoryId: '28',
+    privacy: 'private',
+  }));
 
   // Batch extraction state (All scenes, Current Group, or Per-Beat Grid -> Clip Vault)
   const [batchScope, setBatchScope] = useState<'all' | 'group'>('all');
@@ -646,9 +707,11 @@ export function ProductionTab({
         startMuted: shouldMute,
         audioPreset,
       });
+      void previewSoundRef.current.preloadSfxManifest();
     } else {
       if (previewSoundRef.current.getContext() !== actx) {
         previewSoundRef.current.attachContext(actx, { muted: shouldMute, audioPreset });
+        void previewSoundRef.current.preloadSfxManifest();
       } else {
         previewSoundRef.current.setMuted(shouldMute);
         previewSoundRef.current.setAudioPreset(audioPreset);
@@ -678,12 +741,91 @@ export function ProductionTab({
     }
   }, []);
 
+  const handleRunSceneAudit = useCallback(async () => {
+    if (exportingRef.current || auditRunningRef.current) return;
+    auditAbortRef.current?.abort();
+    const controller = new AbortController();
+    auditAbortRef.current = controller;
+
+    setPlaying(false);
+    stopPreviewVo(true);
+    setAuditOpen(true);
+    setAuditRunning(true);
+    auditRunningRef.current = true;
+    setAuditCopied(false);
+    setAuditReport(null);
+    setAuditProgress({ done: 0, total: SCENE_CATALOG.length, currentId: '' });
+
+    try {
+      const report = await runAllScenesAudit({
+        themes: themesRef.current,
+        voxStyle: voxStyleRef.current,
+        renderMode: renderModeRef.current,
+        era: eraRef.current,
+        signal: controller.signal,
+        onProgress: (done, count, currentId) => {
+          setAuditProgress({ done, total: count, currentId });
+        },
+      });
+      if (auditAbortRef.current === controller) {
+        setAuditReport(report);
+        if (report.aborted) {
+          showToast('info', `Scene audit stopped (${report.passed}/${report.total} passed).`);
+        } else if (report.failed === 0) {
+          showToast('info', `All ${report.total} scenes passed (${report.renderMode}).`);
+        } else {
+          showToast('error', `Audit flagged ${report.failed} of ${report.total} scenes.`);
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Scene audit failed.';
+      showToast('error', msg);
+    } finally {
+      if (auditAbortRef.current === controller) {
+        auditAbortRef.current = null;
+        setAuditRunning(false);
+        auditRunningRef.current = false;
+      }
+    }
+  }, [showToast, stopPreviewVo]);
+
+  const handleCancelSceneAudit = useCallback(() => {
+    auditAbortRef.current?.abort();
+  }, []);
+
+  const handleCopyAudit = useCallback(async () => {
+    if (!auditReport) return;
+    const ok = await copySceneAuditReport(auditReport);
+    if (ok) {
+      setAuditCopied(true);
+      showToast('info', 'Audit JSON report copied to clipboard.');
+      window.setTimeout(() => setAuditCopied(false), 2000);
+    } else {
+      showToast('error', 'Clipboard blocked; use Download JSON instead.');
+    }
+  }, [auditReport, showToast]);
+
+  const handleJumpToAuditScene = useCallback(
+    (entry: SceneAuditEntry) => {
+      const targetTime = entry.reason === 'blank_t20' ? 2.0 : 0.5;
+      pendingAuditSeekRef.current = targetTime;
+      setPlaying(false);
+      stopPreviewVo(true);
+      setMode('scene');
+      setSceneId(entry.sceneId);
+      timeRef.current = targetTime;
+      setAuditOpen(false);
+    },
+    [stopPreviewVo],
+  );
+
   useEffect(() => {
     return () => {
       stopPreviewVo(true);
       previewSoundRef.current = null;
       batchCancelledRef.current = true;
       exportAbortRef.current?.abort();
+      auditAbortRef.current?.abort();
       clearPooledExportCanvases();
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
@@ -708,6 +850,37 @@ export function ProductionTab({
     () => resolvePacedDuration(def.durationSec, pacing),
     [def.durationSec, pacing],
   );
+  const singleSceneShotList = useMemo<ShotCue[]>(
+    () => [
+      {
+        sceneId,
+        beatNumber: 1,
+        durationSec: singleSceneDuration,
+        explicitDuration: true,
+      },
+    ],
+    [sceneId, singleSceneDuration],
+  );
+
+  const handleResizeTimelineBeat = useCallback((beatIndex: number, nextDurationSec: number) => {
+    const clamped = clampBeatDuration(nextDurationSec);
+    setShots((prev) =>
+      prev.map((item, idx) =>
+        idx === beatIndex ? { ...item, durationSec: clamped, explicitDuration: true } : item,
+      ),
+    );
+  }, []);
+
+  const handleFitBeatToVo = useCallback((beatIndex: number) => {
+    setShots((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== beatIndex || !item.voBuffer?.duration) return item;
+        const targetDur = clampBeatDuration(item.voBuffer.duration + 0.25);
+        return { ...item, durationSec: targetDur, explicitDuration: true };
+      }),
+    );
+  }, []);
+
   const total = useMemo(
     () =>
       mode === 'sequence' && pacedShots.length
@@ -784,15 +957,22 @@ export function ProductionTab({
         stopPreviewVo(false);
         activeVoBeatRef.current = hitIdx;
         const shot = pacedShots[hitIdx];
+        const dur = resolveShotDuration(shot, pacingRef.current);
+        const beatRemaining = Math.max(0.05, dur - hitOffset);
         const buf = shot.voBuffer;
+        const scheduledDelay = Math.max(0, 0.08 - hitOffset);
         const voStartOffset = Math.max(0, hitOffset - 0.08);
         const hasAnyVo = pacedShots.some((s) => Boolean(s.voBuffer));
 
-        if (buf && voStartOffset < buf.duration - 0.08) {
+        if (buf && voStartOffset < buf.duration - 0.04 && beatRemaining > scheduledDelay + 0.04) {
           const src = actx.createBufferSource();
           src.buffer = buf;
           src.connect(actx.destination);
-          src.start(0, voStartOffset);
+          const maxPlayableDur = Math.max(
+            0.04,
+            Math.min(buf.duration - voStartOffset, beatRemaining - scheduledDelay),
+          );
+          src.start(actx.currentTime + scheduledDelay, voStartOffset, maxPlayableDur);
           previewSourceRef.current = src;
         }
         const sound = unlockPreviewSound(false);
@@ -800,7 +980,6 @@ export function ProductionTab({
           sound.setMuted(false);
           sound.setNoVoSfxBoost(!hasAnyVo);
           const sDef = getSceneById(shot.sceneId, shot.sceneSpec);
-          const dur = resolveShotDuration(shot, pacingRef.current);
           const remainingDur = Math.max(0.4, dur - hitOffset);
           const inferredMapSfx =
             !shot.sfx && shot.mapSpec
@@ -924,13 +1103,12 @@ export function ProductionTab({
       });
       syncSingleSceneSfx(t);
     }
-    if (scrubberRef.current) {
-      scrubberRef.current.value = Math.min(total, t).toFixed(2);
-    }
+    timelineScrubberRef.current?.syncPlayhead(Math.min(total, t));
   }, [burnInCaptions, mode, pacedShots, sceneId, syncPreviewVo, syncSingleSceneSfx, total]);
 
   useEffect(() => {
-    timeRef.current = 0;
+    timeRef.current = pendingAuditSeekRef.current ?? 0;
+    pendingAuditSeekRef.current = null;
     stopPreviewVo(!open || !playingRef.current);
   }, [open, sceneId, mode, stopPreviewVo]);
 
@@ -947,7 +1125,7 @@ export function ProductionTab({
     const loop = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (!exportingRef.current) {
+      if (!exportingRef.current && !auditRunningRef.current) {
         if (playingRef.current) {
           const prev = timeRef.current;
           const next = (prev + dt) % Math.max(0.5, total);
@@ -2303,25 +2481,46 @@ export function ProductionTab({
       <div className="min-h-0 flex-1 overflow-y-auto lg:flex lg:overflow-hidden">
         <aside className="sticky top-0 z-20 shrink-0 border-b border-white/10 bg-[#080d18]/95 px-3 py-2 backdrop-blur-md lg:static lg:flex lg:w-[456px] xl:w-[480px] lg:flex-col lg:items-center lg:gap-3 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:bg-[#070b14] lg:p-4">
           <div className={`flex w-full items-center gap-3 lg:flex-col lg:gap-2.5 ${aspectRatio === '16:9' ? 'flex-col' : 'flex-row'}`}>
-            <canvas
-              ref={canvasRef}
-              width={canvasDims.width}
-              height={canvasDims.height}
-              className={
-                aspectRatio === '16:9'
-                  ? 'aspect-video w-full max-w-[310px] shrink-0 rounded-xl border border-white/15 bg-black shadow-2xl lg:max-w-[448px]'
-                  : 'aspect-[9/16] h-[22vh] min-h-[144px] max-h-[192px] w-auto shrink-0 rounded-xl border border-white/15 bg-black shadow-2xl lg:h-auto lg:max-h-[min(590px,calc(100vh-250px))] lg:w-auto lg:max-w-full'
-              }
-            />
+            <div className="relative inline-flex shrink-0 items-center justify-center">
+              <canvas
+                ref={canvasRef}
+                width={canvasDims.width}
+                height={canvasDims.height}
+                className={
+                  aspectRatio === '16:9'
+                    ? 'aspect-video w-full max-w-[310px] shrink-0 rounded-xl border border-white/15 bg-black shadow-2xl lg:max-w-[448px]'
+                    : 'aspect-[9/16] h-[22vh] min-h-[144px] max-h-[192px] w-auto shrink-0 rounded-xl border border-white/15 bg-black shadow-2xl lg:h-auto lg:max-h-[min(590px,calc(100vh-250px))] lg:w-auto lg:max-w-full'
+                }
+              />
+              {showSafeZone && (
+                <div
+                  className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl font-mono select-none"
+                  aria-hidden="true"
+                >
+                  {/* A/B Poll Safe Area (y = 0.28 .. 0.58) */}
+                  <div className="absolute inset-x-0 top-[28%] h-[30%] border-y border-dashed border-cyan-300/85 bg-cyan-400/10">
+                    <span className="absolute top-1 left-1.5 rounded bg-slate-950/85 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-cyan-200">
+                      A/B POLL SAFE (0.28–0.58)
+                    </span>
+                  </div>
+                  {/* Raised Caption Safe Line (y = 0.67) + lower YouTube HUD danger band */}
+                  <div className="absolute inset-x-0 top-[67%] bottom-0 border-t-2 border-dashed border-amber-300/90 bg-rose-500/10">
+                    <span className="absolute top-1 right-1.5 rounded bg-slate-950/85 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-amber-200">
+                      CAPTION SAFE LINE (0.67)
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Single Transport Bar with Audio Toggle & Quick Export Access */}
             <div className="flex min-w-0 flex-1 flex-col gap-2 lg:w-full lg:flex-none">
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   disabled={exporting}
                   onClick={togglePlayPreview}
-                  className="min-h-[38px] min-w-0 whitespace-nowrap rounded-lg bg-white/10 px-2 text-xs font-medium text-white transition hover:bg-white/20 disabled:opacity-40"
+                  className="min-h-[38px] min-w-0 whitespace-nowrap rounded-lg bg-white/10 px-1.5 text-[11px] font-medium text-white transition hover:bg-white/20 disabled:opacity-40"
                 >
                   {playing ? 'Pause' : 'Play'}
                 </button>
@@ -2329,7 +2528,7 @@ export function ProductionTab({
                   type="button"
                   disabled={exporting}
                   onClick={togglePreviewMute}
-                  className={`min-h-[38px] min-w-0 whitespace-nowrap rounded-lg px-2 text-xs font-medium transition disabled:opacity-40 ${
+                  className={`min-h-[38px] min-w-0 whitespace-nowrap rounded-lg px-1.5 text-[11px] font-medium transition disabled:opacity-40 ${
                     previewMuted
                       ? 'bg-white/5 text-slate-400 hover:bg-white/15'
                       : 'bg-sky-500/25 text-sky-200 hover:bg-sky-500/35'
@@ -2339,39 +2538,48 @@ export function ProductionTab({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setShowSafeZone((v) => !v)}
+                  title="Toggle A/B poll (y=0.28..0.58) & raised caption safe line (y=0.67) overlay"
+                  className={`inline-flex min-h-[38px] min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 text-[11px] font-medium transition ${
+                    showSafeZone
+                      ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/50 hover:bg-amber-500/35'
+                      : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                  }`}
+                >
+                  <Grid className="h-3 w-3 shrink-0" />
+                  <span>Safe</span>
+                </button>
+                <button
+                  type="button"
                   disabled={exporting}
                   onClick={exportPng}
-                  className="min-h-[38px] min-w-0 whitespace-nowrap rounded-lg bg-white/10 px-2 text-xs font-medium text-white transition hover:bg-white/20 disabled:opacity-40"
+                  className="min-h-[38px] min-w-0 whitespace-nowrap rounded-lg bg-white/10 px-1.5 text-[11px] font-medium text-white transition hover:bg-white/20 disabled:opacity-40"
                 >
                   PNG
                 </button>
               </div>
 
-              <div className="space-y-1">
-                <input
-                  ref={scrubberRef}
-                  type="range"
-                  min={0}
-                  max={total}
-                  step={0.02}
-                  defaultValue={0}
-                  disabled={exporting}
-                  onChange={(e) => {
-                    setPlaying(false);
-                    stopPreviewVo();
-                    timeRef.current = Number(e.target.value);
-                    drawFrame();
-                  }}
-                  className="w-full accent-sky-400"
-                  aria-label="Timeline Scrubber"
-                />
-                <div className="flex items-center justify-between font-mono text-[10px] text-slate-400 tabular-nums">
-                  <span className="truncate">{stageTitle}</span>
-                  <span className="shrink-0">{total.toFixed(1)}s</span>
-                </div>
-              </div>
+              <BeatTimelineScrubber
+                ref={timelineScrubberRef}
+                shots={mode === 'sequence' && pacedShots.length ? pacedShots : singleSceneShotList}
+                pacing={pacing}
+                totalDuration={total}
+                stageTitle={stageTitle}
+                disabled={exporting}
+                canEditBeats={mode === 'sequence' && pacedShots.length > 0}
+                onScrubStart={() => {
+                  setPlaying(false);
+                  stopPreviewVo();
+                }}
+                onScrubTime={(nextTime) => {
+                  timeRef.current = Math.min(Math.max(0, total - 1 / 60), Math.max(0, nextTime));
+                  drawFrame();
+                }}
+                onResizeBeat={handleResizeTimelineBeat}
+                onFitBeatToVo={handleFitBeatToVo}
+              />
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setActiveTab((prev) => (prev === 'export' ? 'build' : 'export'))}
@@ -2382,6 +2590,51 @@ export function ProductionTab({
                   }`}
                 >
                   {activeTab === 'export' ? '← Back to Scenes & Beats' : 'Render & Export MP4 →'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = buildDefaultYouTubeQueuePackage({
+                      topic,
+                      pastedScript,
+                      theaterLabel: activeTheater.label,
+                      blueName: localThemes.blue.name,
+                      redName: localThemes.red.name,
+                      era,
+                      shots: pacedShots,
+                    });
+                    setQueuePkg(next);
+                    setQueueTagsText(next.tags.join(', '));
+                    setQueueSlug(slugifyQueueFilename(next.title).replace(/\.json$/i, ''));
+                    setQueueCopied(false);
+                    setQueueOpen(true);
+                  }}
+                  title="Pre-fill & export DirectorSync/_youtube_queue/<slug>.json package"
+                  className="inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-2.5 text-[11px] font-semibold text-cyan-100 transition hover:bg-cyan-500/20"
+                >
+                  <FileJson className="h-3.5 w-3.5" />
+                  <span>Queue JSON</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exporting || planning || batch.active}
+                  onClick={() => {
+                    if (auditRunning || auditReport) {
+                      setAuditOpen(true);
+                    } else {
+                      void handleRunSceneAudit();
+                    }
+                  }}
+                  title="Run every scene on a 180×320 offscreen canvas at t=0.5s and t=2.0s"
+                  className="min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border border-white/15 bg-white/5 px-2.5 text-[11px] font-semibold text-slate-200 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45 tabular-nums"
+                >
+                  {auditRunning
+                    ? `Audit ${auditProgress.done}/${auditProgress.total}`
+                    : auditReport
+                      ? auditReport.failed === 0
+                        ? `Audit OK (${auditReport.total})`
+                        : `Audit (${auditReport.failed} fail)`
+                      : 'Audit All Scenes'}
                 </button>
               </div>
 
@@ -3974,6 +4227,29 @@ export function ProductionTab({
                           ? 'Render Silent MP4'
                           : 'Render 60fps MP4'}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = buildDefaultYouTubeQueuePackage({
+                          topic,
+                          pastedScript,
+                          theaterLabel: activeTheater.label,
+                          blueName: localThemes.blue.name,
+                          redName: localThemes.red.name,
+                          era,
+                          shots: pacedShots,
+                        });
+                        setQueuePkg(next);
+                        setQueueTagsText(next.tags.join(', '));
+                        setQueueSlug(slugifyQueueFilename(next.title).replace(/\.json$/i, ''));
+                        setQueueCopied(false);
+                        setQueueOpen(true);
+                      }}
+                      className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25"
+                    >
+                      <FileJson className="h-4 w-4" />
+                      Export YouTube Queue Package
+                    </button>
                     {exporting && !batch.active && (
                       <button
                         type="button"
@@ -4366,6 +4642,327 @@ export function ProductionTab({
                   })}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {auditOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Scene Audit Report"
+        >
+          <div className="flex max-h-[84vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0c101a] text-slate-100 shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold tracking-tight text-white">Audit All Scenes</h2>
+                <p className="truncate font-mono text-[10px] text-slate-400">
+                  180×320 offscreen · t=0.5s &amp; 2.0s · var &lt; 5 or throw ·{' '}
+                  {auditReport ? `${auditReport.renderMode} / ${auditReport.era}` : `${renderMode} / ${era}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuditOpen(false)}
+                aria-label="Close audit modal"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto p-4">
+              {auditRunning && (
+                <div className="space-y-2 rounded-xl border border-sky-400/25 bg-sky-500/10 p-3">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-sky-200">Scanning scene catalog…</span>
+                    <span className="font-mono text-[11px] text-sky-100 tabular-nums">
+                      {auditProgress.done} / {auditProgress.total}
+                    </span>
+                  </div>
+                  <progress
+                    value={auditProgress.done}
+                    max={Math.max(1, auditProgress.total)}
+                    className="h-2 w-full overflow-hidden rounded-full bg-white/10 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-sky-400 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-white/10 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-sky-400"
+                  />
+                  {auditProgress.currentId && (
+                    <p className="truncate font-mono text-[10px] text-slate-300">
+                      {auditProgress.currentId}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {auditReport && (
+                <>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-xl border border-white/10 bg-black/30 px-3 py-2">
+                      <div className="font-mono text-base font-semibold text-white tabular-nums">
+                        {auditReport.total}
+                      </div>
+                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                        {auditReport.aborted ? 'Checked' : 'Total'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2">
+                      <div className="font-mono text-base font-semibold text-emerald-300 tabular-nums">
+                        {auditReport.passed}
+                      </div>
+                      <div className="text-[10px] uppercase tracking-wider text-emerald-200/80">
+                        Passed
+                      </div>
+                    </div>
+                    <div
+                      className={`rounded-xl border px-3 py-2 ${
+                        auditReport.failed === 0
+                          ? 'border-white/10 bg-black/30'
+                          : 'border-rose-400/35 bg-rose-500/10'
+                      }`}
+                    >
+                      <div
+                        className={`font-mono text-base font-semibold tabular-nums ${
+                          auditReport.failed === 0 ? 'text-slate-300' : 'text-rose-300'
+                        }`}
+                      >
+                        {auditReport.failed}
+                      </div>
+                      <div
+                        className={`text-[10px] uppercase tracking-wider ${
+                          auditReport.failed === 0 ? 'text-slate-400' : 'text-rose-200/80'
+                        }`}
+                      >
+                        Failed
+                      </div>
+                    </div>
+                  </div>
+
+                  {auditReport.failed === 0 ? (
+                    <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-3 text-xs text-emerald-100">
+                      {auditReport.aborted
+                        ? 'No failures found before cancellation.'
+                        : `All ${auditReport.total} scenes rendered cleanly with pixel variance >= 5 at both t=0.5s and t=2.0s.`}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-slate-300">
+                        Failing scenes ({auditReport.failed}) — click any row to inspect on stage:
+                      </p>
+                      <div className="max-h-72 space-y-1 overflow-y-auto rounded-xl border border-white/10 bg-black/35 p-1.5">
+                        {auditReport.failures.map((entry) => (
+                          <button
+                            key={entry.sceneId}
+                            type="button"
+                            onClick={() => handleJumpToAuditScene(entry)}
+                            className="flex w-full items-start justify-between gap-2 rounded-lg border border-transparent px-2.5 py-2 text-left transition hover:border-rose-400/30 hover:bg-rose-500/10"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-mono text-[11px] font-semibold text-rose-200">
+                                {entry.sceneId}
+                              </div>
+                              <div className="truncate text-[10px] text-slate-400">
+                                {entry.error
+                                  ? `ERR: ${entry.error}`
+                                  : `var(0.5s)=${entry.varianceAt05 ?? '—'} · var(2.0s)=${entry.varianceAt20 ?? '—'}`}
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-rose-200">
+                              {entry.reason === 'error'
+                                ? 'throw'
+                                : entry.reason === 'blank_both'
+                                  ? 'blank'
+                                  : entry.reason === 'blank_t05'
+                                    ? 't=0.5s'
+                                    : 't=2.0s'}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-black/25 px-4 py-2.5">
+              <div className="flex items-center gap-1.5">
+                {auditRunning ? (
+                  <button
+                    type="button"
+                    onClick={handleCancelSceneAudit}
+                    className="min-h-[32px] rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-500/25"
+                  >
+                    Stop
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={exporting || planning || batch.active}
+                    onClick={() => void handleRunSceneAudit()}
+                    className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 text-[11px] font-semibold text-sky-100 transition hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" />
+                    Re-run
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!auditReport}
+                  onClick={() => void handleCopyAudit()}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 text-[11px] font-semibold text-slate-200 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {auditCopied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
+                  {auditCopied ? 'Copied' : 'Copy JSON'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!auditReport}
+                  onClick={() => auditReport && downloadSceneAuditReport(auditReport)}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 text-[11px] font-semibold text-emerald-100 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download JSON
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {queueOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Export YouTube Queue Package"
+        >
+          <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0b111c] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+              <div>
+                <h3 className="text-sm font-semibold text-white">Export YouTube Queue Package</h3>
+                <p className="text-[11px] text-slate-400">
+                  Target: <code className="text-cyan-300">DirectorSync/_youtube_queue/&lt;slug&gt;.json</code>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQueueOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-slate-300 transition hover:bg-white/10 hover:text-white"
+                aria-label="Close YouTube Queue Modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-lg border border-white/10 bg-black/35 px-3 py-2">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">categoryId</div>
+                  <div className="font-mono text-xs font-semibold text-cyan-300">&quot;28&quot;</div>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-black/35 px-3 py-2">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">privacy</div>
+                  <div className="font-mono text-xs font-semibold text-amber-300">&quot;private&quot;</div>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-300">File Slug</label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={queueSlug}
+                    onChange={(e) => setQueueSlug(e.target.value)}
+                    placeholder="director-short"
+                    className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 font-mono text-xs text-white outline-none focus:border-cyan-400"
+                  />
+                  <span className="font-mono text-xs text-slate-400">.json</span>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-300">Title</label>
+                <input
+                  type="text"
+                  value={queuePkg.title}
+                  onChange={(e) => setQueuePkg((prev) => ({ ...prev, title: e.target.value }))}
+                  className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="block text-[11px] font-medium text-slate-300">Description</label>
+                  <span className="font-mono text-[10px] text-emerald-300">Always ends with #Shorts</span>
+                </div>
+                <textarea
+                  value={queuePkg.description}
+                  onChange={(e) => setQueuePkg((prev) => ({ ...prev, description: e.target.value }))}
+                  onBlur={() =>
+                    setQueuePkg((prev) => ({ ...prev, description: ensureShortsSuffix(prev.description) }))
+                  }
+                  rows={4}
+                  className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-300">Tags (comma-separated)</label>
+                <input
+                  type="text"
+                  value={queueTagsText}
+                  onChange={(e) => {
+                    const text = e.target.value;
+                    setQueueTagsText(text);
+                    const tags = text
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    setQueuePkg((prev) => ({ ...prev, tags }));
+                  }}
+                  className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[11px] font-medium text-slate-400">JSON Payload Preview</div>
+                <pre className="max-h-36 overflow-auto rounded-lg border border-white/10 bg-black/60 p-2.5 font-mono text-[10px] text-slate-200">
+                  {JSON.stringify(serializeYouTubeQueuePackage(queuePkg), null, 2)}
+                </pre>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/10 bg-black/25 px-4 py-2.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copyYouTubeQueuePackage(queuePkg);
+                  if (ok) {
+                    setQueueCopied(true);
+                    setTimeout(() => setQueueCopied(false), 2000);
+                  }
+                }}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 text-[11px] font-semibold text-slate-200 transition hover:bg-white/10"
+              >
+                {queueCopied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
+                {queueCopied ? 'Copied' : 'Copy JSON'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const savedFile = downloadYouTubeQueuePackage(queuePkg, queueSlug);
+                  setStatus(`Exported YouTube Queue JSON: ${savedFile}`);
+                  setQueueOpen(false);
+                }}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-3.5 text-[11px] font-semibold text-emerald-100 transition hover:bg-emerald-500/30"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Queue JSON
+              </button>
             </div>
           </div>
         </div>
