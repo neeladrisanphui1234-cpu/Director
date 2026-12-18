@@ -15,7 +15,22 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
   roadBand,
   rrect,
   skyline,
-  soldier
+  soldier,
+  INK,
+  angledShadow25D,
+  articulatedPerson25D,
+  clamp01,
+  clouds,
+  drawMountedFlag,
+  ease,
+  fs,
+  ground,
+  lerp,
+  mountains,
+  poly,
+  ring,
+  styleInk,
+  withAlpha
   } = h;
 
   return {

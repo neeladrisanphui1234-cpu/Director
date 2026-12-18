@@ -55,7 +55,9 @@ export function createAirOrbitalDrawers(h: Record<string, any>): Record<string, 
   tank,
   truck,
   warBase,
-  withAlpha
+  withAlpha,
+  sea,
+  ship
   } = h;
 
   return {

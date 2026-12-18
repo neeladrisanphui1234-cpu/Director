@@ -1,6 +1,8 @@
 // Auto-extracted from src/sim/sceneArchetypes.ts (PASS3 split: urbanSpecOps)
 // Contains 42 scene drawers verbatim. Zero circular imports.
 
+import type { FactionTheme } from '../types';
+
 export type Pass3SceneDrawer = (s: any) => void;
 
 export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string, Pass3SceneDrawer> {
@@ -63,7 +65,9 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
   tank,
   truck,
   warBase,
-  withAlpha
+  withAlpha,
+  dampedImpactOffset,
+  drawInterceptShatter25D
   } = h;
 
   return {

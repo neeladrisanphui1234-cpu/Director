@@ -126,7 +126,7 @@ export function drawVignette(c: CanvasRenderingContext2D, strength = 0.58) {
   c.restore();
 }
 
-export function drawHudBrackets(c: CanvasRenderingContext2D, pad = 54, len = 62, color = MM_PALETTE.hudBracket) {
+export function drawHudBrackets(c: CanvasRenderingContext2D, pad = 54, len = 62, color: string = MM_PALETTE.hudBracket) {
   c.save();
   c.strokeStyle = color;
   c.lineWidth = 4;
