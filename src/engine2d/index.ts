@@ -7,3 +7,4 @@ export * from './adapter';
 export * from './renderer';
 export * from './demoHarness';
 export * from './plugins/visualPack';
+export * from './kargilStage';

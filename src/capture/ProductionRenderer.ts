@@ -44,6 +44,7 @@ import {
 } from '../sim/sceneCatalog';
 import { computeVoxGlobeCamera, renderVoxGlobeMapBeat } from '../sim/worldMapData';
 import { disposeLiveSimCache, isLiveSimScene, renderLiveSimScene } from './LiveSimBridge';
+import { preloadKargilBackdrops, tryRenderKargil25DStage } from '../engine2d/kargilStage';
 
 export type ProductionThemes = Record<Faction, FactionTheme>;
 export type { SceneRenderOptions };
@@ -780,64 +781,62 @@ function drawShortsVoCaption(
   ctx: CanvasRenderingContext2D,
   title: string,
   subtitle: string,
-  themes: ProductionThemes,
+  _themes: ProductionThemes,
   w = PRODUCTION_W,
   h = PRODUCTION_H,
-  captionPos: CaptionPositionMode = 'top',
+  captionPos: CaptionPositionMode = 'bottom',
 ): void {
   const cleanTitle = title.trim();
   const cleanSub = subtitle.trim();
   if (!cleanTitle && !cleanSub) return;
 
   const isLandscape = w > h;
-  const boxW = isLandscape ? Math.min(1180, w - 180) : 856;
-  const x = isLandscape ? (w - boxW) * 0.5 : 64;
-  const boxH = isLandscape ? (cleanSub ? 124 : 92) : cleanSub ? 140 : 104;
-  const y =
-    captionPos === 'bottom'
+  const maxW = isLandscape ? Math.min(1260, w - 180) : Math.round(w * 0.86);
+  const cx = w * 0.5;
+  const baseY =
+    captionPos === 'top'
       ? isLandscape
-        ? h - boxH - 42
-        : cleanSub
-          ? 1280
-          : 1300
+        ? Math.round(h * 0.16)
+        : Math.round(h * 0.17)
       : isLandscape
-        ? 114
-        : Math.round(h * 0.15);
+        ? Math.round(h * 0.82)
+        : Math.round(h * 0.67);
+
   ctx.save();
-  ctx.fillStyle = 'rgba(5, 8, 14, 0.72)';
-  ctx.beginPath();
-  ctx.roundRect(x, y, boxW, boxH, 10);
-  ctx.fill();
-
-  const bw = boxW / 2;
-  ctx.fillStyle = themes.blue.primary;
-  ctx.fillRect(x, y, bw, 6);
-  ctx.fillStyle = themes.red.primary;
-  ctx.fillRect(x + bw, y, bw, 6);
-
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
   ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
 
   if (cleanTitle) {
     ctx.font = isLandscape
-      ? '800 56px "Barlow Condensed", sans-serif'
-      : '800 66px "Barlow Condensed", sans-serif';
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = INK;
-    const ty = cleanSub ? y + (isLandscape ? 60 : 68) : y + (isLandscape ? 66 : 74);
-    ctx.strokeText(cleanTitle, x + 24, ty, boxW - 48);
+      ? '900 58px "Barlow Condensed", sans-serif'
+      : '900 66px "Barlow Condensed", sans-serif';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 4;
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = 'rgba(6, 9, 15, 0.96)';
+    const ty = cleanSub ? baseY - 22 : baseY;
+    ctx.strokeText(cleanTitle, cx, ty, maxW);
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
     ctx.fillStyle = '#f5c542';
-    ctx.fillText(cleanTitle, x + 24, ty, boxW - 48);
+    ctx.fillText(cleanTitle, cx, ty, maxW);
   }
 
   if (cleanSub) {
     ctx.font = '700 28px "JetBrains Mono", monospace';
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = INK;
-    ctx.strokeText(cleanSub, x + 24, y + boxH - 22, boxW - 48);
-    ctx.fillStyle = '#f1f5f9';
-    ctx.fillText(cleanSub, x + 24, y + boxH - 22, boxW - 48);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 3;
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(6, 9, 15, 0.95)';
+    ctx.strokeText(cleanSub, cx, baseY + 34, maxW);
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(cleanSub, cx, baseY + 34, maxW);
   }
   ctx.restore();
 }
@@ -1312,6 +1311,23 @@ function drawBaseSceneWithOverlays(
       drawShortsVoCaption(ctx, title, subtitle, themes, w, h, activeCaptionPos);
     }
   } else if (
+    (() => {
+      preloadKargilBackdrops();
+      return tryRenderKargil25DStage(ctx, effectiveSceneId, sceneAnimT, sceneAnimDur, {
+        narration: opts.narration,
+        title,
+        subtitle,
+        theaterLabel: vox.theaterLabel,
+        w,
+        h,
+      });
+    })()
+  ) {
+    applyBeatGradePostPass(ctx, opts.grade, sceneAnimT, false, w, h);
+    if (burnInCaptions && (title || subtitle)) {
+      drawShortsVoCaption(ctx, title, subtitle, themes, w, h, activeCaptionPos);
+    }
+  } else if (
     (opts.renderMode ?? vox.renderMode ?? '2D') === '3D' &&
     isThreeStageScene(effectiveSceneId, {
       hasMapSpec: Boolean(opts.mapSpec),
@@ -1487,7 +1503,7 @@ function buildShotRenderOpts(
     clipEndSec: shot.clipEndSec,
     visualFilter: shot.visualFilter,
     debrisStyle: shot.debrisStyle,
-    captionPos: shot.captionPos ?? 'top',
+    captionPos: shot.captionPos ?? 'bottom',
     glitch: Boolean(shot.glitch),
     videoUrl: shot.videoUrl,
     videoName: shot.videoName,
