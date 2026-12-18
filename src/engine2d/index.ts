@@ -6,3 +6,4 @@ export * from './effects';
 export * from './adapter';
 export * from './renderer';
 export * from './demoHarness';
+export * from './plugins/visualPack';
