@@ -1,0 +1,106 @@
+{
+  "version": "v21",
+  "totalOrbit360Views": 12,
+  "fixesFromReferenceVideos": [
+    "short_04_drone_warfare_v9: removed stretched vertical wall artifact seen at 00:09-00:11 & 00:18-00:25",
+    "short_06_hormuz_v1: keep captions below infographic/flag bars (no overlap at 00:29-00:36) and single top header only (no double header stack at 00:00-00:13)"
+  ],
+  "views": [
+    {
+      "id": "ORBIT360_SUPERTANKER_WIREFRAME",
+      "subject": "supertanker",
+      "omegaRadPerSec": 0.28,
+      "radius": 3.2,
+      "height": 1.8,
+      "note": "Wireframe-to-solid 360\u00b0 turntable around 300k-ton supertanker (short_06 style)"
+    },
+    {
+      "id": "ORBIT360_DESTROYER_VLS_DECK",
+      "subject": "destroyer",
+      "omegaRadPerSec": 0.35,
+      "radius": 3.0,
+      "height": 2.2,
+      "note": "Clean 360\u00b0 orbit around destroyer bridge & VLS launch cells (no stretched wall artifacts)"
+    },
+    {
+      "id": "ORBIT360_QUADCOPTER_SWARM",
+      "subject": "drone",
+      "omegaRadPerSec": 0.65,
+      "radius": 2.4,
+      "height": 0.9,
+      "note": "Low-angle 360\u00b0 hero orbit around matte-slate quadcopter with red beacon"
+    },
+    {
+      "id": "ORBIT360_DIRECTED_ENERGY_LASER",
+      "subject": "laser_dome",
+      "omegaRadPerSec": 0.42,
+      "radius": 2.6,
+      "height": 1.5,
+      "note": "360\u00b0 turret orbit around directed-energy dome with cyan beam sweep"
+    },
+    {
+      "id": "ORBIT360_EARTH_CHOKEPOINT_GLOBE",
+      "subject": "globe",
+      "omegaRadPerSec": 0.16,
+      "radius": 3.0,
+      "height": 0.4,
+      "note": "Orbital Earth globe 360\u00b0 spin with amber choke-point lock ring (short_06 opener)"
+    },
+    {
+      "id": "ORBIT360_STRAIT_CORRIDOR_FLYBY",
+      "subject": "strait",
+      "omegaRadPerSec": 0.22,
+      "radius": 3.8,
+      "height": 1.9,
+      "note": "360\u00b0 aerial orbit around narrow island strait, tanker track & overhead helo"
+    },
+    {
+      "id": "ORBIT360_MISSILE_BOAT_PACK",
+      "subject": "missile_boat",
+      "omegaRadPerSec": 0.4,
+      "radius": 2.8,
+      "height": 1.4,
+      "note": "360\u00b0 tactical orbit around fast missile boat with twin angled launch canisters"
+    },
+    {
+      "id": "ORBIT360_STEALTH_FIGHTER_RCS",
+      "subject": "fighter",
+      "omegaRadPerSec": 0.48,
+      "radius": 2.9,
+      "height": 1.3,
+      "note": "Wireframe-to-solid 360\u00b0 turntable around faceted stealth fighter airframe"
+    },
+    {
+      "id": "ORBIT360_NUCLEAR_SUB_HULL",
+      "subject": "sub",
+      "omegaRadPerSec": 0.3,
+      "radius": 3.1,
+      "height": 1.1,
+      "note": "360\u00b0 dark-ocean hull turntable around diesel/nuclear submarine silhouette"
+    },
+    {
+      "id": "ORBIT360_MAIN_BATTLE_TANK",
+      "subject": "tank",
+      "omegaRadPerSec": 0.38,
+      "radius": 2.8,
+      "height": 1.4,
+      "note": "360\u00b0 real-world scale turntable around parked MBT (wheels locked static)"
+    },
+    {
+      "id": "ORBIT360_RECON_SATELLITE_PASS",
+      "subject": "satellite",
+      "omegaRadPerSec": 0.32,
+      "radius": 3.0,
+      "height": 1.2,
+      "note": "360\u00b0 orbital turntable around spy satellite with deployed amber solar wings"
+    },
+    {
+      "id": "ORBIT360_UNDERGROUND_TEST_SHAFT",
+      "subject": "shaft",
+      "omegaRadPerSec": 0.25,
+      "radius": 3.4,
+      "height": 2.0,
+      "note": "360\u00b0 cutaway orbit around underground L-shaft chamber & seismic pulse rings"
+    }
+  ]
+}

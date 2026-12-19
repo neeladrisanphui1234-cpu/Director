@@ -1,0 +1,601 @@
+{
+  "CI_023_OPERATION_CACTUS_1988": {
+    "mastering": {
+      "voice": "en-IN-Orus",
+      "hpHz": 90,
+      "mudDipHz": 300,
+      "targetLufs": -14.0,
+      "truePeakDbTp": -1.0,
+      "marginV": 360
+    },
+    "totalSec": 42.0,
+    "beats": [
+      {
+        "beatIndex": 0,
+        "startSec": 0.0,
+        "endSec": 3.0,
+        "voLeadSec": 0.04,
+        "sceneId": "NEWSPAPER_FLASH",
+        "sfx": "stamp_impact",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "A hundred mercenaries seized",
+          "the Maldives. Nine hours",
+          "later, India landed."
+        ]
+      },
+      {
+        "beatIndex": 1,
+        "startSec": 3.0,
+        "endSec": 6.0,
+        "voLeadSec": 0.06,
+        "sceneId": "RED_PHONE_HOTLINE",
+        "sfx": "phone_ring_short",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "You see, President Gayoom",
+          "fled and called Delhi",
+          "for help."
+        ]
+      },
+      {
+        "beatIndex": 2,
+        "startSec": 6.0,
+        "endSec": 9.0,
+        "voLeadSec": 0.06,
+        "sceneId": "EMERGENCY_CABINET_HUDDLE",
+        "sfx": "paper_rustle",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "While foreign powers waited,",
+          "Rajiv Gandhi cleared the",
+          "airlift."
+        ]
+      },
+      {
+        "beatIndex": 3,
+        "startSec": 9.0,
+        "endSec": 12.0,
+        "voLeadSec": 0.06,
+        "sceneId": "GENERAL_MAP_PIN_STRIKE",
+        "sfx": "marker_scribble",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "One problem. Agra sits",
+          "2,500 kilometers north of",
+          "Mal\u00e9."
+        ]
+      },
+      {
+        "beatIndex": 4,
+        "startSec": 12.0,
+        "endSec": 15.0,
+        "voLeadSec": 0.06,
+        "sceneId": "PARATROOPER_PARADE_LOAD",
+        "sfx": "heavy_boot_thud",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "So 6 Para boarded",
+          "giant IL-76s and flew",
+          "south."
+        ]
+      },
+      {
+        "beatIndex": 5,
+        "startSec": 15.0,
+        "endSec": 18.0,
+        "voLeadSec": 0.06,
+        "sceneId": "FOREIGN_ARMS_AIRLIFT",
+        "sfx": "jet_turboprop_pass",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "No refueling. Pilots planned",
+          "the landing mid-air over",
+          "open sea."
+        ]
+      },
+      {
+        "beatIndex": 6,
+        "startSec": 18.0,
+        "endSec": 21.0,
+        "voLeadSec": 0.06,
+        "sceneId": "SPECIAL_FORCES_HALO_DROP",
+        "sfx": "air_brake_whoosh",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "The runway stayed dark",
+          "till 200 meters. Amber",
+          "lights flashed."
+        ]
+      },
+      {
+        "beatIndex": 7,
+        "startSec": 21.0,
+        "endSec": 24.0,
+        "voLeadSec": 0.06,
+        "sceneId": "AIRPORT_EVAC_CROWD",
+        "sfx": "tactical_door_breach",
+        "preRevealSilenceDropSec": 0.35,
+        "captionChunks": [
+          "Both jets touched down.",
+          "Paratroopers grabbed the tower",
+          "and crossed."
+        ]
+      },
+      {
+        "beatIndex": 8,
+        "startSec": 24.0,
+        "endSec": 27.0,
+        "voLeadSec": 0.06,
+        "sceneId": "STAT_BAR_DUEL",
+        "sfx": "typewriter_tick",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "By 2:30 AM, Gayoom",
+          "was safe. Rebels forgot",
+          "the airport."
+        ]
+      },
+      {
+        "beatIndex": 9,
+        "startSec": 27.0,
+        "endSec": 30.0,
+        "voLeadSec": 0.06,
+        "sceneId": "AMPHIBIOUS_APPROACH",
+        "sfx": "hull_creak_water",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Sixty militants fled on",
+          "a hijacked freighter carrying",
+          "hostages."
+        ]
+      },
+      {
+        "beatIndex": 10,
+        "startSec": 30.0,
+        "endSec": 33.0,
+        "voLeadSec": 0.06,
+        "sceneId": "NAVAL_CARRIER_STRIKE_GROUP",
+        "sfx": "ship_horn_distant",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "INS Godavari and INS",
+          "Betwa hunted the freighter",
+          "at sea."
+        ]
+      },
+      {
+        "beatIndex": 11,
+        "startSec": 33.0,
+        "endSec": 36.0,
+        "voLeadSec": 0.06,
+        "sceneId": "MARITIME_WATER_CANNON",
+        "sfx": "naval_cannon_thump",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Gunfire crippled the hull.",
+          "Navy teams boarded by",
+          "noon."
+        ]
+      },
+      {
+        "beatIndex": 12,
+        "startSec": 36.0,
+        "endSec": 39.0,
+        "voLeadSec": 0.06,
+        "sceneId": "DUAL_FLAG_SHOWDOWN",
+        "sfx": "bass_drop_clean",
+        "preRevealSilenceDropSec": 0.35,
+        "captionChunks": [
+          "Zero Indian paratroopers died.",
+          "Reagan and Thatcher praised",
+          "Delhi."
+        ]
+      },
+      {
+        "beatIndex": 13,
+        "startSec": 39.0,
+        "endSec": 42.0,
+        "voLeadSec": 0.06,
+        "sceneId": "CEASEFIRE_TABLE_SIGNING",
+        "sfx": "stamp_final",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "One forgotten runway flipped",
+          "a coup in nine",
+          "hours."
+        ]
+      }
+    ]
+  },
+  "CI_024_POKHRAN_II_1998": {
+    "mastering": {
+      "voice": "en-IN-Orus",
+      "hpHz": 90,
+      "mudDipHz": 300,
+      "targetLufs": -14.0,
+      "truePeakDbTp": -1.0,
+      "marginV": 360
+    },
+    "totalSec": 39.0,
+    "beats": [
+      {
+        "beatIndex": 0,
+        "startSec": 0.0,
+        "endSec": 3.0,
+        "voLeadSec": 0.04,
+        "sceneId": "SATELLITE_RECON_ORBIT",
+        "sfx": "orbital_whoosh",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "U.S. satellites watched Rajasthan",
+          "nonstop. India still fired",
+          "five nukes."
+        ]
+      },
+      {
+        "beatIndex": 1,
+        "startSec": 3.0,
+        "endSec": 6.0,
+        "voLeadSec": 0.06,
+        "sceneId": "SPY_RECON_LOCK",
+        "sfx": "camera_shutter_mech",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "You see, in 1995,",
+          "American cameras caught India's",
+          "crew prepping."
+        ]
+      },
+      {
+        "beatIndex": 2,
+        "startSec": 6.0,
+        "endSec": 9.0,
+        "voLeadSec": 0.06,
+        "sceneId": "ORB_SPY_SAT_INTERCEPT",
+        "sfx": "radio_static_burst",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Stopping 1995 handed Indian",
+          "engineers the satellite overpass",
+          "schedule."
+        ]
+      },
+      {
+        "beatIndex": 3,
+        "startSec": 9.0,
+        "endSec": 12.0,
+        "voLeadSec": 0.06,
+        "sceneId": "COVERT_OPS_WAR_ROOM",
+        "sfx": "paper_rustle",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Crews worked between passes",
+          "and wore army uniforms",
+          "to blend in."
+        ]
+      },
+      {
+        "beatIndex": 4,
+        "startSec": 12.0,
+        "endSec": 15.0,
+        "voLeadSec": 0.06,
+        "sceneId": "UNDERGROUND_MISSILE_TUNNEL",
+        "sfx": "gravel_scrape",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "They dug shafts at",
+          "night and swept tire",
+          "tracks clean."
+        ]
+      },
+      {
+        "beatIndex": 5,
+        "startSec": 15.0,
+        "endSec": 18.0,
+        "voLeadSec": 0.06,
+        "sceneId": "TIMELINE_WAR_CALENDAR",
+        "sfx": "countdown_thud",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "May 11, 3:45 PM.",
+          "Three nuclear devices fired",
+          "at once."
+        ]
+      },
+      {
+        "beatIndex": 6,
+        "startSec": 18.0,
+        "endSec": 21.0,
+        "voLeadSec": 0.06,
+        "sceneId": "NUCLEAR_FACILITY_CORE",
+        "sfx": "sub_bass_rumble",
+        "preRevealSilenceDropSec": 0.35,
+        "captionChunks": [
+          "A 45-kiloton fusion design,",
+          "15-kiloton fission bomb, and",
+          "test device."
+        ]
+      },
+      {
+        "beatIndex": 7,
+        "startSec": 21.0,
+        "endSec": 24.0,
+        "voLeadSec": 0.06,
+        "sceneId": "STAT_BAR_DUEL",
+        "sfx": "typewriter_tick",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Two days later: two",
+          "sub-kiloton blasts. Zero seismic",
+          "stations heard."
+        ]
+      },
+      {
+        "beatIndex": 8,
+        "startSec": 24.0,
+        "endSec": 27.0,
+        "voLeadSec": 0.06,
+        "sceneId": "NEWSPAPER_FLASH",
+        "sfx": "stamp_impact",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Billion-dollar satellites missed the",
+          "build-up. Washington learned from",
+          "television."
+        ]
+      },
+      {
+        "beatIndex": 9,
+        "startSec": 27.0,
+        "endSec": 30.0,
+        "voLeadSec": 0.06,
+        "sceneId": "SANCTIONS_EMBARGO_STAMP",
+        "sfx": "metal_stamp_slam",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "U.S. and Japan slapped",
+          "India with heavy economic",
+          "sanctions."
+        ]
+      },
+      {
+        "beatIndex": 10,
+        "startSec": 30.0,
+        "endSec": 33.0,
+        "voLeadSec": 0.06,
+        "sceneId": "UN_COUNCIL_VETO",
+        "sfx": "gavel_slam",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "In June, the UN",
+          "passed Resolution 1172 condemning",
+          "the blasts."
+        ]
+      },
+      {
+        "beatIndex": 11,
+        "startSec": 33.0,
+        "endSec": 36.0,
+        "voLeadSec": 0.06,
+        "sceneId": "ESCALATION_METER",
+        "sfx": "bass_drop_clean",
+        "preRevealSilenceDropSec": 0.35,
+        "captionChunks": [
+          "India absorbed the sanctions",
+          "and became an open",
+          "nuclear power."
+        ]
+      },
+      {
+        "beatIndex": 12,
+        "startSec": 36.0,
+        "endSec": 39.0,
+        "voLeadSec": 0.06,
+        "sceneId": "CAPITAL_FLAG_RALLY",
+        "sfx": "stamp_final",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Don't hide from satellites.",
+          "Just read their overpass",
+          "schedule."
+        ]
+      }
+    ]
+  },
+  "CI_025_OPERATION_TRIDENT_1971": {
+    "mastering": {
+      "voice": "en-IN-Orus",
+      "hpHz": 90,
+      "mudDipHz": 300,
+      "targetLufs": -14.0,
+      "truePeakDbTp": -1.0,
+      "marginV": 360
+    },
+    "totalSec": 39.0,
+    "beats": [
+      {
+        "beatIndex": 0,
+        "startSec": 0.0,
+        "endSec": 3.0,
+        "voLeadSec": 0.04,
+        "sceneId": "OIL_REFINERY_INFERNO",
+        "sfx": "explosion_deep",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Three tiny missile boats",
+          "burned Karachi harbor. Zero",
+          "Indians died."
+        ]
+      },
+      {
+        "beatIndex": 1,
+        "startSec": 3.0,
+        "endSec": 6.0,
+        "voLeadSec": 0.06,
+        "sceneId": "GENERAL_MAP_PIN_STRIKE",
+        "sfx": "marker_scribble",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "You see, Karachi sat",
+          "past a coastal boat's",
+          "fuel limit."
+        ]
+      },
+      {
+        "beatIndex": 2,
+        "startSec": 6.0,
+        "endSec": 9.0,
+        "voLeadSec": 0.06,
+        "sceneId": "FLEET_SORTIE_LINE",
+        "sfx": "ship_wake_low",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "India towed three Vidyut",
+          "boats closer. Nipat, Nirghat,",
+          "Veer."
+        ]
+      },
+      {
+        "beatIndex": 3,
+        "startSec": 9.0,
+        "endSec": 12.0,
+        "voLeadSec": 0.06,
+        "sceneId": "RADAR_JAMMING_BLACKOUT",
+        "sfx": "sonar_ping_low",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Each packed four",
+          "Soviet Styx missiles,",
+          "74-kilometer range."
+        ]
+      },
+      {
+        "beatIndex": 4,
+        "startSec": 12.0,
+        "endSec": 15.0,
+        "voLeadSec": 0.06,
+        "sceneId": "SUB_PERISCOPE_RISE",
+        "sfx": "hull_creak_water",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Under total radio silence,",
+          "they crept south of",
+          "Karachi."
+        ]
+      },
+      {
+        "beatIndex": 5,
+        "startSec": 15.0,
+        "endSec": 18.0,
+        "voLeadSec": 0.06,
+        "sceneId": "CRUISE_MISSILE_LOW_ALT",
+        "sfx": "missile_launch_whoosh",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "At 10:45 PM, INS",
+          "Nirghat fired two Styx",
+          "at Khaibar."
+        ]
+      },
+      {
+        "beatIndex": 6,
+        "startSec": 18.0,
+        "endSec": 21.0,
+        "voLeadSec": 0.06,
+        "sceneId": "DESTROYER_CIWS_INTERCEPT",
+        "sfx": "explosion_metallic",
+        "preRevealSilenceDropSec": 0.35,
+        "captionChunks": [
+          "The boiler exploded. Khaibar",
+          "radioed in an air",
+          "attack."
+        ]
+      },
+      {
+        "beatIndex": 7,
+        "startSec": 21.0,
+        "endSec": 24.0,
+        "voLeadSec": 0.06,
+        "sceneId": "TORPEDO_FLOOD_FIRE",
+        "sfx": "impact_boom_short",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Wrong coordinates stalled rescue.",
+          "Veer sank minesweeper Muhafiz",
+          "next."
+        ]
+      },
+      {
+        "beatIndex": 8,
+        "startSec": 24.0,
+        "endSec": 27.0,
+        "voLeadSec": 0.06,
+        "sceneId": "HARBOR_BLOCKADE_MINES",
+        "sfx": "oil_fire_roar",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Nipat sank Venus Challenger",
+          "and ignited Karachi's oil",
+          "tanks."
+        ]
+      },
+      {
+        "beatIndex": 9,
+        "startSec": 27.0,
+        "endSec": 30.0,
+        "voLeadSec": 0.06,
+        "sceneId": "NEWSPAPER_WAR",
+        "sfx": "stamp_impact",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Destroyer Shah Jahan",
+          "was wrecked and",
+          "later scrapped."
+        ]
+      },
+      {
+        "beatIndex": 10,
+        "startSec": 30.0,
+        "endSec": 33.0,
+        "voLeadSec": 0.06,
+        "sceneId": "STAT_BAR_DUEL",
+        "sfx": "typewriter_tick",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "Pakistan lost 255 sailors",
+          "and three ships. India",
+          "lost zero."
+        ]
+      },
+      {
+        "beatIndex": 11,
+        "startSec": 33.0,
+        "endSec": 36.0,
+        "voLeadSec": 0.06,
+        "sceneId": "BURNING_WRECKAGE_DAWN",
+        "sfx": "distant_explosion",
+        "preRevealSilenceDropSec": 0.35,
+        "captionChunks": [
+          "All three boats returned",
+          "untouched. Pakistan bombed empty",
+          "Okha."
+        ]
+      },
+      {
+        "beatIndex": 12,
+        "startSec": 36.0,
+        "endSec": 39.0,
+        "voLeadSec": 0.06,
+        "sceneId": "CITY_CAPTURE_FLAG_RAISE",
+        "sfx": "bass_drop_clean",
+        "preRevealSilenceDropSec": 0.0,
+        "captionChunks": [
+          "That single night is",
+          "why India celebrates Navy",
+          "Day."
+        ]
+      }
+    ]
+  }
+}

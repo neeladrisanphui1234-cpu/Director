@@ -22,9 +22,9 @@
       "end": 3.0,
       "sceneId": "NEWSPAPER_FLASH",
       "timeLabel": "03 NOV 1988 // 04:15 IST",
-      "locationLabel": "MAL\u00c9, MALDIVES",
+      "locationLabel": "MALÉ, MALDIVES",
       "narration": "A hundred mercenaries seized the Maldives. Nine hours later, India landed.",
-      "caption": "100+ mercenaries took Mal\u00e9. 9 hours later, India landed.",
+      "caption": "100+ mercenaries took Malé. 9 hours later, India landed.",
       "captionPos": "bottom",
       "sfx": "stamp_impact",
       "transition": "hard_cut"
@@ -62,8 +62,8 @@
       "sceneId": "GENERAL_MAP_PIN_STRIKE",
       "timeLabel": "2,500+ KM NON-STOP",
       "locationLabel": "AGRA TO HULHULE",
-      "narration": "One problem. Agra sits 2,500 kilometers north of Mal\u00e9.",
-      "caption": "Agra sits 2,500+ km north of Mal\u00e9.",
+      "narration": "One problem. Agra sits 2,500 kilometers north of Malé.",
+      "caption": "Agra sits 2,500+ km north of Malé.",
       "captionPos": "bottom",
       "sfx": "marker_scribble",
       "transition": "hard_cut"
@@ -113,7 +113,7 @@
       "end": 22.0,
       "sceneId": "AIRPORT_EVAC_CROWD",
       "timeLabel": "CODEWORD: HUDIYA",
-      "locationLabel": "HULHULE TO MAL\u00c9",
+      "locationLabel": "HULHULE TO MALÉ",
       "narration": "Both jets touched down. Paratroopers grabbed the tower and crossed.",
       "caption": "Paratroopers took the tower and crossed by boat.",
       "captionPos": "bottom",
@@ -139,7 +139,7 @@
       "end": 28.0,
       "sceneId": "AMPHIBIOUS_APPROACH",
       "timeLabel": "04 NOV 1988 // ESCAPE",
-      "locationLabel": "MAL\u00c9 HARBOR",
+      "locationLabel": "MALÉ HARBOR",
       "narration": "Sixty militants fled on a hijacked freighter carrying hostages.",
       "caption": "60 militants fled on MV Progress Light.",
       "captionPos": "bottom",
@@ -198,5 +198,6 @@
       "sfx": "stamp_final",
       "transition": "fade_cut"
     }
-  ]
+  ],
+  "qaQueueTriggerRev": "2026-12-19T07:54+05:30"
 }

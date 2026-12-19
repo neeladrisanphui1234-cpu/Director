@@ -1,0 +1,1822 @@
+{
+  "pack": "v26",
+  "addedScenes": 200,
+  "pillars": 20,
+  "archetypes": [
+    "cockpit_hud_horizon",
+    "conduit_flow_network",
+    "cutaway_blueprint",
+    "dossier_evidence",
+    "kinetic_timeline_strip",
+    "orbital_arc_globe",
+    "parallax_horizon",
+    "radar_scope_lock",
+    "shockwave_impact_cone",
+    "silhouette_brutalist",
+    "split_screen_duel",
+    "thermal_flir_cam"
+  ],
+  "totalLibraryWithV13": 560,
+  "scenes": [
+    {
+      "id": "CIN_SILO_MONOLITH_OPEN",
+      "pillar": "BRUTALIST_MONOLITH_HOOKS",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "bass_hit",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Brutalist concrete silo shaft under lone amber floodlight"
+    },
+    {
+      "id": "CIN_CARRIER_BOW_EMERGENCE",
+      "pillar": "BRUTALIST_MONOLITH_HOOKS",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "fog_horn",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Towering dark carrier prow cutting through cyan sea mist"
+    },
+    {
+      "id": "CIN_RADAR_DOME_STORM",
+      "pillar": "BRUTALIST_MONOLITH_HOOKS",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Geodesic radar dome silhouetted against sheet lightning"
+    },
+    {
+      "id": "CIN_SUB_CONNING_BREAK",
+      "pillar": "BRUTALIST_MONOLITH_HOOKS",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "sonar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Black submarine sail breaking mirror-still midnight water"
+    },
+    {
+      "id": "CIN_MISSILE_FOREST_DAWN",
+      "pillar": "BRUTALIST_MONOLITH_HOOKS",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "bass_hit",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Row of vertical launcher tubes vanishing into fog"
+    },
+    {
+      "id": "CIN_REACTOR_COOLING_MIST",
+      "pillar": "BRUTALIST_MONOLITH_HOOKS",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "hum_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Hyperbolic cooling tower rim-lit by sodium vapor plume"
+    },
+    {
+      "id": "CIN_BUNKER_BLAST_DOOR_PART",
+      "pillar": "BRUTALIST_MONOLITH_HOOKS",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "metal_slam",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Ten-ton steel blast door sliding open over amber floor slit"
+    },
+    {
+      "id": "CIN_SAT_SHADOW_ECLIPSE",
+      "pillar": "BRUTALIST_MONOLITH_HOOKS",
+      "archetype": "orbital_arc_globe",
+      "defaultSfx": "orbital_hum",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Recon satellite gliding across Earth terminator shadow line"
+    },
+    {
+      "id": "CIN_CHIP_WAFER_MONOLITH",
+      "pillar": "BRUTALIST_MONOLITH_HOOKS",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "servo_whir",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Giant silicon wafer rotating like a monolithic mirror"
+    },
+    {
+      "id": "CIN_WAR_ROOM_TABLE_IGNITE",
+      "pillar": "BRUTALIST_MONOLITH_HOOKS",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "switch_click",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Dark war room table powering up sector by sector"
+    },
+    {
+      "id": "CIN_ULTIMATUM_CLOCK_WALL",
+      "pillar": "DARK_DIPLOMACY_CRISIS",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "tick_clock",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Countdown wall clock racing toward midnight treaty expiry"
+    },
+    {
+      "id": "CIN_TREATY_PEN_FREEZE",
+      "pillar": "DARK_DIPLOMACY_CRISIS",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "paper_slide",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Fountain pen poised above redacted bilateral clause"
+    },
+    {
+      "id": "CIN_EMBASSY_CONVOY_NIGHT",
+      "pillar": "DARK_DIPLOMACY_CRISIS",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "car_pass",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Armored black sedan motorcade gliding past perimeter bollards"
+    },
+    {
+      "id": "CIN_HOTLINE_RED_PULSE",
+      "pillar": "DARK_DIPLOMACY_CRISIS",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "phone_pulse",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Encrypted voice link pulsing between two capital nodes"
+    },
+    {
+      "id": "CIN_SUMMIT_FLAG_STANDOFF",
+      "pillar": "DARK_DIPLOMACY_CRISIS",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "tension_drone",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Dual flag poles facing off across frozen stone courtyard"
+    },
+    {
+      "id": "CIN_EXPULSION_SEAL_SLAM",
+      "pillar": "DARK_DIPLOMACY_CRISIS",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "stamp_slam",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Diplomatic persona-non-grata dossier stamped in red"
+    },
+    {
+      "id": "CIN_SANCTION_LEDGER_DROP",
+      "pillar": "DARK_DIPLOMACY_CRISIS",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "ticker_click",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Sovereign trade ledger collapsing line by line"
+    },
+    {
+      "id": "CIN_CEASEFIRE_PEN_DRAFT",
+      "pillar": "DARK_DIPLOMACY_CRISIS",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "paper_slide",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Revised truce line sketched in amber over gray map"
+    },
+    {
+      "id": "CIN_EMERGENCY_UN_GAVEL",
+      "pillar": "DARK_DIPLOMACY_CRISIS",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "gavel_hit",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Curved council chamber glowing under single overhead beam"
+    },
+    {
+      "id": "CIN_BACKCHANNEL_DEAD_DROP",
+      "pillar": "DARK_DIPLOMACY_CRISIS",
+      "archetype": "thermal_flir_cam",
+      "defaultSfx": "shutter_snap",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Thermal silhouette exchange under concrete overpass"
+    },
+    {
+      "id": "CIN_PERISCOPE_RISE_BREAK",
+      "pillar": "SUBMARINE_SILENT_SERVICE",
+      "archetype": "cockpit_hud_horizon",
+      "defaultSfx": "hydraulic_hiss",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Periscope mast optics locking onto horizon warship"
+    },
+    {
+      "id": "CIN_BALLAST_BLOW_STREAM",
+      "pillar": "SUBMARINE_SILENT_SERVICE",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "bubble_rush",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "High-pressure air purging main ballast tanks in cutaway"
+    },
+    {
+      "id": "CIN_TORPEDO_TUBE_FLOOD",
+      "pillar": "SUBMARINE_SILENT_SERVICE",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "valve_turn",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Torpedo tube outer shutter opening into black abyss"
+    },
+    {
+      "id": "CIN_SONAR_WATERFALL_PING",
+      "pillar": "SUBMARINE_SILENT_SERVICE",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "sonar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Passive sonar bearing trace lighting up amber transient"
+    },
+    {
+      "id": "CIN_CONTROL_ROOM_REDLIGHT",
+      "pillar": "SUBMARINE_SILENT_SERVICE",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "sonar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Watch officer silhouette bathed in deep red rig lighting"
+    },
+    {
+      "id": "CIN_THERMOCLINE_DIVE_SLOPE",
+      "pillar": "SUBMARINE_SILENT_SERVICE",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "sub_creak",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Acoustic rays bending off cold ocean layer boundary"
+    },
+    {
+      "id": "CIN_PROPULSOR_CAVITATION",
+      "pillar": "SUBMARINE_SILENT_SERVICE",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "water_churn",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Shrouded pump-jet spinning silently below bubble threshold"
+    },
+    {
+      "id": "CIN_ESCAPE_TRUNK_HATCH",
+      "pillar": "SUBMARINE_SILENT_SERVICE",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "metal_lock",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Submarine rescue mating skirt aligning to escape trunk"
+    },
+    {
+      "id": "CIN_ICE_KEEL_CLEARANCE",
+      "pillar": "SUBMARINE_SILENT_SERVICE",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "ice_groan",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Nuclear sub threading narrow gap under jagged Arctic ice"
+    },
+    {
+      "id": "CIN_ULTRA_LOW_FREQ_ARRAY",
+      "pillar": "SUBMARINE_SILENT_SERVICE",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "hum_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "VLF shore antenna coupling signal beneath ocean surface"
+    },
+    {
+      "id": "CIN_HMCS_OFF_BORESIGHT",
+      "pillar": "AIR_COMBAT_DOGFIGHT_HUD",
+      "archetype": "cockpit_hud_horizon",
+      "defaultSfx": "lock_tone",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Helmet reticle slewing 60 degrees off nose to track target"
+    },
+    {
+      "id": "CIN_AFTERBURNER_DIAMONDS",
+      "pillar": "AIR_COMBAT_DOGFIGHT_HUD",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "jet_roar",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Mach shock diamonds pulsing inside dark exhaust cone"
+    },
+    {
+      "id": "CIN_BVR_MAR_ZONE_RING",
+      "pillar": "AIR_COMBAT_DOGFIGHT_HUD",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "radar_lock",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "No-escape missile zone collapsing dynamically around bandit"
+    },
+    {
+      "id": "CIN_FLARE_SPREAD_CURTAIN",
+      "pillar": "AIR_COMBAT_DOGFIGHT_HUD",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "flare_pop",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Twin decoy flare curtains fanning across night clouds"
+    },
+    {
+      "id": "CIN_SUPERSONIC_VAPOR_CONE",
+      "pillar": "AIR_COMBAT_DOGFIGHT_HUD",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "sonic_boom",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Condensation cone snapping over swept fighter wings"
+    },
+    {
+      "id": "CIN_CANOPY_EJECTION_PULL",
+      "pillar": "AIR_COMBAT_DOGFIGHT_HUD",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "rocket_whoosh",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Zero-zero ejection seat rails clearing shattered canopy"
+    },
+    {
+      "id": "CIN_TANKER_DROGUE_LOCK",
+      "pillar": "AIR_COMBAT_DOGFIGHT_HUD",
+      "archetype": "cockpit_hud_horizon",
+      "defaultSfx": "metal_clunk",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Refueling probe threading wobbling basket in turbulence"
+    },
+    {
+      "id": "CIN_TERRAIN_FOLLOW_RADAR",
+      "pillar": "AIR_COMBAT_DOGFIGHT_HUD",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "alarm_beep",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Low-altitude jet hugging jagged canyon contour line"
+    },
+    {
+      "id": "CIN_AWACS_DATA_LINK_FAN",
+      "pillar": "AIR_COMBAT_DOGFIGHT_HUD",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "data_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Airborne radar dome fanning encrypted tracks to wingmen"
+    },
+    {
+      "id": "CIN_STEALTH_BAY_SNAP_OPEN",
+      "pillar": "AIR_COMBAT_DOGFIGHT_HUD",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "servo_whir",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Internal weapons bay doors parting for half-second release"
+    },
+    {
+      "id": "CIN_HOWITZER_RECOIL_SNAP",
+      "pillar": "ARTILLERY_SIEGE_CHRONICLES",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "cannon_boom",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "155mm barrel kicking back with muzzle brake blast cone"
+    },
+    {
+      "id": "CIN_COUNTER_BATTERY_ARC",
+      "pillar": "ARTILLERY_SIEGE_CHRONICLES",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Radar back-tracing incoming shell parabola to firing battery"
+    },
+    {
+      "id": "CIN_SHELL_CASING_PYRAMID",
+      "pillar": "ARTILLERY_SIEGE_CHRONICLES",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "brass_clink",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Steaming brass charges piled outside dusk firing pit"
+    },
+    {
+      "id": "CIN_TRENCH_PERISCOPE_SLIT",
+      "pillar": "ARTILLERY_SIEGE_CHRONICLES",
+      "archetype": "cockpit_hud_horizon",
+      "defaultSfx": "wind_howl",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Narrow trench optic scanning scarred no-man's-land ridge"
+    },
+    {
+      "id": "CIN_PRECISION_GLIDE_FIN",
+      "pillar": "ARTILLERY_SIEGE_CHRONICLES",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "servo_whir",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Canard steering fins deploying on smart artillery shell"
+    },
+    {
+      "id": "CIN_BARRAGE_CREEP_GRID",
+      "pillar": "ARTILLERY_SIEGE_CHRONICLES",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "boom_distant",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Stepped walking barrage advancing 100 meters per phase"
+    },
+    {
+      "id": "CIN_BREECH_BLOCK_SLAM",
+      "pillar": "ARTILLERY_SIEGE_CHRONICLES",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "metal_slam",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Interrupted-screw breech slamming shut over propellant bag"
+    },
+    {
+      "id": "CIN_SIEGE_CRATER_CONTOURS",
+      "pillar": "ARTILLERY_SIEGE_CHRONICLES",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "wind_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Concentric shell craters stretching toward broken horizon"
+    },
+    {
+      "id": "CIN_DRONE_SPOTTER_CORRECTION",
+      "pillar": "ARTILLERY_SIEGE_CHRONICLES",
+      "archetype": "thermal_flir_cam",
+      "defaultSfx": "radio_chirp",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Overhead spotter reticle bracketing impact offset vector"
+    },
+    {
+      "id": "CIN_SHOOT_AND_SCOOT_VECTOR",
+      "pillar": "ARTILLERY_SIEGE_CHRONICLES",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "engine_rev",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Self-propelled gun firing then displacing before return fire"
+    },
+    {
+      "id": "CIN_EUV_TIN_DROP_PLASMA",
+      "pillar": "CHIP_FAB_CLEANROOM_CINEMA",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "laser_zap",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Laser pulsing molten tin droplet into 13.5nm EUV plasma"
+    },
+    {
+      "id": "CIN_BRAGG_MIRROR_BOUNCE",
+      "pillar": "CHIP_FAB_CLEANROOM_CINEMA",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "hum_high",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Sub-atomic flat mirrors folding EUV beam inside vacuum"
+    },
+    {
+      "id": "CIN_WAFER_FOUP_ROBOT_RAIL",
+      "pillar": "CHIP_FAB_CLEANROOM_CINEMA",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "servo_whir",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Overhead cleanroom rail ferrying sealed silicon wafer pods"
+    },
+    {
+      "id": "CIN_LITHO_RETICLE_SCAN",
+      "pillar": "CHIP_FAB_CLEANROOM_CINEMA",
+      "archetype": "cockpit_hud_horizon",
+      "defaultSfx": "laser_scan",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Stepped nanometer mask exposing glowing die grid"
+    },
+    {
+      "id": "CIN_DIE_DICING_BLADE_PASS",
+      "pillar": "CHIP_FAB_CLEANROOM_CINEMA",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "saw_whir",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Diamond saw kerf separating individual AI accelerators"
+    },
+    {
+      "id": "CIN_TSV_STACK_ELEVATION",
+      "pillar": "CHIP_FAB_CLEANROOM_CINEMA",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "data_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Through-silicon vias linking 12 stacked HBM memory dies"
+    },
+    {
+      "id": "CIN_ULTRA_PURE_WATER_LOOP",
+      "pillar": "CHIP_FAB_CLEANROOM_CINEMA",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "water_rush",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Closed-loop ultrapure water scrubbers cycling fab floor"
+    },
+    {
+      "id": "CIN_CLEANROOM_ISO1_AIRFLOW",
+      "pillar": "CHIP_FAB_CLEANROOM_CINEMA",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "air_hiss",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Laminar downward air curtain purging sub-micron dust"
+    },
+    {
+      "id": "CIN_PACKAGING_INTERPOSER",
+      "pillar": "CHIP_FAB_CLEANROOM_CINEMA",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "click_soft",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "CoWoS silicon interposer bridging logic and memory tiles"
+    },
+    {
+      "id": "CIN_YIELD_MAP_DEFECT_SWEEP",
+      "pillar": "CHIP_FAB_CLEANROOM_CINEMA",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "beep_soft",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Wafer inspection laser flagging red defect dies in sweep"
+    },
+    {
+      "id": "CIN_LIQUID_COOLING_AISLE",
+      "pillar": "AI_TRAINING_CLUSTER_WAR",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "pump_hum",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Dark server aisle glowing with cold-plate coolant manifolds"
+    },
+    {
+      "id": "CIN_GPU_RACK_THERMAL_WALL",
+      "pillar": "AI_TRAINING_CLUSTER_WAR",
+      "archetype": "thermal_flir_cam",
+      "defaultSfx": "fan_roar",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Thermal gradient sweeping 100kW liquid-cooled compute rack"
+    },
+    {
+      "id": "CIN_NVLINK_OPTICAL_SPINE",
+      "pillar": "AI_TRAINING_CLUSTER_WAR",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "data_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "All-to-all optical fabric linking thousands of GPU nodes"
+    },
+    {
+      "id": "CIN_TRANSFORMER_ATTENTION",
+      "pillar": "AI_TRAINING_CLUSTER_WAR",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "pulse_fast",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Glowing token attention weights firing across matrix"
+    },
+    {
+      "id": "CIN_SUBSTATION_STEPDOWN_BAY",
+      "pillar": "AI_TRAINING_CLUSTER_WAR",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "hum_high",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "High-voltage transformers stepping 345kV into data hall"
+    },
+    {
+      "id": "CIN_CHECKPOINT_SYNC_PULSE",
+      "pillar": "AI_TRAINING_CLUSTER_WAR",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "tick_fast",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Distributed training run writing petabyte weight snapshot"
+    },
+    {
+      "id": "CIN_HBM_BANDWIDTH_THROTTLE",
+      "pillar": "AI_TRAINING_CLUSTER_WAR",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "alarm_soft",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Memory bus saturation ring flashing amber at bottleneck"
+    },
+    {
+      "id": "CIN_CLUSTER_OUTAGE_CASCADE",
+      "pillar": "AI_TRAINING_CLUSTER_WAR",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "breaker_trip",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Single rack breaker trip rippling across cluster topology"
+    },
+    {
+      "id": "CIN_INFERENCE_LATENCY_RACE",
+      "pillar": "AI_TRAINING_CLUSTER_WAR",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "ticker_click",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Token-per-second throughput race across dual chip stacks"
+    },
+    {
+      "id": "CIN_DATACENTER_POWER_FENCE",
+      "pillar": "AI_TRAINING_CLUSTER_WAR",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "wind_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Windowless megawatt fortress humming behind security perimeter"
+    },
+    {
+      "id": "CIN_SAR_CLOUD_PIERCE_BEAM",
+      "pillar": "SATELLITE_RECON_KILL_CHAIN",
+      "archetype": "orbital_arc_globe",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Synthetic aperture radar cutting cleanly through storm deck"
+    },
+    {
+      "id": "CIN_OPTICAL_ZOOM_REENTRY",
+      "pillar": "SATELLITE_RECON_KILL_CHAIN",
+      "archetype": "cockpit_hud_horizon",
+      "defaultSfx": "zoom_whoosh",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Orbital camera collapsing from continent to tarmac apron"
+    },
+    {
+      "id": "CIN_LASER_CROSSLINK_MESH",
+      "pillar": "SATELLITE_RECON_KILL_CHAIN",
+      "archetype": "orbital_arc_globe",
+      "defaultSfx": "laser_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Optical inter-satellite beams relaying track across horizon"
+    },
+    {
+      "id": "CIN_LEO_SUN_SYNC_PASS",
+      "pillar": "SATELLITE_RECON_KILL_CHAIN",
+      "archetype": "orbital_arc_globe",
+      "defaultSfx": "orbital_hum",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Polar revisit cone crossing disputed border every 90 min"
+    },
+    {
+      "id": "CIN_ASAT_INTERCEPT_NODE",
+      "pillar": "SATELLITE_RECON_KILL_CHAIN",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "impact_crisp",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Kinetic kill vehicle colliding with defunct orbital bus"
+    },
+    {
+      "id": "CIN_DEBRIS_CLOUD_SHELL",
+      "pillar": "SATELLITE_RECON_KILL_CHAIN",
+      "archetype": "orbital_arc_globe",
+      "defaultSfx": "static_burst",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Fragmentation ring spreading across tilted inclination band"
+    },
+    {
+      "id": "CIN_RADAR_CALIBRATION_TARP",
+      "pillar": "SATELLITE_RECON_KILL_CHAIN",
+      "archetype": "thermal_flir_cam",
+      "defaultSfx": "beep_soft",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Corner reflector array shining bright under orbital sweep"
+    },
+    {
+      "id": "CIN_GROUND_DISH_AZIMUTH",
+      "pillar": "SATELLITE_RECON_KILL_CHAIN",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "servo_whir",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Parabolic downlink dish slewing across starry ridge"
+    },
+    {
+      "id": "CIN_GPS_ATOMIC_CLOCK_DRIFT",
+      "pillar": "SATELLITE_RECON_KILL_CHAIN",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "tick_clock",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Nanosecond timing skew expanding surface position error"
+    },
+    {
+      "id": "CIN_SIGNAL_GEOLOCATION_TDOA",
+      "pillar": "SATELLITE_RECON_KILL_CHAIN",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "sonar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Three intersecting hyperbolas pinning emitter coordinates"
+    },
+    {
+      "id": "CIN_TRANSFORMER_ARC_FLASH",
+      "pillar": "ENERGY_GRID_COLLAPSE",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "arc_crack",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Substation bushing erupting in white-cyan electric arc"
+    },
+    {
+      "id": "CIN_HYDRO_SPILLWAY_SURGE",
+      "pillar": "ENERGY_GRID_COLLAPSE",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "water_roar",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Concrete dam floodgates opening dark whitewater curtain"
+    },
+    {
+      "id": "CIN_CENTRIFUGE_CASCADE_HALL",
+      "pillar": "ENERGY_GRID_COLLAPSE",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "whine_high",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Rows of spinning enrichment cylinders under flat slate roof"
+    },
+    {
+      "id": "CIN_GRID_FREQ_DIP_ALARM",
+      "pillar": "ENERGY_GRID_COLLAPSE",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "alarm_beep",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "50.00 Hz line frequency plunging toward load-shed cliff"
+    },
+    {
+      "id": "CIN_LNG_TERMINAL_FLARE",
+      "pillar": "ENERGY_GRID_COLLAPSE",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "fire_roar",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Cryogenic export jetty burning amber flare against night sea"
+    },
+    {
+      "id": "CIN_PIPELAY_BARGE_STERN",
+      "pillar": "ENERGY_GRID_COLLAPSE",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "metal_clunk",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Subsea gas pipeline sliding down stinger ramp to seabed"
+    },
+    {
+      "id": "CIN_SOLAR_FARM_HAIL_SHADOW",
+      "pillar": "ENERGY_GRID_COLLAPSE",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "wind_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Utility generation curve collapsing beneath storm front"
+    },
+    {
+      "id": "CIN_BLACK_START_GENERATOR",
+      "pillar": "ENERGY_GRID_COLLAPSE",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "engine_start",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Islanded diesel unit re-energizing dead regional grid"
+    },
+    {
+      "id": "CIN_BATTERY_MEGA_PACK_WALL",
+      "pillar": "ENERGY_GRID_COLLAPSE",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "hum_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Grid-scale storage bank absorbing sudden spike surge"
+    },
+    {
+      "id": "CIN_REFINERY_CRACKING_TOWER",
+      "pillar": "ENERGY_GRID_COLLAPSE",
+      "archetype": "thermal_flir_cam",
+      "defaultSfx": "fire_hiss",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Distillation column glowing white-hot in thermal inspection"
+    },
+    {
+      "id": "CIN_BRIDGE_RADAR_WATCH",
+      "pillar": "MARITIME_STRAIT_TENSION",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Dark warship bridge overlooking crowded strait AIS blips"
+    },
+    {
+      "id": "CIN_TUG_ESCORT_TOWLINE",
+      "pillar": "MARITIME_STRAIT_TENSION",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "fog_horn",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Dual escort tugs shadowing loaded supertanker in narrow lane"
+    },
+    {
+      "id": "CIN_MINESWEEPER_PARAVANE",
+      "pillar": "MARITIME_STRAIT_TENSION",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "cable_hum",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Towed acoustic sweep gear neutralizing moored contact mine"
+    },
+    {
+      "id": "CIN_ILLUMINATION_FLARE_SEA",
+      "pillar": "MARITIME_STRAIT_TENSION",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "flare_pop",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Parachute flare drifting slowly over dark pitching swells"
+    },
+    {
+      "id": "CIN_AIS_TRANSPONDER_DROP",
+      "pillar": "MARITIME_STRAIT_TENSION",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "static_blip",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Tanker track vanishing from live maritime traffic feed"
+    },
+    {
+      "id": "CIN_FAST_ATTACK_WAKE_FAN",
+      "pillar": "MARITIME_STRAIT_TENSION",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "boat_roar",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Intercepting patrol craft wakes converging on merchant bow"
+    },
+    {
+      "id": "CIN_STRAIT_CHOKE_CROSSING",
+      "pillar": "MARITIME_STRAIT_TENSION",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "horn_distant",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Dual shipping lanes pinching between coastal radar hills"
+    },
+    {
+      "id": "CIN_CARGO_MANIFEST_AUDIT",
+      "pillar": "MARITIME_STRAIT_TENSION",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "paper_slide",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Bill of lading compared against flagged vessel IMO number"
+    },
+    {
+      "id": "CIN_ANCHORAGE_WAITING_RING",
+      "pillar": "MARITIME_STRAIT_TENSION",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "sonar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Dozens of stalled tankers idling in tight anchorage arc"
+    },
+    {
+      "id": "CIN_COASTAL_BATTERY_SHUTTER",
+      "pillar": "MARITIME_STRAIT_TENSION",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "metal_slam",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Concealed cliffside anti-ship launcher opening over sea"
+    },
+    {
+      "id": "CIN_NVG_RIDGE_CREST_LINE",
+      "pillar": "INFANTRY_NIGHT_OPS_FLIR",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "boot_crunch",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Phosphor-green team silhouette cresting windswept ridge"
+    },
+    {
+      "id": "CIN_THERMAL_SENTRY_SCAN",
+      "pillar": "INFANTRY_NIGHT_OPS_FLIR",
+      "archetype": "thermal_flir_cam",
+      "defaultSfx": "wind_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Hot silhouette emerging behind cold concrete Jersey barrier"
+    },
+    {
+      "id": "CIN_FAST_ROPE_DROP_SHAFT",
+      "pillar": "INFANTRY_NIGHT_OPS_FLIR",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "rotor_thump",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Black helicopter hovering over rooftop dust vortex"
+    },
+    {
+      "id": "CIN_IR_STROBE_BEACON_PULSE",
+      "pillar": "INFANTRY_NIGHT_OPS_FLIR",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "beep_soft",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Invisible helmet beacon pulsing clean friendly ID tick"
+    },
+    {
+      "id": "CIN_URBAN_CORNER_PIE_ARC",
+      "pillar": "INFANTRY_NIGHT_OPS_FLIR",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "boot_soft",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Geometric clearing arc sweeping across dark room doorway"
+    },
+    {
+      "id": "CIN_BREACH_CHARGE_SHOCK",
+      "pillar": "INFANTRY_NIGHT_OPS_FLIR",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "thump_deep",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Interior door frame flexing under shaped linear breach"
+    },
+    {
+      "id": "CIN_DRONE_WINDOW_RECON",
+      "pillar": "INFANTRY_NIGHT_OPS_FLIR",
+      "archetype": "cockpit_hud_horizon",
+      "defaultSfx": "prop_buzz",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Micro-quadcopter camera peeking through blown-out lintel"
+    },
+    {
+      "id": "CIN_OVERWATCH_RETICLE_WIND",
+      "pillar": "INFANTRY_NIGHT_OPS_FLIR",
+      "archetype": "cockpit_hud_horizon",
+      "defaultSfx": "breath_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Ballistic wind-hold dots drifting onto ridge target"
+    },
+    {
+      "id": "CIN_SIGNAL_FLARE_EXTRACTION",
+      "pillar": "INFANTRY_NIGHT_OPS_FLIR",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "flare_hiss",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Amber smoke plume marking landing zone in canyon"
+    },
+    {
+      "id": "CIN_RADIO_SQUELCH_SILENCE",
+      "pillar": "INFANTRY_NIGHT_OPS_FLIR",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "static_cutoff",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Encrypted net dropping to dead silence before assault"
+    },
+    {
+      "id": "CIN_SILO_LID_RETRACT_GRIND",
+      "pillar": "MISSILE_SILO_COUNTDOWN",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "metal_grind",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Reinforced concrete hatch rolling aside on heavy tracks"
+    },
+    {
+      "id": "CIN_LOX_BOILOFF_CURTAIN",
+      "pillar": "MISSILE_SILO_COUNTDOWN",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "steam_hiss",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Supercooled oxygen vapor cascading down launcher skin"
+    },
+    {
+      "id": "CIN_UMBILICAL_SNAP_RELEASE",
+      "pillar": "MISSILE_SILO_COUNTDOWN",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "metal_clunk",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Power and guidance cables whipping free at T-minus zero"
+    },
+    {
+      "id": "CIN_COLD_LAUNCH_POP_IGNITE",
+      "pillar": "MISSILE_SILO_COUNTDOWN",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "thump_boom",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Gas generator ejecting missile before mid-air main ignition"
+    },
+    {
+      "id": "CIN_FLAME_TRENCH_EXHAUST",
+      "pillar": "MISSILE_SILO_COUNTDOWN",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "rocket_roar",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Deflected exhaust roaring sideways through concrete duct"
+    },
+    {
+      "id": "CIN_GYRO_GIMBAL_SPINUP",
+      "pillar": "MISSILE_SILO_COUNTDOWN",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "whine_high",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Ring-laser gyroscope aligning inertial reference frame"
+    },
+    {
+      "id": "CIN_STAGE_SEP_RING_FLASH",
+      "pillar": "MISSILE_SILO_COUNTDOWN",
+      "archetype": "orbital_arc_globe",
+      "defaultSfx": "thump_soft",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "First stage falling away as upper vacuum nozzle blooms"
+    },
+    {
+      "id": "CIN_MIRV_BUS_DISPENSE_ARC",
+      "pillar": "MISSILE_SILO_COUNTDOWN",
+      "archetype": "orbital_arc_globe",
+      "defaultSfx": "servo_whir",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Multiple warhead trajectories fanning across upper atmosphere"
+    },
+    {
+      "id": "CIN_REENTRY_PLASMA_SHEATH",
+      "pillar": "MISSILE_SILO_COUNTDOWN",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "wind_roar",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Hypersonic nosecone blazing amber through thick mesosphere"
+    },
+    {
+      "id": "CIN_LAUNCH_KEY_DUAL_TURN",
+      "pillar": "MISSILE_SILO_COUNTDOWN",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "switch_click",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Synchronized two-officer launch keys rotating in lockstep"
+    },
+    {
+      "id": "CIN_SWIFT_NODE_DISCONNECT",
+      "pillar": "FINANCIAL_SANCTIONS_WEAPON",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "breaker_trip",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Central bank gateway severed from global settlement mesh"
+    },
+    {
+      "id": "CIN_GOLD_VAULT_PALLET_STACK",
+      "pillar": "FINANCIAL_SANCTIONS_WEAPON",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "metal_clunk",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Fortified bullion pallets stacked beneath tungsten beam"
+    },
+    {
+      "id": "CIN_BOND_YIELD_CLIFF_DROP",
+      "pillar": "FINANCIAL_SANCTIONS_WEAPON",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "ticker_click",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Ten-year sovereign yield spiking sharply on crisis news"
+    },
+    {
+      "id": "CIN_DARK_POOL_LEDGER_FLOW",
+      "pillar": "FINANCIAL_SANCTIONS_WEAPON",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "data_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Opaque shell-company transfers bouncing across jurisdictions"
+    },
+    {
+      "id": "CIN_INSURANCE_P_AND_I_PULL",
+      "pillar": "FINANCIAL_SANCTIONS_WEAPON",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "stamp_slam",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Maritime liability certificate revoked across war-risk zone"
+    },
+    {
+      "id": "CIN_FX_RESERVE_FREEZE_LOCK",
+      "pillar": "FINANCIAL_SANCTIONS_WEAPON",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "metal_lock",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Central bank foreign-asset ledger locked under freeze order"
+    },
+    {
+      "id": "CIN_COMMODITY_SPREAD_SPLIT",
+      "pillar": "FINANCIAL_SANCTIONS_WEAPON",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "ticker_click",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Discounted crude barrel widening spread against Brent curve"
+    },
+    {
+      "id": "CIN_CHIP_EXPORT_LIST_ADD",
+      "pillar": "FINANCIAL_SANCTIONS_WEAPON",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "paper_slide",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Entity list names highlighted in sweeping amber bar"
+    },
+    {
+      "id": "CIN_CONTAINER_REPRICE_SPIKE",
+      "pillar": "FINANCIAL_SANCTIONS_WEAPON",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "beep_soft",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Forty-foot freight index jumping overnight on route closure"
+    },
+    {
+      "id": "CIN_SWAP_LINE_RESCUE_LINK",
+      "pillar": "FINANCIAL_SANCTIONS_WEAPON",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "switch_click",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Emergency central-bank liquidity bridge stabilizing partner"
+    },
+    {
+      "id": "CIN_TELETYPE_CRISIS_PRINT",
+      "pillar": "HISTORICAL_FLASHPOINT_CINEMA",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "type_clack",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Urgent embassy cable clattering onto yellow ticker tape"
+    },
+    {
+      "id": "CIN_GLASS_PLOT_BOARD_MARK",
+      "pillar": "HISTORICAL_FLASHPOINT_CINEMA",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "grease_pen",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Backlit command glass marked with grease-pencil arrows"
+    },
+    {
+      "id": "CIN_BUNKER_ROTARY_PHONE",
+      "pillar": "HISTORICAL_FLASHPOINT_CINEMA",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "phone_ring",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Heavy black handset resting on bare concrete command desk"
+    },
+    {
+      "id": "CIN_MAP_PIN_FRONT_ADVANCE",
+      "pillar": "HISTORICAL_FLASHPOINT_CINEMA",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "pin_click",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Steel marker pins marching across monochrome theater map"
+    },
+    {
+      "id": "CIN_RECON_FILM_CANISTER",
+      "pillar": "HISTORICAL_FLASHPOINT_CINEMA",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "shutter_snap",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Aerial U-2 film spool unrolling over glowing lightbox"
+    },
+    {
+      "id": "CIN_SONOBUOY_CHAIN_DEPLOY",
+      "pillar": "HISTORICAL_FLASHPOINT_CINEMA",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "splash_soft",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Cold War patrol aircraft dropping listening line across gap"
+    },
+    {
+      "id": "CIN_RADAR_WALL_CHAIN_HOME",
+      "pillar": "HISTORICAL_FLASHPOINT_CINEMA",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Coastal steel towers painting sweeping early-warning curtain"
+    },
+    {
+      "id": "CIN_ARCHIVE_MICROFICHE_ZOOM",
+      "pillar": "HISTORICAL_FLASHPOINT_CINEMA",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "scroll_whir",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Microfiche frame snapping onto stamped declassified memo"
+    },
+    {
+      "id": "CIN_BERLIN_CHECKPOINT_LAMP",
+      "pillar": "HISTORICAL_FLASHPOINT_CINEMA",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "wind_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Lone guardhouse beam cutting wet cobblestone border fog"
+    },
+    {
+      "id": "CIN_AIRLIFT_CORRIDOR_STREAM",
+      "pillar": "HISTORICAL_FLASHPOINT_CINEMA",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "prop_drone",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Endless cargo silhouettes queued on three-minute spacing"
+    },
+    {
+      "id": "CIN_RAIL_FLATCAR_ARMOR",
+      "pillar": "LOGISTICS_CONVOY_REALITY",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "train_clack",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Heavy tanks strapped onto night-bound flatbed rail convoy"
+    },
+    {
+      "id": "CIN_BRIDGE_TONNAGE_LIMIT",
+      "pillar": "LOGISTICS_CONVOY_REALITY",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "stress_creak",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Truss span deflecting under rated main-battle-tank axle load"
+    },
+    {
+      "id": "CIN_FUEL_BLADDER_DEPOT_GRID",
+      "pillar": "LOGISTICS_CONVOY_REALITY",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "pump_hum",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Forward collapsible fuel bladders linked via pump manifold"
+    },
+    {
+      "id": "CIN_AMMO_PALLET_CONVEYOR",
+      "pillar": "LOGISTICS_CONVOY_REALITY",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "servo_whir",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Automated warehouse sorting artillery crated lots by caliber"
+    },
+    {
+      "id": "CIN_ICE_ROAD_SHEAR_CRACK",
+      "pillar": "LOGISTICS_CONVOY_REALITY",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "ice_crack",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Pressure wave running under supply truck crossing frozen lake"
+    },
+    {
+      "id": "CIN_PORT_CRANE_GANTRY_LINE",
+      "pillar": "LOGISTICS_CONVOY_REALITY",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "metal_clunk",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Row of towering quay cranes frozen mid-lift at dusk"
+    },
+    {
+      "id": "CIN_AIRDROP_PALLET_CHUTES",
+      "pillar": "LOGISTICS_CONVOY_REALITY",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "chute_snap",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Heavy cargo pallets drifting down triple-canopy risers"
+    },
+    {
+      "id": "CIN_REPAIR_DEPOT_WELD_ARC",
+      "pillar": "LOGISTICS_CONVOY_REALITY",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "arc_crack",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Night maintenance bay lit by blinding armor welding sparks"
+    },
+    {
+      "id": "CIN_SPARE_PARTS_LEAD_CLOCK",
+      "pillar": "LOGISTICS_CONVOY_REALITY",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "tick_clock",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Turbine blade turnaround stretched across months-long queue"
+    },
+    {
+      "id": "CIN_DUAL_GAUGE_BOGIE_SWAP",
+      "pillar": "LOGISTICS_CONVOY_REALITY",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "metal_slam",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Freight railcars lifted to swap broad vs standard wheelsets"
+    },
+    {
+      "id": "CIN_AIRLOCK_NEG_PRESSURE",
+      "pillar": "BIOTECH_HAZMAT_CONTAINMENT",
+      "archetype": "cockpit_hud_horizon",
+      "defaultSfx": "air_hiss",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Differential pressure gauge holding negative pascal seal"
+    },
+    {
+      "id": "CIN_HEPA_FILTER_FLOW_WALL",
+      "pillar": "BIOTECH_HAZMAT_CONTAINMENT",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "fan_hum",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Layered particulate scrubber matrix trapping airborne stream"
+    },
+    {
+      "id": "CIN_SEALED_CRYO_CANISTER",
+      "pillar": "BIOTECH_HAZMAT_CONTAINMENT",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "steam_hiss",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Double-walled liquid nitrogen vial locked inside steel drum"
+    },
+    {
+      "id": "CIN_THERMAL_GATE_SCAN_ROW",
+      "pillar": "BIOTECH_HAZMAT_CONTAINMENT",
+      "archetype": "thermal_flir_cam",
+      "defaultSfx": "beep_soft",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Corridor thermal scanner flagging elevated heat signature"
+    },
+    {
+      "id": "CIN_DECON_MIST_CHAMBER",
+      "pillar": "BIOTECH_HAZMAT_CONTAINMENT",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "spray_hiss",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Pressurized mist nozzles blanketing suit inside steel bay"
+    },
+    {
+      "id": "CIN_CENTRIFUGE_ROTOR_SPIN",
+      "pillar": "BIOTECH_HAZMAT_CONTAINMENT",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "whine_high",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Micro-sample rotor accelerating quietly inside armored lid"
+    },
+    {
+      "id": "CIN_BIOSAFETY_STATUS_FLIP",
+      "pillar": "BIOTECH_HAZMAT_CONTAINMENT",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "stamp_slam",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Facility containment rating flipping cleanly to Level 4"
+    },
+    {
+      "id": "CIN_PCR_AMPLIFICATION_CURVE",
+      "pillar": "BIOTECH_HAZMAT_CONTAINMENT",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "tick_fast",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Exponential thermal-cycle curve climbing past detect threshold"
+    },
+    {
+      "id": "CIN_LAB_SUPPLY_COLD_CHAIN",
+      "pillar": "BIOTECH_HAZMAT_CONTAINMENT",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "data_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Temperature-monitored courier route crossing continent"
+    },
+    {
+      "id": "CIN_QUARANTINE_RING_MAP",
+      "pillar": "BIOTECH_HAZMAT_CONTAINMENT",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "alarm_soft",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Concentric response perimeters expanding around port hub"
+    },
+    {
+      "id": "CIN_CRYOSTAT_GOLD_TIER",
+      "pillar": "QUANTUM_CRYPTO_ESPIONAGE",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "hum_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Tiered gold dilution refrigerator descending to millikelvin"
+    },
+    {
+      "id": "CIN_FIBER_OPTIC_MICRO_TAP",
+      "pillar": "QUANTUM_CRYPTO_ESPIONAGE",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "laser_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Bent subsea fiber leaking faint optical tap fraction"
+    },
+    {
+      "id": "CIN_FARADAY_SHIELD_CHAMBER",
+      "pillar": "QUANTUM_CRYPTO_ESPIONAGE",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "metal_slam",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Copper-lined RF-proof vault blocking external radio bleed"
+    },
+    {
+      "id": "CIN_LATTICE_CRYPTO_GRID",
+      "pillar": "QUANTUM_CRYPTO_ESPIONAGE",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "data_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "High-dimensional math lattice resisting brute-force sweep"
+    },
+    {
+      "id": "CIN_KEY_ROTATION_COUNTDOWN",
+      "pillar": "QUANTUM_CRYPTO_ESPIONAGE",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "tick_fast",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Session encryption keys rotating every sixty seconds"
+    },
+    {
+      "id": "CIN_TEMPEST_RF_LEAK_TRACE",
+      "pillar": "QUANTUM_CRYPTO_ESPIONAGE",
+      "archetype": "thermal_flir_cam",
+      "defaultSfx": "static_burst",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Monitor display signal reconstructed from ambient RF glow"
+    },
+    {
+      "id": "CIN_AIRGAP_USB_DROP_ALERT",
+      "pillar": "QUANTUM_CRYPTO_ESPIONAGE",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "alarm_beep",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Unauthorized peripheral event flagged inside isolated lab"
+    },
+    {
+      "id": "CIN_QUBIT_COHERENCE_DECAY",
+      "pillar": "QUANTUM_CRYPTO_ESPIONAGE",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "hum_high",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Shielded vs noisy quantum state stability collapsing apart"
+    },
+    {
+      "id": "CIN_HARDWARE_HSM_TAMPER",
+      "pillar": "QUANTUM_CRYPTO_ESPIONAGE",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "switch_click",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Zeroize mesh shredding stored key inside epoxy module"
+    },
+    {
+      "id": "CIN_BOTNET_C2_NODE_SWARM",
+      "pillar": "QUANTUM_CRYPTO_ESPIONAGE",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "pulse_fast",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Compromised router nodes synchronizing into DDoS burst"
+    },
+    {
+      "id": "CIN_MOUNTAIN_HANGAR_CAVE",
+      "pillar": "MEGASTRUCTURE_DEFENSE_CUTAWAY",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "echo_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Jet squadron parked deep inside granite tunnel vault"
+    },
+    {
+      "id": "CIN_CARRIER_DECK_ELEVATOR",
+      "pillar": "MEGASTRUCTURE_DEFENSE_CUTAWAY",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "hydraulic_hiss",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Armored flight-deck lift hoisting fighter out of hangar bay"
+    },
+    {
+      "id": "CIN_SUB_PEN_CONCRETE_ROOF",
+      "pillar": "MEGASTRUCTURE_DEFENSE_CUTAWAY",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "water_lap",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Four-meter reinforced roof sheltering submarine dry slip"
+    },
+    {
+      "id": "CIN_COMMAND_SPRING_FLOOR",
+      "pillar": "MEGASTRUCTURE_DEFENSE_CUTAWAY",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "metal_creak",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Underground bunker floors suspended on giant shock springs"
+    },
+    {
+      "id": "CIN_DEEP_SHAFT_ELEVATOR",
+      "pillar": "MEGASTRUCTURE_DEFENSE_CUTAWAY",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "cable_hum",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Vertical service cage dropping 400 meters into bedrock"
+    },
+    {
+      "id": "CIN_DAM_TURBINE_HALL_CUT",
+      "pillar": "MEGASTRUCTURE_DEFENSE_CUTAWAY",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "water_rush",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Spiral steel casing channeling river head into rotor shaft"
+    },
+    {
+      "id": "CIN_DRY_DOCK_CAISSON_DRAIN",
+      "pillar": "MEGASTRUCTURE_DEFENSE_CUTAWAY",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "pump_hum",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Concrete drydock draining around keel blocks of giant hull"
+    },
+    {
+      "id": "CIN_HARDENED_FUEL_CAVERN",
+      "pillar": "MEGASTRUCTURE_DEFENSE_CUTAWAY",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "pump_hum",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Salt-dome reserve caverns linked via vertical surface riser"
+    },
+    {
+      "id": "CIN_RAIL_TUNNEL_MISSILE_BAY",
+      "pillar": "MEGASTRUCTURE_DEFENSE_CUTAWAY",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "train_clack",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Mobile launcher sliding inside camouflaged rail portal"
+    },
+    {
+      "id": "CIN_OVER_HORIZON_ARRAY_WALL",
+      "pillar": "MEGASTRUCTURE_DEFENSE_CUTAWAY",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Kilometer-wide phased array fence scanning beyond Earth curve"
+    },
+    {
+      "id": "CIN_HIMALAYAN_WHITEOUT_PASS",
+      "pillar": "WEATHER_TERRAIN_WARFARE",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "wind_howl",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Serrated 17,000-foot ridge vanishing into blowing spindrift"
+    },
+    {
+      "id": "CIN_MONSOON_MUD_CONVOY",
+      "pillar": "WEATHER_TERRAIN_WARFARE",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "rain_heavy",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Dry-season mobility collapsing across flooded clay corridor"
+    },
+    {
+      "id": "CIN_DESERT_HABOOB_WALL",
+      "pillar": "WEATHER_TERRAIN_WARFARE",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "wind_roar",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Amber dust wall swallowing low-horizon forward base"
+    },
+    {
+      "id": "CIN_ARCTIC_SEA_ICE_SHEAR",
+      "pillar": "WEATHER_TERRAIN_WARFARE",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "ice_crack",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Pressure ridge buckling across polar navigation shortcut"
+    },
+    {
+      "id": "CIN_HIGH_ALT_OXYGEN_DROP",
+      "pillar": "WEATHER_TERRAIN_WARFARE",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "breath_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Helicopter lift ceiling shrinking above 15,000-foot density"
+    },
+    {
+      "id": "CIN_VOLCANIC_ASH_NOFLY",
+      "pillar": "WEATHER_TERRAIN_WARFARE",
+      "archetype": "orbital_arc_globe",
+      "defaultSfx": "wind_low",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "High-altitude ash plume severing trans-Pacific air corridors"
+    },
+    {
+      "id": "CIN_STORM_SURGE_PORT_BREACH",
+      "pillar": "WEATHER_TERRAIN_WARFARE",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "wave_crash",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Cyclone surge spilling across coastal shipyard seawall"
+    },
+    {
+      "id": "CIN_PERMAFROST_RUNWAY_SAG",
+      "pillar": "WEATHER_TERRAIN_WARFARE",
+      "archetype": "cutaway_blueprint",
+      "defaultSfx": "stress_creak",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Thawing subsoil cracking concrete heavy-lift tarmac slab"
+    },
+    {
+      "id": "CIN_GLACIER_CREVASSE_LINE",
+      "pillar": "WEATHER_TERRAIN_WARFARE",
+      "archetype": "thermal_flir_cam",
+      "defaultSfx": "ice_groan",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Thermal scan revealing hidden snow-bridge fracture lines"
+    },
+    {
+      "id": "CIN_FOG_BANK_OPTIC_BLIND",
+      "pillar": "WEATHER_TERRAIN_WARFARE",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "fog_horn",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Optical camera whited out while SAR radar reads clear"
+    },
+    {
+      "id": "CIN_ZOOM_OUT_WORLD_SILENCE",
+      "pillar": "OUTRO_CLIFFHANGER_REVEALS",
+      "archetype": "orbital_arc_globe",
+      "defaultSfx": "bass_hit",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Camera pulling straight from target room to silent dark Earth"
+    },
+    {
+      "id": "CIN_CLASSIFIED_FOLDER_SLAM",
+      "pillar": "OUTRO_CLIFFHANGER_REVEALS",
+      "archetype": "dossier_evidence",
+      "defaultSfx": "stamp_slam",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Final case file snapping shut with open-question tab"
+    },
+    {
+      "id": "CIN_UNANSWERED_RADAR_BLIP",
+      "pillar": "OUTRO_CLIFFHANGER_REVEALS",
+      "archetype": "radar_scope_lock",
+      "defaultSfx": "sonar_ping",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Single unknown amber return blinking at outer sweep edge"
+    },
+    {
+      "id": "CIN_SPLIT_OUTCOME_FORK",
+      "pillar": "OUTRO_CLIFFHANGER_REVEALS",
+      "archetype": "split_screen_duel",
+      "defaultSfx": "tension_drone",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Dual diverging timelines flashing red escalation vs cyan truce"
+    },
+    {
+      "id": "CIN_POWER_DOWN_BLACKOUT",
+      "pillar": "OUTRO_CLIFFHANGER_REVEALS",
+      "archetype": "silhouette_brutalist",
+      "defaultSfx": "breaker_trip",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Command wall dying sector by sector into final silence"
+    },
+    {
+      "id": "CIN_LOOP_CLOCK_RESET",
+      "pillar": "OUTRO_CLIFFHANGER_REVEALS",
+      "archetype": "kinetic_timeline_strip",
+      "defaultSfx": "tick_clock",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Final second sweeping back into exact opening frame hook"
+    },
+    {
+      "id": "CIN_SINGLE_TRACE_REMAIN",
+      "pillar": "OUTRO_CLIFFHANGER_REVEALS",
+      "archetype": "conduit_flow_network",
+      "defaultSfx": "static_cutoff",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Entire network fading until one blinking wire survives"
+    },
+    {
+      "id": "CIN_HORIZON_SHADOW_ARRIVE",
+      "pillar": "OUTRO_CLIFFHANGER_REVEALS",
+      "archetype": "parallax_horizon",
+      "defaultSfx": "fog_horn",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Distant second silhouette emerging behind first crest"
+    },
+    {
+      "id": "CIN_RETICLE_SHIFT_NEXT",
+      "pillar": "OUTRO_CLIFFHANGER_REVEALS",
+      "archetype": "cockpit_hud_horizon",
+      "defaultSfx": "lock_tone",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "HUD diamond releasing current target to snap onto next"
+    },
+    {
+      "id": "CIN_SEISMIC_AFTERSHOCK_ECHO",
+      "pillar": "OUTRO_CLIFFHANGER_REVEALS",
+      "archetype": "shockwave_impact_cone",
+      "defaultSfx": "thump_deep",
+      "captionPos": "bottom",
+      "polishStatus": "CINEMA_VECTOR_V26",
+      "visualNote": "Flatline seismograph twitching once on final frame"
+    }
+  ]
+}
