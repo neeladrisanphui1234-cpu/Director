@@ -57,6 +57,7 @@ export interface WorldAtmospherePreset {
   skyTopHex: number;
   skyMidHex: number;
   skyHorizonHex: number;
+  horizonGlowHex?: number;
   fogHex: number;
   fogDensity: number;
   hemiSkyHex: number;
@@ -67,57 +68,62 @@ export interface WorldAtmospherePreset {
 
 export const WORLD_TERRAIN_ATMOSPHERE: Record<WorldTerrainType, WorldAtmospherePreset> = {
   ocean: {
-    skyTopHex: 0x0b1724,
-    skyMidHex: 0x10202e,
-    skyHorizonHex: DIORAMA_FOG_HEX,
-    fogHex: DIORAMA_FOG_HEX,
-    fogDensity: 0.0175,
-    hemiSkyHex: 0x638ba8,
-    hemiGroundHex: 0x0b1822,
-    keyHex: 0xd8effc,
-    keyIntensity: 1.65,
+    skyTopHex: 0x0b1d36,
+    skyMidHex: 0x1f4863,
+    skyHorizonHex: 0x456b80,
+    horizonGlowHex: 0xd19b63,
+    fogHex: 0x204259,
+    fogDensity: 0.0132,
+    hemiSkyHex: 0x8bc0de,
+    hemiGroundHex: 0x1b3a4d,
+    keyHex: 0xe6f4ff,
+    keyIntensity: 1.85,
   },
   desert_dunes: {
-    skyTopHex: 0x161b29,
-    skyMidHex: 0x2b292b,
-    skyHorizonHex: 0x453b32,
-    fogHex: 0x453b32,
-    fogDensity: 0.0155,
-    hemiSkyHex: 0xd4a984,
-    hemiGroundHex: 0x2b2117,
-    keyHex: 0xffe0bd,
-    keyIntensity: 1.78,
+    skyTopHex: 0x1b2436,
+    skyMidHex: 0x3b3838,
+    skyHorizonHex: 0x5c4c3f,
+    horizonGlowHex: 0xdca772,
+    fogHex: 0x4f4338,
+    fogDensity: 0.0145,
+    hemiSkyHex: 0xdcb48e,
+    hemiGroundHex: 0x33271b,
+    keyHex: 0xffe4c4,
+    keyIntensity: 1.82,
   },
   snow_ridges: {
-    skyTopHex: 0x0e1a28,
-    skyMidHex: 0x1c2c3b,
-    skyHorizonHex: 0x2f4152,
-    fogHex: 0x2f4152,
-    fogDensity: 0.0155,
-    hemiSkyHex: 0xaecae0,
-    hemiGroundHex: 0x22303c,
-    keyHex: 0xe6f4ff,
-    keyIntensity: 1.7,
+    skyTopHex: 0x102033,
+    skyMidHex: 0x223a4f,
+    skyHorizonHex: 0x3d566b,
+    horizonGlowHex: 0xc2d5e6,
+    fogHex: 0x354b5e,
+    fogDensity: 0.0145,
+    hemiSkyHex: 0xbcd8ee,
+    hemiGroundHex: 0x263847,
+    keyHex: 0xedf6ff,
+    keyIntensity: 1.75,
   },
   runway_tarmac: {
-    skyTopHex: 0x0b1724,
-    skyMidHex: 0x11202d,
-    skyHorizonHex: 0x192836,
-    fogHex: 0x192836,
-    fogDensity: 0.017,
-    hemiSkyHex: 0x6a8ca6,
-    hemiGroundHex: 0x111820,
-    keyHex: 0xd2e8f7,
-    keyIntensity: 1.58,
+    skyTopHex: 0x0b1d36,
+    skyMidHex: 0x1b3c54,
+    skyHorizonHex: 0x35586e,
+    horizonGlowHex: 0xc99666,
+    fogHex: 0x1e394c,
+    fogDensity: 0.014,
+    hemiSkyHex: 0x86aec8,
+    hemiGroundHex: 0x17242e,
+    keyHex: 0xddf0fc,
+    keyIntensity: 1.72,
   },
   muddy_plains: {
-    skyTopHex: 0x0d151c,
-    skyMidHex: 0x172126,
-    skyHorizonHex: 0x242c2f,
-    fogHex: 0x242c2f,
-    fogDensity: 0.018,
-    hemiSkyHex: 0x74858c,
-    hemiGroundHex: 0x1b1a15,
+    skyTopHex: 0x101c26,
+    skyMidHex: 0x203138,
+    skyHorizonHex: 0x344247,
+    horizonGlowHex: 0xb59b7d,
+    fogHex: 0x2c383d,
+    fogDensity: 0.0155,
+    hemiSkyHex: 0x8ea2a8,
+    hemiGroundHex: 0x23221c,
     keyHex: 0xc9d7db,
     keyIntensity: 1.5,
   },
@@ -242,10 +248,11 @@ function buildOceanTerrain(): TerrainResult {
     baseXZ[i * 2 + 1] = posAttr.getZ(i);
   }
 
+  const oceanColor = new THREE.Color(DIORAMA_OCEAN_HEX).lerp(new THREE.Color(0x1f5570), 0.42);
   const mat = new THREE.MeshStandardMaterial({
-    color: DIORAMA_OCEAN_HEX,
-    roughness: 0.86,
-    metalness: 0.08,
+    color: oceanColor,
+    roughness: 0.8,
+    metalness: 0.14,
     flatShading: true,
   });
 
@@ -977,6 +984,187 @@ function buildCityBlocksBackdrop(): BackdropResult {
   };
 }
 
+function buildCoastalShorelineAndSkyline(
+  group: THREE.Group,
+  inkMat: THREE.LineBasicMaterial,
+  options: {
+    frontZ: number;
+    slabHeight: number;
+    seed: number;
+  },
+): { update: (t: number) => void } {
+  const { frontZ, slabHeight, seed } = options;
+  const rand = createSeededRandom(seed);
+
+  const coastMat = new THREE.MeshStandardMaterial({
+    color: 0x23303c,
+    roughness: 0.92,
+    metalness: 0.06,
+    flatShading: true,
+  });
+  const copingMat = new THREE.MeshStandardMaterial({
+    color: 0x3f4e5c,
+    roughness: 0.86,
+    metalness: 0.08,
+    flatShading: true,
+  });
+  const stripeMat = new THREE.MeshBasicMaterial({
+    color: 0xc29048,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  const poleMat = new THREE.MeshStandardMaterial({
+    color: 0x3a4a58,
+    roughness: 0.72,
+    metalness: 0.22,
+    flatShading: true,
+  });
+  const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffc66e });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xf4604a });
+  const windowAmberMat = new THREE.MeshBasicMaterial({ color: 0xf6c268 });
+  const windowCoolMat = new THREE.MeshBasicMaterial({ color: 0xaad4ec });
+
+  const skylineMats = [
+    new THREE.MeshStandardMaterial({ color: 0x162433, roughness: 0.9, metalness: 0.08, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: 0x1d2e40, roughness: 0.88, metalness: 0.1, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: 0x25384b, roughness: 0.86, metalness: 0.12, flatShading: true }),
+  ];
+
+  // Tag wide background environment so solo/world auto-framing stays locked on hero cranes/tanks
+  const coastGroup = new THREE.Group();
+  coastGroup.traverse(() => {});
+  group.add(coastGroup);
+
+  const markBg = (obj: THREE.Object3D) => {
+    obj.userData.excludeFromBounds = true;
+    obj.traverse((child) => {
+      child.userData.excludeFromBounds = true;
+    });
+  };
+
+  // Wide dark shoreline / concrete seawall slab flush at y = 0 behind the entire port
+  const slabDepth = 54;
+  const slabWidth = 172;
+  const slabGeo = new THREE.BoxGeometry(slabWidth, slabHeight, slabDepth);
+  const slab = addOutlinedMesh(coastGroup, slabGeo, coastMat, inkMat, 22);
+  slab.position.set(0, slabHeight * 0.5, frontZ - slabDepth * 0.5);
+  markBg(slab);
+
+  // Raised concrete seawall coping lip & subtle amber safety edge (+0.02 Y-offset to avoid Z-fighting)
+  const copingGeo = new THREE.BoxGeometry(slabWidth, 0.2, 0.85);
+  const coping = addOutlinedMesh(coastGroup, copingGeo, copingMat, inkMat, 22);
+  coping.position.set(0, slabHeight + 0.1, frontZ - 0.42);
+  markBg(coping);
+
+  const stripeGeo = new THREE.BoxGeometry(slabWidth * 0.92, 0.04, 0.22);
+  const stripe = new THREE.Mesh(stripeGeo, stripeMat);
+  stripe.position.set(0, slabHeight + 0.22, frontZ - 0.25);
+  coastGroup.add(stripe);
+  markBg(stripe);
+
+  // Waterline concrete caisson pilings along the seawall face
+  const pilingGeo = new THREE.BoxGeometry(1.1, slabHeight + 0.18, 0.65);
+  for (let px = -56; px <= 56; px += 8) {
+    const piling = addOutlinedMesh(coastGroup, pilingGeo, copingMat, inkMat, 24);
+    piling.position.set(px, (slabHeight + 0.18) * 0.5, frontZ + 0.18);
+    markBg(piling);
+  }
+
+  // Harbor light posts lining the quay edge
+  const postMastGeo = new THREE.CylinderGeometry(0.06, 0.09, 3.3, 6);
+  const postArmGeo = new THREE.BoxGeometry(0.12, 0.1, 0.95);
+  const lampHeadGeo = new THREE.BoxGeometry(0.32, 0.12, 0.26);
+  for (let lx = -48; lx <= 48; lx += 8) {
+    const pole = new THREE.Group();
+    pole.position.set(lx, slabHeight, frontZ - 1.15);
+    const mast = addOutlinedMesh(pole, postMastGeo, poleMat, inkMat, 24);
+    mast.position.y = 1.65;
+    const arm = addOutlinedMesh(pole, postArmGeo, poleMat, inkMat, 24);
+    arm.position.set(0, 3.25, 0.38);
+    const bulb = new THREE.Mesh(lampHeadGeo, lampGlowMat);
+    bulb.position.set(0, 3.18, 0.72);
+    pole.add(bulb);
+    coastGroup.add(pole);
+    markBg(pole);
+  }
+
+  // Stylized dark cel-ink city skyline silhouette (3 staggered lanes behind the port)
+  const lanes = [
+    { zBase: frontZ - 12.5, zJitter: 2.5, count: 14, minH: 3.4, maxH: 7.4, span: 108 },
+    { zBase: frontZ - 20.5, zJitter: 3.5, count: 14, minH: 5.8, maxH: 13.8, span: 124 },
+    { zBase: frontZ - 30.0, zJitter: 4.5, count: 12, minH: 7.2, maxH: 17.5, span: 138 },
+  ];
+
+  const beaconMeshes: THREE.Mesh[] = [];
+  for (let li = 0; li < lanes.length; li++) {
+    const lane = lanes[li];
+    for (let bi = 0; bi < lane.count; bi++) {
+      const frac = lane.count > 1 ? bi / (lane.count - 1) - 0.5 : 0;
+      const x = frac * lane.span + (rand() - 0.5) * 3.8;
+      const z = lane.zBase - rand() * lane.zJitter;
+      const w = 3.2 + rand() * 4.2;
+      const d = 2.8 + rand() * 3.2;
+      const h = lane.minH + rand() * (lane.maxH - lane.minH);
+      const mat = skylineMats[(bi + li) % skylineMats.length];
+
+      const bGeo = new THREE.BoxGeometry(w, h, d);
+      const bMesh = addOutlinedMesh(coastGroup, bGeo, mat, inkMat, 22);
+      bMesh.position.set(x, slabHeight + h * 0.5, z);
+      markBg(bMesh);
+
+      // Subtle rooftop setback penthouse on taller blocks
+      if (h > 8.2 && rand() > 0.35) {
+        const capW = w * 0.56;
+        const capD = d * 0.58;
+        const capH = 1.2 + rand() * 1.4;
+        const capGeo = new THREE.BoxGeometry(capW, capH, capD);
+        const cap = addOutlinedMesh(coastGroup, capGeo, mat, inkMat, 22);
+        cap.position.set(x + (rand() - 0.5) * 0.6, slabHeight + h + capH * 0.5, z);
+        markBg(cap);
+      }
+
+      // Sparse warm amber & cool steel horizontal window bands facing +Z
+      const rows = Math.max(2, Math.floor(h / 2.1));
+      for (let r = 0; r < rows; r++) {
+        if (rand() < 0.42) continue;
+        const wy = slabHeight + 1.4 + r * 1.85;
+        if (wy > slabHeight + h - 0.8) break;
+        const winW = w * (0.42 + rand() * 0.34);
+        const winGeo = new THREE.BoxGeometry(winW, 0.19, 0.08);
+        const winMesh = new THREE.Mesh(winGeo, (bi + r) % 4 === 0 ? windowCoolMat : windowAmberMat);
+        winMesh.position.set(x + (rand() - 0.5) * (w * 0.18), wy, z + d * 0.5 + 0.03);
+        coastGroup.add(winMesh);
+        markBg(winMesh);
+      }
+
+      // Rooftop aviation beacon masts on tallest towers
+      if (h > 11.2) {
+        const mastH = 2.1 + rand() * 1.4;
+        const spireGeo = new THREE.CylinderGeometry(0.04, 0.07, mastH, 5);
+        const spire = addOutlinedMesh(coastGroup, spireGeo, poleMat, inkMat, 24);
+        spire.position.set(x + w * 0.15, slabHeight + h + mastH * 0.5, z);
+        markBg(spire);
+
+        const dotGeo = new THREE.SphereGeometry(0.14, 6, 6);
+        const dot = new THREE.Mesh(dotGeo, beaconMat);
+        dot.position.set(x + w * 0.15, slabHeight + h + mastH + 0.06, z);
+        coastGroup.add(dot);
+        markBg(dot);
+        beaconMeshes.push(dot);
+      }
+    }
+  }
+
+  return {
+    update: (t: number) => {
+      const pulse = 0.78 + 0.22 * Math.sin(t * 2.8);
+      lampGlowMat.color.setRGB(1.0 * pulse, 0.78 * pulse, 0.43 * pulse);
+      const blink = Math.sin(t * 3.6) > 0.15 ? 1.0 : 0.3;
+      beaconMat.color.setRGB(0.96 * blink, 0.38 * blink, 0.29 * blink);
+    },
+  };
+}
+
 function buildHarborCranesBackdrop(): BackdropResult {
   const group = new THREE.Group();
   const inkMat = createInkMaterial(0.88);
@@ -1002,8 +1190,15 @@ function buildHarborCranesBackdrop(): BackdropResult {
   });
   const amberLightMat = new THREE.MeshBasicMaterial({ color: DIORAMA_AMBER_HEX });
 
+  // Wide coastal shoreline seawall, light posts & cel-ink city skyline behind the harbor
+  const coast = buildCoastalShorelineAndSkyline(group, inkMat, {
+    frontZ: -21.0,
+    slabHeight: 1.05,
+    seed: 9104,
+  });
+
   // Concrete harbor pier wall sitting flush at y = 0 along z = -24.5
-  const pierGeo = new THREE.BoxGeometry(48, 1.35, 7.2);
+  const pierGeo = new THREE.BoxGeometry(52, 1.35, 7.6);
   const pier = addOutlinedMesh(group, pierGeo, concreteMat, inkMat, 22);
   pier.position.set(0, 0.675, -24.5);
 
@@ -1078,12 +1273,13 @@ function buildHarborCranesBackdrop(): BackdropResult {
     fireMode: false,
     setFireMode: () => {},
     update: (t) => {
-      // Subtle deterministic gantry boom micro-sway + harbor beacon pulse
+      // Subtle deterministic gantry boom micro-sway + harbor beacon pulse + shoreline lights
       craneBooms.forEach((b, idx) => {
         b.rotation.y = Math.sin(t * 0.45 + idx * 1.6) * 0.08;
       });
       const pulse = 0.72 + 0.28 * Math.sin(t * 3.1);
       amberLightMat.color.setRGB(0.96 * pulse, 0.69 * pulse, 0.25 * pulse);
+      coast.update(t);
     },
     dispose: () => disposeSeaAssetGroup(group),
   };
@@ -1119,14 +1315,33 @@ function buildFuelTanksBackdrop(initialFireMode = false): BackdropResult {
     flatShading: true,
   });
 
-  // Perimeter concrete bund containment pad & wall along z = -19..-29.5 (strictly z < -18)
-  const padGeo = new THREE.BoxGeometry(30.0, 0.35, 11.5);
-  const pad = addOutlinedMesh(group, padGeo, bundMat, inkMat);
-  pad.position.set(0, 0.175, -24.5);
+  // Wide coastal shoreline seawall, light posts & cel-ink city skyline behind the fuel depot
+  const coast = buildCoastalShorelineAndSkyline(group, inkMat, {
+    frontZ: -19.2,
+    slabHeight: 0.78,
+    seed: 9421,
+  });
 
-  const wallFrontGeo = new THREE.BoxGeometry(30.0, 1.05, 0.55);
+  // Perimeter concrete bund containment pad & wall along z = -19..-29.5 (strictly z < -18)
+  const padGeo = new THREE.BoxGeometry(34.0, 0.35, 11.8);
+  const pad = addOutlinedMesh(group, padGeo, bundMat, inkMat);
+  pad.position.set(0.6, 0.175, -24.6);
+
+  const wallFrontGeo = new THREE.BoxGeometry(34.0, 1.05, 0.6);
   const wallFront = addOutlinedMesh(group, wallFrontGeo, bundMat, inkMat);
-  wallFront.position.set(0, 0.525, -19.0);
+  wallFront.position.set(0.6, 0.525, -19.0);
+
+  // Low seawall loading pier edge & valve apron linking depot manifold to the water edge
+  const apronGeo = new THREE.BoxGeometry(10.5, 0.56, 2.2);
+  const apron = addOutlinedMesh(group, apronGeo, bundMat, inkMat);
+  apron.position.set(1.6, 0.28, -18.1);
+
+  const pipeCollarMat = new THREE.MeshStandardMaterial({
+    color: 0xc28a38,
+    roughness: 0.7,
+    metalness: 0.18,
+    flatShading: true,
+  });
 
   // 5 large cylindrical fuel storage tanks with ribbed roofs
   const tankSpecs: { x: number; z: number; r: number; h: number; burning: boolean }[] = [
@@ -1161,21 +1376,53 @@ function buildFuelTanksBackdrop(initialFireMode = false): BackdropResult {
       );
     }
 
+    // Visible horizontal branch pipe linking every tank forward into the main manifold rack
+    const tankFrontZ = spec.z + spec.r * 0.92;
+    const rackZ = -20.2;
+    const linkLen = Math.max(0.6, rackZ - tankFrontZ);
+    const branchGeo = new THREE.CylinderGeometry(0.15, 0.15, linkLen, 8);
+    branchGeo.rotateX(Math.PI / 2);
+    const branch = addOutlinedMesh(group, branchGeo, pipeMat, inkMat);
+    branch.position.set(spec.x, 1.55, tankFrontZ + linkLen * 0.5);
+
+    // Vertical riser entering manifold rack + amber valve collar
+    const riserGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.75, 8);
+    const riser = addOutlinedMesh(group, riserGeo, pipeMat, inkMat);
+    riser.position.set(spec.x, 1.9, rackZ);
+    const collarGeo = new THREE.CylinderGeometry(0.21, 0.21, 0.18, 8);
+    const collar = addOutlinedMesh(group, collarGeo, pipeCollarMat, inkMat);
+    collar.position.set(spec.x, 1.58, rackZ);
+
     if (spec.burning) {
       fireCenters.push(new THREE.Vector3(spec.x, 0.35 + spec.h + 0.55, spec.z));
     }
   }
 
   // Connecting overhead manifold pipe rack linking the tanks
-  const mainPipeGeo = new THREE.CylinderGeometry(0.22, 0.22, 24.5, 8);
+  const mainPipeGeo = new THREE.CylinderGeometry(0.24, 0.24, 25.5, 8);
   mainPipeGeo.rotateZ(Math.PI / 2);
   const mainPipe = addOutlinedMesh(group, mainPipeGeo, pipeMat, inkMat);
-  mainPipe.position.set(1.0, 2.2, -20.2);
+  mainPipe.position.set(1.0, 2.25, -20.2);
 
-  const strutGeo = new THREE.BoxGeometry(0.25, 2.2, 0.25);
+  // Secondary parallel return line + forward jetty feeder lines
+  const subPipeGeo = new THREE.CylinderGeometry(0.14, 0.14, 25.5, 8);
+  subPipeGeo.rotateZ(Math.PI / 2);
+  const subPipe = addOutlinedMesh(group, subPipeGeo, pipeMat, inkMat);
+  subPipe.position.set(1.0, 1.82, -20.2);
+
+  for (const fx of [0.2, 3.0]) {
+    const jettyPipeGeo = new THREE.CylinderGeometry(0.15, 0.15, 2.8, 8);
+    jettyPipeGeo.rotateX(Math.PI / 2);
+    const jettyPipe = addOutlinedMesh(group, jettyPipeGeo, pipeMat, inkMat);
+    jettyPipe.position.set(fx, 1.25, -18.8);
+    const vBox = addOutlinedMesh(group, new THREE.BoxGeometry(0.42, 0.5, 0.42), pipeCollarMat, inkMat);
+    vBox.position.set(fx, 0.81, -17.5);
+  }
+
+  const strutGeo = new THREE.BoxGeometry(0.25, 2.25, 0.25);
   for (let px = -9.5; px <= 11.5; px += 5.25) {
     const strut = addOutlinedMesh(group, strutGeo, bundMat, inkMat);
-    strut.position.set(px, 1.1, -20.2);
+    strut.position.set(px, 1.125, -20.2);
   }
 
   // Deterministic Fire & Smoke System (pre-allocated once, toggled cleanly by setFireMode)
@@ -1256,6 +1503,7 @@ function buildFuelTanksBackdrop(initialFireMode = false): BackdropResult {
   };
 
   const update = (t: number) => {
+    coast.update(t);
     if (!fireEnabled) {
       resetClusters();
       return;

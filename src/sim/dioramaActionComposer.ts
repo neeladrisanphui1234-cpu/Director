@@ -249,7 +249,8 @@ export function createDioramaActionScene(
     const hasKeyframes = Array.isArray(camSpec.keyframes) && camSpec.keyframes.length > 0;
 
     if ((mode === 'spline' || hasKeyframes) && camSpec.keyframes && camSpec.keyframes.length > 0) {
-      if (evaluateCameraKeyframes(camera, camSpec.keyframes, safeT, _lookTarget)) {
+      const anchorOffset = camSpec.offsetMode === 'relative' ? activeSphere.center : undefined;
+      if (evaluateCameraKeyframes(camera, camSpec.keyframes, safeT, _lookTarget, anchorOffset)) {
         if (outLookTarget) outLookTarget.copy(_lookTarget);
         return;
       }
@@ -257,22 +258,28 @@ export function createDioramaActionScene(
 
     camera.up.set(0, 1, 0);
 
-    if (typeof camSpec.fov === 'number' && Number.isFinite(camSpec.fov)) {
-      const clampedFov = Math.max(25, Math.min(75, camSpec.fov));
-      if (Math.abs(camera.fov - clampedFov) > 0.05) {
-        camera.fov = clampedFov;
-        camera.updateProjectionMatrix();
-      }
-    }
-
     const rawAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 9 / 16;
     const safeAspect = Math.max(0.25, rawAspect);
+    const isPortrait = safeAspect < 1;
+
+    const targetFov =
+      typeof camSpec.fov === 'number' && Number.isFinite(camSpec.fov)
+        ? camSpec.fov
+        : isPortrait
+          ? 35
+          : 42;
+    const clampedFov = Math.max(25, Math.min(75, targetFov));
+    if (Math.abs(camera.fov - clampedFov) > 0.05) {
+      camera.fov = clampedFov;
+      camera.updateProjectionMatrix();
+    }
+
     const safeFovDeg = Number.isFinite(camera.fov) ? Math.max(25, Math.min(75, camera.fov)) : 42;
     const fovRad = THREE.MathUtils.degToRad(safeFovDeg);
     const hFovRad = 2 * Math.atan(Math.tan(fovRad * 0.5) * safeAspect);
-    const effectiveFov = safeAspect < 1 ? Math.min(fovRad, hFovRad) : fovRad;
+    const effectiveFov = isPortrait ? Math.min(fovRad, hFovRad) : fovRad;
 
-    const padding = (safeAspect < 1 ? 1.56 : 1.38) * runtime.cameraConfig.paddingScale;
+    const padding = (isPortrait ? 0.78 : 1.38) * runtime.cameraConfig.paddingScale;
     const baseDist = (activeSphere.radius / Math.sin(effectiveFov * 0.5)) * padding;
     const u = clamp01(safeT / D);
 
@@ -300,9 +307,9 @@ export function createDioramaActionScene(
 
     if (mode === 'orbit') {
       const az = runtime.cameraConfig.baseAzimuth + u * Math.PI * 1.15;
-      const el = 0.32;
+      const el = isPortrait ? 0.28 : 0.32;
       _camDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
-      camera.position.copy(_lookTarget).addScaledVector(_camDir, baseDist * 0.96);
+      camera.position.copy(_lookTarget).addScaledVector(_camDir, baseDist * (isPortrait ? 0.84 : 0.96));
     } else if (mode === 'chase') {
       _leadPos.copy(leadPt).lerp(secondaryPt, 0.25);
       _chaseBack.subVectors(leadPt, secondaryPt);
@@ -311,7 +318,7 @@ export function createDioramaActionScene(
       }
       _chaseBack.y = Math.max(0.28, _chaseBack.y + 0.32);
       _chaseBack.normalize();
-      const chaseDist = Math.max(9.5, activeSphere.radius * 1.15);
+      const chaseDist = Math.max(8.5, activeSphere.radius * 1.02);
       camera.position.copy(leadPt).addScaledVector(_chaseBack, chaseDist);
       camera.position.y = Math.max(1.4, camera.position.y + 2.2);
       _lookTarget.copy(_leadPos);
@@ -322,21 +329,21 @@ export function createDioramaActionScene(
       camera.position.set(vantageX, vantageY, vantageZ);
       _lookTarget.copy(leadPt).lerp(activeSphere.center, 0.35);
     } else if (mode === 'topdown') {
-      const el = 1.34;
+      const el = isPortrait ? 1.28 : 1.34;
       const az = runtime.cameraConfig.baseAzimuth * 0.4;
       _camDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
-      camera.position.copy(_lookTarget).addScaledVector(_camDir, baseDist * 1.05);
+      camera.position.copy(_lookTarget).addScaledVector(_camDir, baseDist * (isPortrait ? 0.9 : 1.05));
     } else if (mode === 'low_angle') {
       const az = runtime.cameraConfig.baseAzimuth + (u - 0.5) * 0.28;
-      const el = 0.085;
+      const el = isPortrait ? 0.11 : 0.085;
       _camDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
-      camera.position.copy(_lookTarget).addScaledVector(_camDir, baseDist * 0.88);
+      camera.position.copy(_lookTarget).addScaledVector(_camDir, baseDist * (isPortrait ? 0.78 : 0.88));
       camera.position.y = Math.max(0.85, camera.position.y);
     } else {
       // 'auto'
       const az = runtime.cameraConfig.baseAzimuth + (u - 0.5) * runtime.cameraConfig.azimuthSweep;
       const el = runtime.cameraConfig.elevation + Math.sin(u * Math.PI) * 0.04;
-      const pushScale = 1.0 - smooth01(u) * 0.08;
+      const pushScale = (isPortrait ? 0.94 : 1.0) - smooth01(u) * 0.08;
       const dist = baseDist * pushScale;
       _camDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
       camera.position.copy(_lookTarget).addScaledVector(_camDir, dist);

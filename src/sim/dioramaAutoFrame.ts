@@ -50,7 +50,7 @@ export function computeSolidBoundingBox(roots: THREE.Object3D | THREE.Object3D[]
 /**
  * Auto-frame camera strictly from bounding sphere radius, FOV, and viewport aspect:
  *   distance = (radius / Math.sin(effectiveFovRad / 2)) * padding
- *   padding = 1.65 in 9:16 portrait (aspect < 1), 1.45 in landscape
+ *   padding = 1.22 in 9:16 portrait (aspect < 1), 1.45 in landscape
  *   minDistance = radius * 1.4, maxDistance = radius * 6.0
  */
 export function computeAutoFrameCamera(
@@ -73,7 +73,7 @@ export function computeAutoFrameCamera(
   const hFovRad = 2 * Math.atan(Math.tan(fovRad * 0.5) * safeAspect);
   const effectiveFovRad = safeAspect < 1 ? Math.min(fovRad, hFovRad) : fovRad;
 
-  const padding = safeAspect < 1 ? 1.65 : 1.45;
+  const padding = safeAspect < 1 ? 1.22 : 1.45;
   const distance = (radius / Math.sin(effectiveFovRad * 0.5)) * padding;
 
   return {
@@ -143,12 +143,23 @@ function toVec3(tuple: [number, number, number], out: THREE.Vector3): THREE.Vect
  * Pure f(t) deterministic camera keyframe evaluator (zero Math.random(), zero mutable state across seeks).
  * Uses centripetal THREE.CatmullRomCurve3 (tension = 0.5) for >= 3 keyframes and eased lerp for 2 keyframes.
  * Interpolates fov (default 45°) and roll (degrees around the camera forward axis).
+ *
+ * Coordinate spaces (`ActionCameraSpec.offsetMode`):
+ * - `'world'` (default): `pos` and `target` are evaluated in world coordinates.
+ * - `'relative'`: `anchorOffset` (typically the scene focus sphere center) is added to both `pos` and `target`
+ *   so spline passes always track the active action instead of empty ocean.
+ *
+ * Reference bounds for `NAVAL_MISSILE_STRIKE`:
+ * - Boat: `x: -10.5..-3.6`, `y: 0`, `z: 5.2..1.3`
+ * - Fuel tanks backdrop: `x: -12.8..14.8`, `y: 0..5.6`, `z: -28.3..-19.0`
+ * - Primary impact target: `(-4.6, 3.6, -25.5)`
  */
 export function evaluateCameraKeyframes(
   camera: THREE.PerspectiveCamera,
   keyframes: ReadonlyArray<CameraKeyframe>,
   localT: number,
   outLookTarget?: THREE.Vector3,
+  anchorOffset?: THREE.Vector3,
 ): boolean {
   if (!Array.isArray(keyframes) || keyframes.length === 0) return false;
 
@@ -235,6 +246,11 @@ export function evaluateCameraKeyframes(
         _kfTarget.lerpVectors(_kfPtA, _kfPtB, segU);
       }
     }
+  }
+
+  if (anchorOffset) {
+    _kfPos.add(anchorOffset);
+    _kfTarget.add(anchorOffset);
   }
 
   const clampedFov = Math.max(20, Math.min(90, nextFov));

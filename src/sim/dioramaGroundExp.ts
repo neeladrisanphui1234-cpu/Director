@@ -208,6 +208,15 @@ export function createIfvTracked(camo: CamoPresetId = 'olive_drab'): GroundExpRe
 
   addTrackedChassis(group, mats, 0.96, 0.74);
 
+  // Segmented hull side-skirt armor panels along port & starboard tracks
+  const ifvSkirtGeo = new THREE.BoxGeometry(0.62, 0.28, 0.07);
+  for (const signZ of [-1, 1] as const) {
+    for (let s = 0; s < 5; s++) {
+      const panel = addOutlinedMesh(group, ifvSkirtGeo, mats.deck, mats.inkEdges, 22);
+      panel.position.set(-1.32 + s * 0.68, 0.56, signZ * 0.98);
+    }
+  }
+
   // Sloped IFV hull with sharp front trim vane (+X) and troop compartment rear (-X)
   const hullGeo = createSideExtrude(
     [
@@ -275,6 +284,17 @@ export function createIfvTracked(camo: CamoPresetId = 'olive_drab'): GroundExpRe
   const opticGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.16), mats.viewport);
   opticGlass.position.set(-0.06, 0.56, 0.22);
   turret.add(opticGlass);
+
+  // Rear turret stowage bustle box + canted radio antenna whip
+  const bustleGeo = new THREE.BoxGeometry(0.36, 0.28, 0.76);
+  const bustle = addOutlinedMesh(turret, bustleGeo, mats.deck, mats.inkEdges);
+  bustle.position.set(-0.82, 0.26, 0);
+
+  const whipGeo = new THREE.CylinderGeometry(0.012, 0.018, 1.28, 5);
+  const whip = new THREE.Mesh(whipGeo, mats.deck);
+  whip.position.set(-0.62, 0.96, -0.28);
+  whip.rotation.z = 0.14;
+  turret.add(whip);
 
   // Twin-tube ATGM pod mounted on turret starboard flank (+Z)
   const atgmPodGeo = new THREE.BoxGeometry(0.86, 0.24, 0.3);

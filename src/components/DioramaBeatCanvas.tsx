@@ -121,6 +121,11 @@ function resolveBeatToDioramaSpec(beat: ShotCue): DioramaActionBeatSpec {
       : typeof defs.camera?.fov === 'number'
         ? { fov: defs.camera.fov }
         : {}),
+    ...(beat.camera?.offsetMode === 'relative' || beat.camera?.offsetMode === 'world'
+      ? { offsetMode: beat.camera.offsetMode }
+      : defs.camera?.offsetMode
+        ? { offsetMode: defs.camera.offsetMode }
+        : {}),
     ...(keyframes && keyframes.length > 0 ? { keyframes } : {}),
   };
 
@@ -226,10 +231,24 @@ export const DioramaBeatCanvas = forwardRef<DioramaBeatCanvasHandle, DioramaBeat
       scene.background = new THREE.Color(initAtm.fogHex);
       scene.fog = new THREE.FogExp2(initAtm.fogHex, initAtm.fogDensity);
 
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-      scene.environment = envRT.texture;
-      scene.environmentIntensity = 0.38;
+      let pmrem: THREE.PMREMGenerator | null = null;
+      let envRT: THREE.WebGLRenderTarget | null = null;
+      try {
+        pmrem = new THREE.PMREMGenerator(renderer);
+        envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+        scene.environment = envRT.texture;
+        scene.environmentIntensity = 0.38;
+      } catch {
+        // Degrade gracefully without IBL if PMREM fails on constrained WebGL contexts
+        try {
+          envRT?.dispose();
+          pmrem?.dispose();
+        } catch {
+          // ignore
+        }
+        pmrem = null;
+        envRT = null;
+      }
 
       const camera = new THREE.PerspectiveCamera(42, 9 / 16, 0.2, 500);
 
@@ -240,8 +259,8 @@ export const DioramaBeatCanvas = forwardRef<DioramaBeatCanvasHandle, DioramaBeat
       key.position.set(-18, 28, 20);
       scene.add(key);
 
-      const rim = new THREE.DirectionalLight(0x88cbe2, 0.74);
-      rim.position.set(18, 12, -24);
+      const rim = new THREE.DirectionalLight(0xa8dbf5, 1.28);
+      rim.position.set(18, 11, -28);
       scene.add(rim);
 
       const skyGeo = new THREE.SphereGeometry(260, 32, 20);
@@ -249,6 +268,7 @@ export const DioramaBeatCanvas = forwardRef<DioramaBeatCanvasHandle, DioramaBeat
         uTopColor: { value: new THREE.Color(initAtm.skyTopHex) },
         uMidColor: { value: new THREE.Color(initAtm.skyMidHex) },
         uHorizonColor: { value: new THREE.Color(initAtm.skyHorizonHex) },
+        uGlowColor: { value: new THREE.Color(initAtm.horizonGlowHex ?? 0xd19b63) },
       };
       const skyMat = new THREE.ShaderMaterial({
         uniforms: skyUniforms,
@@ -263,11 +283,17 @@ export const DioramaBeatCanvas = forwardRef<DioramaBeatCanvasHandle, DioramaBeat
           uniform vec3 uTopColor;
           uniform vec3 uMidColor;
           uniform vec3 uHorizonColor;
+          uniform vec3 uGlowColor;
           varying vec3 vDir;
           void main() {
             float h = clamp(vDir.y, 0.0, 1.0);
             vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.25, h));
             col = mix(col, uTopColor, smoothstep(0.22, 0.7, h));
+            float rimBand = pow(1.0 - smoothstep(0.0, 0.16, h), 1.85);
+            col = mix(col, uGlowColor, rimBand * 0.42);
+            if (vDir.y < 0.0) {
+              col = mix(uHorizonColor * 0.68, uTopColor * 0.75, clamp(-vDir.y * 2.4, 0.0, 1.0));
+            }
             gl_FragColor = vec4(col, 1.0);
           }
         `,
@@ -287,6 +313,7 @@ export const DioramaBeatCanvas = forwardRef<DioramaBeatCanvasHandle, DioramaBeat
         skyUniforms.uTopColor.value.setHex(atm.skyTopHex);
         skyUniforms.uMidColor.value.setHex(atm.skyMidHex);
         skyUniforms.uHorizonColor.value.setHex(atm.skyHorizonHex);
+        skyUniforms.uGlowColor.value.setHex(atm.horizonGlowHex ?? atm.skyHorizonHex);
         renderer.setClearColor(atm.fogHex, 1);
         scene.background = new THREE.Color(atm.fogHex);
         scene.fog = new THREE.FogExp2(
@@ -403,8 +430,8 @@ export const DioramaBeatCanvas = forwardRef<DioramaBeatCanvasHandle, DioramaBeat
         }
         skyGeo.dispose();
         skyMat.dispose();
-        envRT.dispose();
-        pmrem.dispose();
+        envRT?.dispose();
+        pmrem?.dispose();
         renderer.dispose();
         if (canvas.parentElement === mount) {
           mount.removeChild(canvas);

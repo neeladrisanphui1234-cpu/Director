@@ -450,6 +450,28 @@ export function createFrigate(
   const mastSpire = addOutlinedMesh(group, mastSpireGeo, mats.deck, mats.inkEdges);
   mastSpire.position.set(0.28, 3.92, 0);
 
+  // Thin VHF/HF whip antennas + radar dome pods
+  const whipGeo = new THREE.CylinderGeometry(0.014, 0.02, 1.35, 5);
+  for (const sideZ of [-0.52, 0.52]) {
+    const whip = new THREE.Mesh(whipGeo, mats.deck);
+    whip.position.set(0.28, 4.02, sideZ);
+    whip.rotation.x = sideZ * 0.16;
+    group.add(whip);
+  }
+  const satDomeGeo = new THREE.SphereGeometry(0.18, 8, 6);
+  for (const sx of [-0.28, 0.92]) {
+    const dome = addOutlinedMesh(group, satDomeGeo, mats.hullLight, mats.inkEdges, 30);
+    dome.position.set(sx, 2.28, sx > 0 ? 0.34 : -0.34);
+  }
+
+  // Port & starboard RHIB lifeboat pods tucked beside midship superstructure
+  const rhibGeo = new THREE.CylinderGeometry(0.12, 0.13, 0.68, 8);
+  rhibGeo.rotateZ(Math.PI / 2);
+  for (const sideZ of [-0.76, 0.76]) {
+    const rhib = addOutlinedMesh(group, rhibGeo, mats.hullLight, mats.inkEdges, 26);
+    rhib.position.set(-0.52, 1.02, sideZ);
+  }
+
   const yardarmGeo = new THREE.BoxGeometry(0.08, 0.08, 1.28);
   const yardarm = addOutlinedMesh(group, yardarmGeo, mats.hullLight, mats.inkEdges);
   yardarm.position.set(0.28, 3.44, 0);
@@ -488,6 +510,18 @@ export function createFrigate(
   const hCross = new THREE.Mesh(hCrossGeo, mats.helipadAccent);
   hCross.position.set(-3.42, 0.816, 0);
   group.add(hBarLeft, hBarRight, hCross);
+
+  // Painted deck edge stripes & centerline lead-in (polygonOffset via helipadAccent)
+  const edgeStripeGeo = new THREE.BoxGeometry(1.86, 0.014, 0.07);
+  for (const sideZ of [-0.66, 0.66]) {
+    const es = new THREE.Mesh(edgeStripeGeo, mats.helipadAccent);
+    es.position.set(-3.42, 0.815, sideZ);
+    group.add(es);
+  }
+  const leadLineGeo = new THREE.BoxGeometry(0.48, 0.014, 0.08);
+  const leadLine = new THREE.Mesh(leadLineGeo, mats.helipadAccent);
+  leadLine.position.set(-2.65, 0.815, 0);
+  group.add(leadLine);
 
   // Rear & foredeck safety railings
   const railings = createRailings(
@@ -570,17 +604,51 @@ export function createMissileBoat(
   const bridge = addOutlinedMesh(group, bridgeGeo, mats.hullLight, mats.inkEdges);
   bridge.position.set(0.32, 0.96, 0);
 
-  // Bridge amber slit windows
+  // Bridge amber slit windows (front + port/starboard)
   const winGeo = new THREE.BoxGeometry(0.05, 0.14, 0.78);
   const win = new THREE.Mesh(winGeo, mats.amberWindow);
   win.position.set(0.92, 1.08, 0);
   group.add(win);
 
-  // Enclosed radar dome + lattice mast + flag pennant
+  const sideWinGeo = new THREE.BoxGeometry(0.56, 0.12, 1.08);
+  const sideWin = new THREE.Mesh(sideWinGeo, mats.amberWindow);
+  sideWin.position.set(0.44, 1.08, 0);
+  group.add(sideWin);
+
+  // Compact deck-stowed liferaft/RIB pods on bridge flanks
+  const podGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.42, 8);
+  podGeo.rotateZ(Math.PI / 2);
+  for (const sideZ of [-0.62, 0.62]) {
+    const pod = addOutlinedMesh(group, podGeo, mats.hullLight, mats.inkEdges, 26);
+    pod.position.set(0.18, 0.75, sideZ);
+  }
+
+  // Painted deck tactical lane stripes (polygonOffset via helipadAccent)
+  const laneGeo = new THREE.BoxGeometry(1.15, 0.014, 0.08);
+  for (const sideZ of [-0.62, 0.62]) {
+    const lane = new THREE.Mesh(laneGeo, mats.helipadAccent);
+    lane.position.set(1.52, 0.652, sideZ);
+    group.add(lane);
+  }
+  const aftPadGeo = new THREE.RingGeometry(0.24, 0.31, 16);
+  aftPadGeo.rotateX(-Math.PI / 2);
+  const aftPad = new THREE.Mesh(aftPadGeo, mats.helipadAccent);
+  aftPad.position.set(-1.72, 0.654, 0);
+  group.add(aftPad);
+
+  // Enclosed radar dome + lattice mast + thin whip antennas + flag pennant
   const mastGeo = new THREE.CylinderGeometry(0.06, 0.14, 1.05, 4);
   mastGeo.rotateY(Math.PI / 4);
   const mast = addOutlinedMesh(group, mastGeo, mats.deck, mats.inkEdges);
   mast.position.set(0.18, 1.78, 0);
+
+  const whipGeo = new THREE.CylinderGeometry(0.013, 0.018, 1.08, 5);
+  for (const sideZ of [-0.28, 0.28]) {
+    const whip = new THREE.Mesh(whipGeo, mats.deck);
+    whip.position.set(0.16, 2.24, sideZ);
+    whip.rotation.z = 0.14;
+    group.add(whip);
+  }
 
   const radomeGeo = new THREE.CylinderGeometry(0.2, 0.24, 0.22, 8);
   const radome = addOutlinedMesh(group, radomeGeo, mats.hullLight, mats.inkEdges);

@@ -313,6 +313,7 @@ export interface ProductionRenderOptions extends SceneRenderOptions {
     pos?: [number, number, number];
     target?: [number, number, number];
     fov?: number;
+    offsetMode?: 'world' | 'relative';
     keyframes?: CameraKeyframe[];
   };
   /** Optional deterministic seed for 3D Diorama action choreography. */
@@ -394,6 +395,7 @@ export interface ShotCue {
     pos?: [number, number, number];
     target?: [number, number, number];
     fov?: number;
+    offsetMode?: 'world' | 'relative';
     keyframes?: CameraKeyframe[];
   };
   /** Optional deterministic seed for 3D Diorama action choreography. */
@@ -755,6 +757,7 @@ interface DioramaExportRuntime {
     uTopColor: { value: THREE.Color };
     uMidColor: { value: THREE.Color };
     uHorizonColor: { value: THREE.Color };
+    uGlowColor: { value: THREE.Color };
   };
   pmrem: THREE.PMREMGenerator;
   envRT: THREE.WebGLRenderTarget;
@@ -766,6 +769,7 @@ interface DioramaExportRuntime {
 }
 
 let dioramaExportGl: DioramaExportRuntime | null = null;
+let dioramaExportActive = false;
 const VALID_DIORAMA_CAMERA_MODES = new Set<ActionCameraMode>([
   'auto',
   'orbit',
@@ -796,6 +800,7 @@ function buildDioramaSpecFromFields(fields: {
     pos?: [number, number, number];
     target?: [number, number, number];
     fov?: number;
+    offsetMode?: 'world' | 'relative';
     keyframes?: CameraKeyframe[];
   };
   seed?: number;
@@ -850,6 +855,11 @@ function buildDioramaSpecFromFields(fields: {
       : typeof defs.camera?.fov === 'number'
         ? { fov: defs.camera.fov }
         : {}),
+    ...(fields.camera?.offsetMode === 'relative' || fields.camera?.offsetMode === 'world'
+      ? { offsetMode: fields.camera.offsetMode }
+      : defs.camera?.offsetMode
+        ? { offsetMode: defs.camera.offsetMode }
+        : {}),
     ...(keyframes && keyframes.length > 0 ? { keyframes } : {}),
   };
 
@@ -897,9 +907,11 @@ export function disposeDioramaExportRuntime(): void {
 }
 
 function getOrCreateDioramaExportRuntime(w: number, h: number): DioramaExportRuntime | null {
-  if (typeof document === 'undefined') return null;
+  if (typeof document === 'undefined' || !dioramaExportActive) return null;
   if (!dioramaExportGl) {
-    let renderer: THREE.WebGLRenderer;
+    let renderer: THREE.WebGLRenderer | null = null;
+    let pmrem: THREE.PMREMGenerator | null = null;
+    let envRT: THREE.WebGLRenderTarget | null = null;
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: true,
@@ -907,92 +919,106 @@ function getOrCreateDioramaExportRuntime(w: number, h: number): DioramaExportRun
         alpha: false,
         preserveDrawingBuffer: true,
       });
+
+      renderer.setPixelRatio(1);
+      renderer.setSize(w, h, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      renderer.shadowMap.enabled = false;
+
+      const scene = new THREE.Scene();
+      const initAtm = WORLD_TERRAIN_ATMOSPHERE.ocean;
+      scene.background = new THREE.Color(initAtm.fogHex);
+      scene.fog = new THREE.FogExp2(initAtm.fogHex, initAtm.fogDensity);
+
+      pmrem = new THREE.PMREMGenerator(renderer);
+      envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+      scene.environment = envRT.texture;
+      scene.environmentIntensity = 0.38;
+
+      const camera = new THREE.PerspectiveCamera(42, w / Math.max(1, h), 0.2, 500);
+
+      const hemi = new THREE.HemisphereLight(initAtm.hemiSkyHex, initAtm.hemiGroundHex, 1.05);
+      scene.add(hemi);
+
+      const key = new THREE.DirectionalLight(initAtm.keyHex, initAtm.keyIntensity);
+      key.position.set(-18, 28, 20);
+      scene.add(key);
+
+      const rim = new THREE.DirectionalLight(0xa8dbf5, 1.28);
+      rim.position.set(18, 11, -28);
+      scene.add(rim);
+
+      const skyGeo = new THREE.SphereGeometry(260, 32, 20);
+      const skyUniforms = {
+        uTopColor: { value: new THREE.Color(initAtm.skyTopHex) },
+        uMidColor: { value: new THREE.Color(initAtm.skyMidHex) },
+        uHorizonColor: { value: new THREE.Color(initAtm.skyHorizonHex) },
+        uGlowColor: { value: new THREE.Color(initAtm.horizonGlowHex ?? 0xd19b63) },
+      };
+      const skyMat = new THREE.ShaderMaterial({
+        uniforms: skyUniforms,
+        vertexShader: `
+          varying vec3 vDir;
+          void main() {
+            vDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uTopColor;
+          uniform vec3 uMidColor;
+          uniform vec3 uHorizonColor;
+          uniform vec3 uGlowColor;
+          varying vec3 vDir;
+          void main() {
+            float h = clamp(vDir.y, 0.0, 1.0);
+            vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.25, h));
+            col = mix(col, uTopColor, smoothstep(0.22, 0.7, h));
+            float rimBand = pow(1.0 - smoothstep(0.0, 0.16, h), 1.85);
+            col = mix(col, uGlowColor, rimBand * 0.42);
+            if (vDir.y < 0.0) {
+              col = mix(uHorizonColor * 0.68, uTopColor * 0.75, clamp(-vDir.y * 2.4, 0.0, 1.0));
+            }
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+      });
+      const skyDome = new THREE.Mesh(skyGeo, skyMat);
+      scene.add(skyDome);
+
+      dioramaExportGl = {
+        renderer,
+        scene,
+        camera,
+        hemi,
+        key,
+        rim,
+        skyGeo,
+        skyMat,
+        skyUniforms,
+        pmrem,
+        envRT,
+        focusSphere: new THREE.Sphere(),
+        activeScene: null,
+        activeBuildKey: '',
+        width: w,
+        height: h,
+      };
     } catch {
+      try {
+        envRT?.dispose();
+        pmrem?.dispose();
+        renderer?.dispose();
+      } catch {
+        // ignore partial WebGL teardown errors
+      }
       return null;
     }
-
-    renderer.setPixelRatio(1);
-    renderer.setSize(w, h, false);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.shadowMap.enabled = false;
-
-    const scene = new THREE.Scene();
-    const initAtm = WORLD_TERRAIN_ATMOSPHERE.ocean;
-    scene.background = new THREE.Color(initAtm.fogHex);
-    scene.fog = new THREE.FogExp2(initAtm.fogHex, initAtm.fogDensity);
-
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.38;
-
-    const camera = new THREE.PerspectiveCamera(42, w / Math.max(1, h), 0.2, 500);
-
-    const hemi = new THREE.HemisphereLight(initAtm.hemiSkyHex, initAtm.hemiGroundHex, 1.05);
-    scene.add(hemi);
-
-    const key = new THREE.DirectionalLight(initAtm.keyHex, initAtm.keyIntensity);
-    key.position.set(-18, 28, 20);
-    scene.add(key);
-
-    const rim = new THREE.DirectionalLight(0x88cbe2, 0.74);
-    rim.position.set(18, 12, -24);
-    scene.add(rim);
-
-    const skyGeo = new THREE.SphereGeometry(260, 32, 20);
-    const skyUniforms = {
-      uTopColor: { value: new THREE.Color(initAtm.skyTopHex) },
-      uMidColor: { value: new THREE.Color(initAtm.skyMidHex) },
-      uHorizonColor: { value: new THREE.Color(initAtm.skyHorizonHex) },
-    };
-    const skyMat = new THREE.ShaderMaterial({
-      uniforms: skyUniforms,
-      vertexShader: `
-        varying vec3 vDir;
-        void main() {
-          vDir = normalize(position);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 uTopColor;
-        uniform vec3 uMidColor;
-        uniform vec3 uHorizonColor;
-        varying vec3 vDir;
-        void main() {
-          float h = clamp(vDir.y, 0.0, 1.0);
-          vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.25, h));
-          col = mix(col, uTopColor, smoothstep(0.22, 0.7, h));
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-    });
-    const skyDome = new THREE.Mesh(skyGeo, skyMat);
-    scene.add(skyDome);
-
-    dioramaExportGl = {
-      renderer,
-      scene,
-      camera,
-      hemi,
-      key,
-      rim,
-      skyGeo,
-      skyMat,
-      skyUniforms,
-      pmrem,
-      envRT,
-      focusSphere: new THREE.Sphere(),
-      activeScene: null,
-      activeBuildKey: '',
-      width: w,
-      height: h,
-    };
   }
 
   if (dioramaExportGl.width !== w || dioramaExportGl.height !== h) {
@@ -1013,6 +1039,7 @@ function applyDioramaAtmosphere(
   rt.skyUniforms.uTopColor.value.setHex(atm.skyTopHex);
   rt.skyUniforms.uMidColor.value.setHex(atm.skyMidHex);
   rt.skyUniforms.uHorizonColor.value.setHex(atm.skyHorizonHex);
+  rt.skyUniforms.uGlowColor.value.setHex(atm.horizonGlowHex ?? atm.skyHorizonHex);
   rt.renderer.setClearColor(atm.fogHex, 1);
   rt.scene.background = new THREE.Color(atm.fogHex);
   rt.scene.fog = new THREE.FogExp2(
@@ -1866,7 +1893,7 @@ function drawBaseSceneWithOverlays(
   const activeDioramaEntry = resolveActionRegistryEntry(opts.actionPreset);
 
   const tryRenderDioramaBeat = (): boolean => {
-    if (!activeDioramaEntry) return false;
+    if (!activeDioramaEntry || !dioramaExportActive) return false;
     try {
       const localT = Math.max(0, t);
       return renderDioramaBeatTo2dCtx(ctx, w, h, localT, opts);
@@ -3221,6 +3248,7 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
 
     // 3) Render & encode 60fps H.264 frames onto pooled single canvas with time-sliced yielding
     const hasVideoClips = shots.some((s) => s.sceneId === 'VIDEO_CLIP' && Boolean(s.videoUrl));
+    dioramaExportActive = shots.some((s) => Boolean(resolveActionRegistryEntry(s.actionPreset)));
     let lastYieldAt = typeof performance !== 'undefined' ? performance.now() : 0;
 
     for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
@@ -3326,6 +3354,7 @@ export async function exportProductionMp4(opts: Mp4ExportOptions): Promise<Mp4Ex
       eventsManifest,
     };
   } finally {
+    dioramaExportActive = false;
     yielder.dispose();
     clearPooledExportCanvases();
     disposeDioramaExportRuntime();

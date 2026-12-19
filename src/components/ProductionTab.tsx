@@ -141,6 +141,7 @@ import {
 import { MiniFlagSvg } from './MiniFlagSvg';
 import { ACTION_REGISTRY, type CameraKeyframe } from '../sim/dioramaRegistry';
 import { DioramaBeatCanvas, type DioramaBeatCanvasHandle } from './DioramaBeatCanvas';
+import { ErrorBoundary } from './ErrorBoundary';
 
 const TRIDENT_3D_DEMO_JSON = JSON.stringify(
   {
@@ -1595,6 +1596,7 @@ export function ProductionTab({
                 pos?: [number, number, number];
                 target?: [number, number, number];
                 fov?: number;
+                offsetMode?: 'world' | 'relative';
                 keyframes?: CameraKeyframe[];
               };
               seed?: number;
@@ -2764,14 +2766,18 @@ export function ProductionTab({
                 }
               />
               {activeDioramaInfo && (
-                <DioramaBeatCanvas
-                  ref={dioramaCanvasRef}
-                  beat={activeDioramaInfo.shot}
-                  beatIndex={activeDioramaInfo.index}
-                  beatStartTime={activeDioramaInfo.startTime}
-                  globalTimeRef={timeRef}
-                  className="absolute inset-0 z-10 h-full w-full overflow-hidden rounded-xl border border-amber-400/40 bg-[#071019]"
-                />
+                <div className="absolute inset-0 z-10 overflow-hidden rounded-xl border border-amber-400/40 bg-[#071019]">
+                  <ErrorBoundary label="3D Diorama">
+                    <DioramaBeatCanvas
+                      ref={dioramaCanvasRef}
+                      beat={activeDioramaInfo.shot}
+                      beatIndex={activeDioramaInfo.index}
+                      beatStartTime={activeDioramaInfo.startTime}
+                      globalTimeRef={timeRef}
+                      className="h-full w-full"
+                    />
+                  </ErrorBoundary>
+                </div>
               )}
               {showSafeZone && (
                 <div

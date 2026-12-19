@@ -78,7 +78,9 @@ import {
   createAircraftCarrier,
   createCorvette,
   createDestroyer,
+  createOilTanker,
   createPatrolBoat,
+  createSeaMine,
 } from './dioramaSeaExp';
 import {
   createAwacsPlane,
@@ -815,6 +817,60 @@ export const UNIT_REGISTRY: Record<string, UnitRegistryEntry> = {
       );
     },
   },
+  oil_tanker: {
+    id: 'oil_tanker',
+    name: 'Oil Tanker',
+    subtitle: 'VLCC Supertanker · Deck Pipelines',
+    domain: 'sea',
+    role: 'transport',
+    defaultScale: 1.0,
+    canonicalScale: 1.08,
+    noHumanCrew: true,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createOilTanker(camo, options.flagColor ?? DEFAULT_IFF_FLAG_B);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.bowAnchor,
+          aftAnchor: a.sternAnchor,
+          weaponAnchor: a.weaponAnchor,
+          deckSlots: a.deckSlots,
+          animateAt: () => {},
+        },
+        options,
+      );
+    },
+  },
+  sea_mine: {
+    id: 'sea_mine',
+    name: 'Sea Mine',
+    subtitle: 'Moored Horned Contact Mine · Chain Anchor',
+    domain: 'sea',
+    role: 'attacker',
+    defaultScale: 1.0,
+    canonicalScale: 0.85,
+    noHumanCrew: true,
+    create(camo = 'night_stealth', options = {}) {
+      const a = createSeaMine(camo, options.flagColor ?? DEFAULT_IFF_FLAG_B);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.bowAnchor,
+          aftAnchor: a.sternAnchor,
+          weaponAnchor: a.weaponAnchor,
+          deckSlots: a.deckSlots,
+          animateAt: (t) => {
+            a.group.position.y = Math.sin(t * 1.45) * 0.08;
+            a.group.rotation.z = Math.sin(t * 0.95) * 0.09;
+            a.group.rotation.x = Math.cos(t * 1.15) * 0.06;
+          },
+        },
+        options,
+      );
+    },
+  },
 
   // ---- AIR EXPANSION PACK 1 (4) ----
   stealth_bomber: {
@@ -1384,6 +1440,7 @@ export interface ActionCameraSpec {
   pos?: Vec3Tuple;
   target?: Vec3Tuple;
   fov?: number;
+  offsetMode?: 'world' | 'relative';
   keyframes?: CameraKeyframe[];
 }
 

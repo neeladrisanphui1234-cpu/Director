@@ -586,6 +586,7 @@ export interface CelExplosionFx {
   group: THREE.Group;
   ring: THREE.Mesh;
   core: THREE.Mesh;
+  flash: THREE.Mesh;
   plumes: THREE.Mesh[];
   debris: THREE.Mesh[];
   light: THREE.PointLight;
@@ -665,6 +666,19 @@ export function createCelExplosionFx(): CelExplosionFx {
   core.renderOrder = 15;
   group.add(core);
 
+  // Brief 1–2 frame white-amber peak flash right at impactT
+  const flashGeo = new THREE.IcosahedronGeometry(1.18, 0);
+  const flashMat = new THREE.MeshBasicMaterial({
+    color: 0xfff8dc,
+    transparent: true,
+    opacity: 0.98,
+    depthWrite: false,
+  });
+  const flash = new THREE.Mesh(flashGeo, flashMat);
+  flash.visible = false;
+  flash.renderOrder = 16;
+  group.add(flash);
+
   const plumeGeo = new THREE.IcosahedronGeometry(0.75, 0);
   const plumes: THREE.Mesh[] = [];
   for (let i = 0; i < 6; i++) {
@@ -685,28 +699,33 @@ export function createCelExplosionFx(): CelExplosionFx {
     plumes.push(pm);
   }
 
-  const debrisGeo = new THREE.BoxGeometry(0.14, 0.14, 0.56);
+  // 8 deterministic angular dark-ink debris & glowing ember shards
+  const debrisGeo = new THREE.ConeGeometry(0.13, 0.72, 4);
+  debrisGeo.rotateX(Math.PI / 2);
+  const debrisEdgeGeo = new THREE.EdgesGeometry(debrisGeo, 18);
   const debris: THREE.Mesh[] = [];
   for (let i = 0; i < 8; i++) {
     const dMat = new THREE.MeshBasicMaterial({
-      color: 0xffb84d,
+      color: i % 2 === 0 ? 0xffb84d : 0x1b222b,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
     });
     const dm = new THREE.Mesh(debrisGeo, dMat);
+    dm.add(new THREE.LineSegments(debrisEdgeGeo, inkMat));
     dm.renderOrder = 14;
     group.add(dm);
     debris.push(dm);
   }
 
-  const light = new THREE.PointLight(0xff7426, 0, 24, 1.4);
-  light.position.set(0, 1.2, 0.5);
+  const light = new THREE.PointLight(0xff7426, 0, 34, 1.35);
+  light.position.set(0, 1.4, 0.6);
   group.add(light);
 
   const fx: CelExplosionFx = {
     group,
     ring,
     core,
+    flash,
     plumes,
     debris,
     light,
@@ -737,6 +756,8 @@ export function celExplosion(
     fx.ring.scale.setScalar(1);
     fx.core.visible = false;
     fx.core.scale.setScalar(1);
+    fx.flash.visible = false;
+    fx.flash.scale.setScalar(1);
     for (const pm of fx.plumes) {
       pm.visible = false;
       pm.position.set(0, 0, 0);
@@ -759,21 +780,34 @@ export function celExplosion(
   fx.group.position.copy(pos);
 
   const u = dt / duration;
+  const fxScale = scale * 1.55;
   const palette = EXPLOSION_STYLE_COLORS[style];
 
-  // Expanding shockwave ring
-  const ringExpand = (0.35 + Math.pow(u, 0.48) * 3.8) * scale;
+  // Expanding shockwave ring (~1.55x larger for 9:16 mobile readability)
+  const ringExpand = (0.38 + Math.pow(u, 0.46) * 3.95) * fxScale;
   fx.ring.scale.setScalar(ringExpand);
   fx.ring.rotation.x = style === 'air' ? Math.PI * 0.35 : 0;
   fx.ring.position.y = style === 'water' || style === 'dirt' ? 0.08 : 0;
   const ringMat = fx.ring.material as THREE.MeshBasicMaterial;
   ringMat.color.setHex(palette.ring);
-  ringMat.opacity = Math.max(0, (1 - u) * 0.88);
+  ringMat.opacity = Math.max(0, (1 - u) * 0.92);
 
-  // Brief white-hot cel core
-  const coreFade = Math.max(0, 1 - u / 0.38);
+  // Brief 1–2 frame white-amber impact flash peak right at t = impactT
+  const flashDur = 0.095;
+  const flashFade = dt < flashDur ? Math.max(0, 1 - dt / flashDur) : 0;
+  fx.flash.visible = flashFade > 0.02;
+  if (fx.flash.visible) {
+    fx.flash.scale.setScalar((1.25 + (1 - flashFade) * 1.15) * fxScale);
+    fx.flash.rotation.set(dt * 9.0, dt * 6.5, dt * 4.2);
+    const fMat = fx.flash.material as THREE.MeshBasicMaterial;
+    fMat.color.setHex(style === 'water' ? 0xf0fcff : 0xfff4d0);
+    fMat.opacity = flashFade * 0.98;
+  }
+
+  // Brief white-hot cel core (~1.55x punchier fireball)
+  const coreFade = Math.max(0, 1 - u / 0.42);
   fx.core.visible = coreFade > 0.01;
-  fx.core.scale.setScalar((0.4 + Math.sin(Math.min(1, u / 0.25) * Math.PI * 0.5) * 1.45) * scale);
+  fx.core.scale.setScalar((0.46 + Math.sin(Math.min(1, u / 0.24) * Math.PI * 0.5) * 1.52) * fxScale);
   const coreMat = fx.core.material as THREE.MeshBasicMaterial;
   coreMat.color.setHex(palette.core);
   coreMat.opacity = coreFade * 0.96;
@@ -782,14 +816,15 @@ export function celExplosion(
   for (let i = 0; i < fx.plumes.length; i++) {
     const pm = fx.plumes[i];
     const ang = (i / fx.plumes.length) * Math.PI * 2 + 0.35;
-    const radial = (style === 'water' ? 0.42 : 0.62) * (0.25 + u * 1.25) * scale;
+    const radial = (style === 'water' ? 0.42 : 0.62) * (0.25 + u * 1.25) * fxScale;
     const rise =
       style === 'water'
-        ? Math.sin(Math.min(1, u * 1.15) * Math.PI) * (1.8 + (i % 2) * 0.8) * scale
-        : (0.2 + u * (2.1 + (i % 3) * 0.55)) * scale;
+        ? Math.sin(Math.min(1, u * 1.15) * Math.PI) * (1.8 + (i % 2) * 0.8) * fxScale
+        : (0.2 + u * (2.1 + (i % 3) * 0.55)) * fxScale;
 
     pm.position.set(Math.cos(ang) * radial, rise, Math.sin(ang) * radial);
-    const pScale = (0.48 + Math.sin(Math.min(1, u * 1.35) * Math.PI * 0.65) * 0.95) * scale * (1 - u * 0.35);
+    const pScale =
+      (0.48 + Math.sin(Math.min(1, u * 1.35) * Math.PI * 0.65) * 0.95) * fxScale * (1 - u * 0.35);
     pm.scale.setScalar(Math.max(0.05, pScale));
     pm.rotation.set(u * 1.6 + i, u * 2.1 + i * 0.5, 0);
 
@@ -797,30 +832,41 @@ export function celExplosion(
     const isSmokePhase = (style === 'fire' || style === 'air') && u > 0.36 && i >= 2;
     pMat.color.setHex(isSmokePhase ? palette.outer : palette.inner);
     pMat.emissive.setHex(isSmokePhase || style === 'water' ? 0x000000 : palette.inner);
-    pMat.emissiveIntensity = isSmokePhase ? 0 : Math.max(0, 0.55 * (1 - u));
+    pMat.emissiveIntensity = isSmokePhase ? 0 : Math.max(0, 0.65 * (1 - u));
     pMat.opacity = Math.max(0, (1 - Math.pow(u, 1.4)) * 0.94);
   }
 
-  // 8 radial debris ticks shooting outward deterministically
+  // 8 deterministic flying dark-ink debris & ember shards radiating outward
   for (let i = 0; i < fx.debris.length; i++) {
     const dm = fx.debris[i];
-    const az = (i / fx.debris.length) * Math.PI * 2 + 0.2;
-    const elev = 0.35 + (i % 3) * 0.28;
-    const speed = (4.2 + (i % 3) * 1.4) * scale;
-    const dist = speed * dt * (1 - u * 0.35);
+    const az = (i / fx.debris.length) * Math.PI * 2 + 0.22 + (i % 2) * 0.14;
+    const elev = 0.32 + (i % 3) * 0.27;
+    const speed = (4.8 + (i % 3) * 1.65) * fxScale;
+    const dist = speed * dt * (1 - u * 0.32);
     const y = Math.max(
-      style === 'air' ? -4 : 0.06,
-      Math.sin(elev) * dist - 2.6 * dt * dt * scale,
+      style === 'air' ? -4.5 : 0.06,
+      Math.sin(elev) * dist - 3.1 * dt * dt * fxScale,
     );
     dm.position.set(Math.cos(az) * Math.cos(elev) * dist, y, Math.sin(az) * Math.cos(elev) * dist);
-    dm.lookAt(fx.group.position.x + dm.position.x * 2, fx.group.position.y + dm.position.y, fx.group.position.z + dm.position.z * 2);
+    const shardScale = (0.78 + (i % 3) * 0.24) * Math.max(0.3, 1 - u * 0.45);
+    dm.scale.setScalar(shardScale);
+    dm.lookAt(
+      fx.group.position.x + dm.position.x * 2,
+      fx.group.position.y + dm.position.y * 0.85,
+      fx.group.position.z + dm.position.z * 2,
+    );
+    dm.rotateZ(dt * (i % 2 === 0 ? 5.2 : -4.4) + i * 0.6);
     const dMat = dm.material as THREE.MeshBasicMaterial;
-    dMat.color.setHex(palette.debris);
-    dMat.opacity = Math.max(0, 1 - u * 1.25);
+    const isDarkShard = style !== 'water' && i % 2 === 1;
+    dMat.color.setHex(isDarkShard ? 0x1b222b : palette.debris);
+    dMat.opacity = Math.max(0, 1 - u * 1.15);
   }
 
-  fx.light.color.setHex(palette.light);
-  fx.light.intensity = style === 'water' ? 0 : Math.max(0, (1 - u * 1.6) * 18 * scale);
+  fx.light.color.setHex(flashFade > 0.2 ? 0xfff0c4 : palette.light);
+  fx.light.intensity =
+    style === 'water'
+      ? 0
+      : Math.max(0, (1 - u * 1.5) * 20 * scale + flashFade * 26 * scale);
 }
 
 // ============================================================================

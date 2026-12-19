@@ -251,6 +251,14 @@ export function createTank(camo: CamoPresetId = 'naval_slate'): GroundAssetResul
     const skirt = addOutlinedMesh(group, skirtGeo, mats.deck, mats.inkEdges, 24);
     skirt.position.set(0, 0, signZ * 0.96);
 
+    // Segmented ERA side-skirt armor panels
+    const eraGeo = new THREE.BoxGeometry(0.5, 0.28, 0.06);
+    for (let s = 0; s < 6; s++) {
+      const ex = -1.42 + s * 0.56;
+      const era = addOutlinedMesh(group, eraGeo, mats.hullLight, mats.inkEdges, 22);
+      era.position.set(ex, 0.54, signZ * 1.02);
+    }
+
     for (let w = 0; w < 5; w++) {
       const wx = -1.32 + w * 0.66;
       const wheel = addOutlinedMesh(group, roadWheelGeo, mats.hull, mats.inkEdges, 26);
@@ -326,6 +334,18 @@ export function createTank(camo: CamoPresetId = 'naval_slate'): GroundAssetResul
   const bustleGeo = new THREE.BoxGeometry(0.32, 0.28, 0.92);
   const bustle = addOutlinedMesh(turret, bustleGeo, mats.deck, mats.inkEdges);
   bustle.position.set(-1.12, 0.34, 0);
+
+  // Flanking stowage pannier boxes + canted radio antenna whip
+  const pannierGeo = new THREE.BoxGeometry(0.52, 0.22, 0.14);
+  for (const signZ of [-0.66, 0.66]) {
+    const pannier = addOutlinedMesh(turret, pannierGeo, mats.hull, mats.inkEdges);
+    pannier.position.set(-0.56, 0.32, signZ);
+  }
+  const antennaGeo = new THREE.CylinderGeometry(0.012, 0.02, 1.48, 5);
+  const antenna = new THREE.Mesh(antennaGeo, mats.deck);
+  antenna.position.set(-0.92, 1.18, -0.34);
+  antenna.rotation.z = 0.12;
+  turret.add(antenna);
 
   // Elevating `barrel` child ref inside turret
   const barrel = new THREE.Group();

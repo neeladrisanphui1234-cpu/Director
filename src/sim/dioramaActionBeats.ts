@@ -263,6 +263,41 @@ export function buildNavalMissileStrikeBeat(ctx: ActionBeatBuildContext): Action
   const tLaunch = 0.24 * D;
   const tImpact = 0.62 * D;
 
+  // Deterministic cel-ink smoke column above hit anchor (excluded from auto-frame bounds)
+  const damageSmokeGroup = new THREE.Group();
+  damageSmokeGroup.userData.excludeFromBounds = true;
+  damageSmokeGroup.visible = false;
+  const smokePuffs: Array<{
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    lineMat: THREE.LineBasicMaterial;
+  }> = [];
+  if (freighter) {
+    const smokeGeo = new THREE.IcosahedronGeometry(0.42, 0);
+    const smokeEdgeGeo = new THREE.EdgesGeometry(smokeGeo, 18);
+    const puffColors = [0x1c242d, 0x151b22, 0x232d38, 0x182028];
+    for (let i = 0; i < 4; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: puffColors[i % puffColors.length],
+        transparent: true,
+        opacity: 0,
+      });
+      const lineMat = new THREE.LineBasicMaterial({
+        color: DIORAMA_INK_HEX,
+        transparent: true,
+        opacity: 0,
+      });
+      const mesh = new THREE.Mesh(smokeGeo, mat);
+      mesh.userData.excludeFromBounds = true;
+      const edges = new THREE.LineSegments(smokeEdgeGeo, lineMat);
+      edges.userData.excludeFromBounds = true;
+      mesh.add(edges);
+      damageSmokeGroup.add(mesh);
+      smokePuffs.push({ mesh, mat, lineMat });
+    }
+    ctx.addObject(damageSmokeGroup);
+  }
+
   const events: ActionTimelineEvent[] = [
     { t: tLock, type: 'lock', label: 'Target Lock' },
     { t: tLaunch, type: 'launch', label: 'Styx Launch' },
@@ -301,8 +336,41 @@ export function buildNavalMissileStrikeBeat(ctx: ActionBeatBuildContext): Action
           out.set(8.5 + ts * 0.52, Math.sin(ts * 1.0) * 0.04, -10.5 + ts * 0.12);
         evalF(t, _p2);
         evalF(t + 0.05, _p3);
-        orientAlongVelocity(freighter.group, _p2, _p3);
         targetPos.set(_p2.x + 0.25, 1.55, _p2.z);
+
+        const damageTilt = t >= tImpact ? smooth01((t - tImpact) / 1.4) : 0;
+        const sinkY = damageTilt * 0.22;
+        _p2.y -= sinkY;
+        _p3.y -= sinkY;
+        orientAlongVelocity(freighter.group, _p2, _p3);
+        if (damageTilt > 0) {
+          freighter.group.rotateX(damageTilt * 0.26);
+          freighter.group.rotateZ(damageTilt * -0.08);
+        }
+
+        const smokeAge = t - tImpact;
+        if (smokeAge >= 0) {
+          damageSmokeGroup.visible = true;
+          damageSmokeGroup.position.set(targetPos.x, targetPos.y - sinkY, targetPos.z);
+          const cycle = 2.8;
+          for (let i = 0; i < smokePuffs.length; i++) {
+            const phase = (smokeAge / cycle + i / smokePuffs.length) % 1;
+            const puff = smokePuffs[i];
+            const swell = 0.65 + phase * 1.15;
+            const swayX = Math.sin(phase * Math.PI * 2 + i * 1.7 + seedPhase) * 0.28 - phase * 0.45;
+            const swayZ = Math.cos(phase * Math.PI * 2 + i * 1.3 + seedPhase) * 0.22;
+            puff.mesh.position.set(swayX, phase * 3.8, swayZ);
+            puff.mesh.scale.setScalar(swell);
+            puff.mesh.rotation.set(phase * 1.2 + i * 0.7, phase * 0.9 + i * 1.1, i * 0.5);
+            const fadeIn = smooth01(phase / 0.14);
+            const fadeOut = 1 - smooth01((phase - 0.58) / 0.42);
+            const alpha = fadeIn * fadeOut * smooth01(smokeAge / 0.28);
+            puff.mat.opacity = 0.86 * alpha;
+            puff.lineMat.opacity = 0.72 * alpha;
+          }
+        } else {
+          damageSmokeGroup.visible = false;
+        }
       } else {
         targetPos.set(-4.6, 3.6, -25.5);
       }

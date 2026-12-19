@@ -40,6 +40,7 @@ import {
 } from './capture/ClipRecorder';
 import { ClipVaultDrawer } from './components/ClipVaultDrawer';
 import { DioramaPreviewShell, type PreviewShellTab } from './components/DioramaPreviewShell';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { OceanInterceptStage } from './components/OceanInterceptStage';
 import { ProductionTab } from './components/ProductionTab';
 import { FactionColorPicker } from './components/FactionColorPicker';
@@ -1754,21 +1755,23 @@ export default function App() {
         )}
       </div>
 
-      <ProductionTab
-        open={productionOpen}
-        onClose={() => setProductionOpen(false)}
-        factionThemes={factionThemes}
-        onFactionThemesChange={handleProductionFactionThemesChange}
-        stylePreset={stylePreset}
-        onStylePresetChange={handleSelectStylePreset}
-        onAddClipToVault={handleAddClipToVault}
-        onOpenVault={() => setVaultOpen(true)}
-        onDownloadAllClips={handleDownloadAllClips}
-        vaultClipCount={clips.length}
-        initialManifestText={initialManifestText}
-        initialSceneRequest={productionSceneRequest}
-        scenarioId={hud.scenarioId}
-      />
+      <ErrorBoundary label="Production">
+        <ProductionTab
+          open={productionOpen}
+          onClose={() => setProductionOpen(false)}
+          factionThemes={factionThemes}
+          onFactionThemesChange={handleProductionFactionThemesChange}
+          stylePreset={stylePreset}
+          onStylePresetChange={handleSelectStylePreset}
+          onAddClipToVault={handleAddClipToVault}
+          onOpenVault={() => setVaultOpen(true)}
+          onDownloadAllClips={handleDownloadAllClips}
+          vaultClipCount={clips.length}
+          initialManifestText={initialManifestText}
+          initialSceneRequest={productionSceneRequest}
+          scenarioId={hud.scenarioId}
+        />
+      </ErrorBoundary>
 
       {/* Clip Vault Drawer */}
       <ClipVaultDrawer
@@ -1781,16 +1784,20 @@ export default function App() {
 
       {oceanStageOpen && (
         <div className="fixed inset-0 z-50 bg-[#071019]">
-          <OceanInterceptStage onClose={() => setOceanStageOpen(false)} />
+          <ErrorBoundary label="Ocean 3D" onReset={() => setOceanStageOpen(false)}>
+            <OceanInterceptStage onClose={() => setOceanStageOpen(false)} />
+          </ErrorBoundary>
         </div>
       )}
 
       {dioramaShellTab && (
         <div className="fixed inset-0 z-50 bg-[#071019]">
-          <DioramaPreviewShell
-            initialTab={dioramaShellTab}
-            onClose={() => setDioramaShellTab(null)}
-          />
+          <ErrorBoundary label="Action Studio" onReset={() => setDioramaShellTab(null)}>
+            <DioramaPreviewShell
+              initialTab={dioramaShellTab}
+              onClose={() => setDioramaShellTab(null)}
+            />
+          </ErrorBoundary>
         </div>
       )}
     </main>

@@ -13,7 +13,9 @@ export type SeaExpKind =
   | 'aircraft_carrier'
   | 'destroyer'
   | 'corvette'
-  | 'patrol_boat';
+  | 'patrol_boat'
+  | 'oil_tanker'
+  | 'sea_mine';
 
 export interface SeaExpResult {
   kind: SeaExpKind;
@@ -465,6 +467,18 @@ export function createDestroyer(
   frontWin.position.set(1.56, 2.16, 0);
   group.add(frontWin);
 
+  const sideWin = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.15, 1.66), mats.amberWindow);
+  sideWin.position.set(0.84, 2.16, 0);
+  group.add(sideWin);
+
+  // Port & starboard RHIB lifeboat pods beside lower deckhouse
+  const rhibGeo = new THREE.CylinderGeometry(0.13, 0.14, 0.78, 8);
+  rhibGeo.rotateZ(Math.PI / 2);
+  for (const sideZ of [-0.82, 0.82]) {
+    const rhib = addOutlinedMesh(group, rhibGeo, mats.hullLight, mats.inkEdges, 26);
+    rhib.position.set(-0.62, 1.04, sideZ);
+  }
+
   // Dual stealth funnels
   for (const fx of [-0.45, -1.35]) {
     const funnel = addOutlinedMesh(
@@ -476,7 +490,7 @@ export function createDestroyer(
     funnel.position.set(fx, 1.98, 0);
   }
 
-  // Main stealth mast + flag
+  // Main stealth mast + thin whip antennas + SATCOM domes + flag
   const mast = addOutlinedMesh(
     group,
     new THREE.CylinderGeometry(0.12, 0.32, 1.52, 4),
@@ -485,6 +499,19 @@ export function createDestroyer(
   );
   mast.rotation.y = Math.PI / 4;
   mast.position.set(0.58, 3.12, 0);
+
+  const whipGeo = new THREE.CylinderGeometry(0.014, 0.02, 1.48, 5);
+  for (const sideZ of [-0.48, 0.48]) {
+    const whip = new THREE.Mesh(whipGeo, mats.deck);
+    whip.position.set(0.58, 3.92, sideZ);
+    whip.rotation.x = sideZ * 0.16;
+    group.add(whip);
+  }
+  const satDomeGeo = new THREE.SphereGeometry(0.19, 8, 6);
+  for (const sx of [0.02, -1.78]) {
+    const dome = addOutlinedMesh(group, satDomeGeo, mats.hullLight, mats.inkEdges, 30);
+    dome.position.set(sx, sx > 0 ? 2.46 : 1.66, sx > 0 ? 0.38 : -0.34);
+  }
 
   const flagGeo = new THREE.PlaneGeometry(0.92, 0.44);
   flagGeo.translate(-0.46, 0, 0);
@@ -521,6 +548,17 @@ export function createDestroyer(
   const hMid = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.015, 0.12), mats.markingAccent);
   hMid.position.set(-4.12, 0.862, 0);
   group.add(hLeft, hRight, hMid);
+
+  // Painted deck safety border lines (polygonOffset via stripe)
+  const deckLineGeo = new THREE.BoxGeometry(1.94, 0.014, 0.07);
+  for (const sideZ of [-0.68, 0.68]) {
+    const dl = new THREE.Mesh(deckLineGeo, mats.stripe);
+    dl.position.set(-4.12, 0.861, sideZ);
+    group.add(dl);
+  }
+  const centerLine = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.014, 0.08), mats.stripe);
+  centerLine.position.set(-3.32, 0.861, 0);
+  group.add(centerLine);
 
   const railings = createRailings(
     [
@@ -715,5 +753,262 @@ export function createPatrolBoat(
     sternAnchor: [-2.25, 0.32, 0],
     deckSlots: [],
     weaponAnchor: [1.82, 0.68, 0],
+  };
+}
+
+/**
+ * 5. createOilTanker(camo, flagColor)
+ * Long red/dark-slate VLCC supertanker for chokepoint & strait reels.
+ * Aft white bridge tower, deck cargo pipelines, bulbous bow outline, bow strictly +X.
+ */
+export function createOilTanker(
+  camo: CamoPresetId | CamoPalette = 'naval_slate',
+  flagColor: THREE.ColorRepresentation = '#ef4444',
+): SeaExpResult {
+  const mats = createMaterials(camo, flagColor);
+  const group = new THREE.Group();
+
+  const redHullMat = new THREE.MeshStandardMaterial({
+    color: 0x8f2d2a,
+    roughness: 0.84,
+    metalness: 0.1,
+    flatShading: true,
+  });
+  const whiteTowerMat = new THREE.MeshStandardMaterial({
+    color: 0xdce4ec,
+    roughness: 0.72,
+    metalness: 0.08,
+    flatShading: true,
+  });
+  const pipeMat = new THREE.MeshStandardMaterial({
+    color: 0x9aa8b6,
+    roughness: 0.58,
+    metalness: 0.28,
+    flatShading: true,
+  });
+
+  // Broad VLCC hull (bottom y = -0.62, main deck top y = 0.88, waterline y = 0)
+  const hullOutline: [number, number][] = [
+    [-7.1, -1.32],
+    [-5.8, -1.52],
+    [4.4, -1.52],
+    [6.1, -1.04],
+    [7.2, 0.0],
+    [6.1, 1.04],
+    [4.4, 1.52],
+    [-5.8, 1.52],
+    [-7.1, 1.32],
+  ];
+  addOutlinedMesh(group, createHullExtrude(hullOutline, 1.02, -0.14), mats.deck, mats.inkEdges, 22);
+
+  // Red anti-fouling lower hull band seated around waterline (-0.64..-0.14)
+  const lowerHullGeo = createHullExtrude(hullOutline, 0.5, -0.64);
+  lowerHullGeo.scale(1.006, 1, 1.012);
+  addOutlinedMesh(group, lowerHullGeo, redHullMat, mats.inkEdges, 24);
+
+  // Bulbous bow projection strictly at +X below waterline
+  const bulbGeo = new THREE.SphereGeometry(0.46, 10, 8);
+  bulbGeo.scale(1.55, 0.72, 0.78);
+  const bulb = addOutlinedMesh(group, bulbGeo, redHullMat, mats.inkEdges, 24);
+  bulb.position.set(7.08, -0.34, 0);
+
+  // Painted deck border & safety walkways (polygonOffset via stripe)
+  const deckBorderGeo = new THREE.BoxGeometry(9.6, 0.02, 0.12);
+  for (const sideZ of [-1.36, 1.36]) {
+    const db = new THREE.Mesh(deckBorderGeo, mats.stripe);
+    db.position.set(-0.2, 0.895, sideZ);
+    group.add(db);
+  }
+  const deckCenterMat = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.018, 0.62), redHullMat);
+  deckCenterMat.position.set(-0.1, 0.892, 0);
+  group.add(deckCenterMat);
+
+  // Longitudinal deck cargo pipelines + cross-over valves + midship manifold cranes
+  const mainPipeGeo = new THREE.CylinderGeometry(0.085, 0.085, 8.8, 8);
+  mainPipeGeo.rotateZ(Math.PI / 2);
+  for (const pz of [-0.46, 0, 0.46]) {
+    const pipe = addOutlinedMesh(group, mainPipeGeo, pipeMat, mats.inkEdges, 28);
+    pipe.position.set(0.05, 1.02, pz);
+  }
+
+  const collarGeo = new THREE.BoxGeometry(0.24, 0.24, 1.24);
+  for (const cx of [-3.4, -1.2, 1.1, 3.2]) {
+    const collar = addOutlinedMesh(group, collarGeo, mats.hullLight, mats.inkEdges, 24);
+    collar.position.set(cx, 1.0, 0);
+  }
+
+  // Midship manifold crane derricks
+  const craneBaseGeo = new THREE.BoxGeometry(0.42, 0.56, 0.42);
+  const craneArmGeo = new THREE.BoxGeometry(1.55, 0.12, 0.14);
+  for (const sideZ of [-1.1, 1.1]) {
+    const cb = addOutlinedMesh(group, craneBaseGeo, mats.hullLight, mats.inkEdges);
+    cb.position.set(0.4, 1.16, sideZ);
+    const arm = addOutlinedMesh(group, craneArmGeo, mats.markingAccent, mats.inkEdges);
+    arm.position.set(0.88, 1.56, sideZ);
+    arm.rotation.z = 0.28;
+  }
+
+  // Bow forecastle windlass block
+  const windlass = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(1.25, 0.42, 1.56),
+    mats.hullLight,
+    mats.inkEdges,
+  );
+  windlass.position.set(5.35, 1.08, 0);
+
+  // Aft white multi-tier bridge tower + funnel + amber window slits
+  const aftBase = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(2.1, 1.18, 2.24),
+    whiteTowerMat,
+    mats.inkEdges,
+  );
+  aftBase.position.set(-5.35, 1.47, 0);
+
+  const aftMid = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(1.55, 0.72, 1.98),
+    whiteTowerMat,
+    mats.inkEdges,
+  );
+  aftMid.position.set(-5.42, 2.42, 0);
+
+  const bridgeWing = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(0.72, 0.36, 2.76),
+    whiteTowerMat,
+    mats.inkEdges,
+  );
+  bridgeWing.position.set(-5.18, 2.94, 0);
+
+  const winFront = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 1.92), mats.amberWindow);
+  winFront.position.set(-4.81, 2.96, 0);
+  const winMid = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 1.32), mats.amberWindow);
+  winMid.position.set(-4.63, 2.44, 0);
+  group.add(winFront, winMid);
+
+  const funnel = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(0.72, 0.92, 0.64),
+    redHullMat,
+    mats.inkEdges,
+  );
+  funnel.position.set(-6.12, 2.66, 0);
+  const funnelCap = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(0.78, 0.2, 0.68),
+    mats.deck,
+    mats.inkEdges,
+  );
+  funnelCap.position.set(-6.12, 3.16, 0);
+
+  const mastGeo = new THREE.CylinderGeometry(0.04, 0.08, 1.25, 6);
+  const mast = addOutlinedMesh(group, mastGeo, mats.deck, mats.inkEdges);
+  mast.position.set(-5.24, 3.68, 0);
+
+  const flagGeo = new THREE.PlaneGeometry(0.86, 0.44);
+  flagGeo.translate(-0.43, 0, 0);
+  const flagMesh = addOutlinedMesh(group, flagGeo, mats.flag, mats.inkEdges, 40);
+  flagMesh.position.set(-5.24, 4.02, 0);
+
+  const wakeMesh = createTranslucentVWake(9.2, 4.1, 0.95);
+  wakeMesh.position.set(-11.4, 0.06, 0);
+  group.add(wakeMesh);
+
+  return {
+    kind: 'oil_tanker',
+    group,
+    bowAnchor: [7.2, 0.56, 0],
+    sternAnchor: [-7.1, 0.56, 0],
+    deckSlots: [
+      [2.2, 0.92, 0.85],
+      [-2.2, 0.92, -0.85],
+    ],
+    weaponAnchor: [0.2, 1.15, 0],
+  };
+}
+
+/**
+ * 6. createSeaMine(camo, flagColor)
+ * Moored spherical horned naval contact mine bobbing gently at y = 0 with submerged chain anchor.
+ * Pure deterministic Fibonacci horn layout (zero Math.random()).
+ */
+export function createSeaMine(
+  camo: CamoPresetId | CamoPalette = 'night_stealth',
+  flagColor: THREE.ColorRepresentation = '#ef4444',
+): SeaExpResult {
+  const mats = createMaterials(camo, flagColor);
+  const group = new THREE.Group();
+
+  const mineBodyMat = new THREE.MeshStandardMaterial({
+    color: 0x262e36,
+    roughness: 0.78,
+    metalness: 0.32,
+    flatShading: true,
+  });
+  const hazardBandMat = new THREE.MeshStandardMaterial({
+    color: 0x9b322e,
+    roughness: 0.74,
+    metalness: 0.16,
+    flatShading: true,
+  });
+
+  // Primary mine casing peeking just above the y = 0 waterline
+  const sphereGeo = new THREE.IcosahedronGeometry(0.64, 1);
+  const sphere = addOutlinedMesh(group, sphereGeo, mineBodyMat, mats.inkEdges, 22);
+  sphere.position.set(0, 0.12, 0);
+
+  // Equatorial weld seam / hazard band ring
+  const seamGeo = new THREE.TorusGeometry(0.65, 0.055, 6, 16);
+  seamGeo.rotateX(Math.PI / 2);
+  const seam = addOutlinedMesh(group, seamGeo, hazardBandMat, mats.inkEdges, 24);
+  seam.position.set(0, 0.12, 0);
+
+  // 10 deterministic Hertz contact horns distributed across upper & equatorial hemisphere
+  const hornGeo = new THREE.CylinderGeometry(0.036, 0.068, 0.36, 6);
+  const collarGeo = new THREE.CylinderGeometry(0.095, 0.11, 0.06, 6);
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const dirVec = new THREE.Vector3();
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const hornCount = 10;
+
+  for (let i = 0; i < hornCount; i++) {
+    const yNorm = 0.92 - (i / (hornCount - 1)) * 1.15;
+    const radXZ = Math.sqrt(Math.max(0.02, 1 - yNorm * yNorm));
+    const theta = goldenAngle * i + 0.4;
+    dirVec.set(Math.cos(theta) * radXZ, yNorm, Math.sin(theta) * radXZ).normalize();
+
+    const hornPivot = new THREE.Group();
+    hornPivot.position.copy(dirVec).multiplyScalar(0.62);
+    hornPivot.position.y += 0.12;
+    hornPivot.quaternion.setFromUnitVectors(upVec, dirVec);
+
+    const collar = addOutlinedMesh(hornPivot, collarGeo, mats.deck, mats.inkEdges, 24);
+    collar.position.y = 0.02;
+    const horn = addOutlinedMesh(hornPivot, hornGeo, mats.accent, mats.inkEdges, 24);
+    horn.position.y = 0.2;
+    group.add(hornPivot);
+  }
+
+  // Mooring shackle + submerged chain links descending to concrete sinker block
+  const linkGeo = new THREE.TorusGeometry(0.08, 0.024, 5, 10);
+  for (let l = 0; l < 6; l++) {
+    const link = addOutlinedMesh(group, linkGeo, mats.deck, mats.inkEdges, 26);
+    link.position.set(0, -0.56 - l * 0.14, 0);
+    link.rotation.y = (l % 2) * (Math.PI / 2);
+  }
+
+  const sinkerGeo = new THREE.BoxGeometry(0.68, 0.42, 0.68);
+  const sinker = addOutlinedMesh(group, sinkerGeo, mats.deck, mats.inkEdges, 22);
+  sinker.position.set(0, -1.62, 0);
+
+  return {
+    kind: 'sea_mine',
+    group,
+    bowAnchor: [0.85, 0.15, 0],
+    sternAnchor: [-0.85, 0.15, 0],
+    deckSlots: [],
+    weaponAnchor: [0, 0.92, 0],
   };
 }
