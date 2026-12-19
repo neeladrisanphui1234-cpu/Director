@@ -260,6 +260,70 @@ function buildOceanTerrain(): TerrainResult {
   waterMesh.userData.excludeFromBounds = true;
   group.add(waterMesh);
 
+  // Subtle moving white foam crest strips for speed & scale perception
+  const foamGeo = new THREE.PlaneGeometry(3.2, 0.24);
+  foamGeo.rotateX(-Math.PI / 2);
+  const foamEntries: Array<{
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    baseX: number;
+    baseZ: number;
+    phase: number;
+    speed: number;
+  }> = [];
+  const foamSpecs: Array<[number, number, number, number]> = [
+    [-22, -26, 0.0, 2.2],
+    [-8, -22, 0.8, 1.9],
+    [9, -28, 1.7, 2.5],
+    [24, -24, 2.4, 2.0],
+    [-28, -14, 3.1, 2.1],
+    [26, -12, 3.8, 2.4],
+    [-19, -35, 4.4, 1.7],
+    [4, -36, 5.1, 1.9],
+    [22, -39, 5.7, 2.0],
+    [-12, 16, 1.2, 2.3],
+    [14, 14, 2.9, 2.1],
+    [-24, 10, 4.0, 1.8],
+    [22, 9, 0.4, 2.2],
+    [0, 19, 3.5, 2.0],
+  ];
+  for (const [fx, fz, phase, speed] of foamSpecs) {
+    const fMat = new THREE.MeshBasicMaterial({
+      color: 0xd8effa,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    });
+    const fMesh = new THREE.Mesh(foamGeo, fMat);
+    fMesh.userData.excludeFromBounds = true;
+    fMesh.position.set(fx, 0.09, fz);
+    group.add(fMesh);
+    foamEntries.push({ mesh: fMesh, mat: fMat, baseX: fx, baseZ: fz, phase, speed });
+  }
+
+  // Dark distant horizon swell bands (strictly z < -30)
+  const swellMat = new THREE.MeshBasicMaterial({
+    color: 0x0f2536,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  });
+  const swellBands: THREE.Mesh[] = [];
+  for (const [sz, sw, sd] of [
+    [-38, 150, 3.8],
+    [-54, 180, 4.6],
+    [-72, 210, 5.4],
+    [-92, 240, 6.2],
+  ] as const) {
+    const sGeo = new THREE.PlaneGeometry(sw, sd);
+    sGeo.rotateX(-Math.PI / 2);
+    const band = new THREE.Mesh(sGeo, swellMat);
+    band.userData.excludeFromBounds = true;
+    band.position.set(0, 0.06, sz);
+    group.add(band);
+    swellBands.push(band);
+  }
+
   addHeroFramingBoundsProxy(group, 10, 1.8);
 
   const update = (t: number) => {
@@ -277,6 +341,15 @@ function buildOceanTerrain(): TerrainResult {
     }
     posAttr.needsUpdate = true;
     geo.computeVertexNormals();
+
+    for (const fe of foamEntries) {
+      const drift = (((fe.baseX + t * fe.speed + 36) % 72) + 72) % 72 - 36;
+      fe.mesh.position.set(drift, 0.09 + Math.sin(t * 1.4 + fe.phase) * 0.04, fe.baseZ);
+      fe.mat.opacity = 0.14 + 0.16 * (0.5 + 0.5 * Math.sin(t * 1.6 + fe.phase));
+    }
+    for (let i = 0; i < swellBands.length; i++) {
+      swellBands[i].position.y = 0.06 + Math.sin(t * 0.55 + i * 1.1) * 0.05;
+    }
   };
 
   update(0);
@@ -363,6 +436,49 @@ function buildDesertDunesTerrain(): TerrainResult {
     const rock = addOutlinedMesh(group, rGeo, rockMat, inkMat, 20);
     rock.position.set(rx, sc * 0.25, rz);
     rock.rotation.y = rand() * Math.PI * 2;
+  }
+
+  // Subtle dirt convoy road ribbon along z = 0 with faint twin tire tracks (polygonOffset)
+  const roadMat = new THREE.MeshStandardMaterial({
+    color: 0x6f5a3e,
+    roughness: 0.96,
+    metalness: 0.02,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const trackMat = new THREE.MeshStandardMaterial({
+    color: 0x564530,
+    roughness: 0.96,
+    metalness: 0.02,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(58, 3.6).rotateX(-Math.PI / 2), roadMat);
+  roadMesh.position.set(0, 0.014, 0);
+  roadMesh.userData.excludeFromBounds = true;
+  group.add(roadMesh);
+  for (const tz of [-0.72, 0.72]) {
+    const tr = new THREE.Mesh(new THREE.PlaneGeometry(58, 0.34).rotateX(-Math.PI / 2), trackMat);
+    tr.position.set(0, 0.016, tz);
+    tr.userData.excludeFromBounds = true;
+    group.add(tr);
+  }
+
+  // Distant low-poly ridge marker silhouettes (strictly z < -18)
+  for (const [mx, mz, mw, mh] of [
+    [-22, -26, 2.2, 4.4],
+    [-6, -32, 3.0, 5.8],
+    [11, -28, 2.6, 5.0],
+    [24, -34, 2.8, 6.2],
+  ] as const) {
+    const mGeo = new THREE.ConeGeometry(mw, mh, 5);
+    const marker = addOutlinedMesh(group, mGeo, rockMat, inkMat, 22);
+    marker.position.set(mx, mh * 0.48, mz);
+    marker.userData.excludeFromBounds = true;
   }
 
   addHeroFramingBoundsProxy(group, 15, 2.8);
@@ -583,6 +699,93 @@ function buildRunwayTarmacTerrain(): TerrainResult {
     }
   }
 
+  // Yellow taxiway threshold chevron stripes & edge lines (polygonOffset)
+  const yellowMarkMat = new THREE.MeshStandardMaterial({
+    color: 0xf5b041,
+    roughness: 0.72,
+    metalness: 0.05,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const taxiStripeGeo = new THREE.PlaneGeometry(0.32, 6.8);
+  taxiStripeGeo.rotateX(-Math.PI / 2);
+  for (const tx of [-9.4, 0.4]) {
+    const ys = new THREE.Mesh(taxiStripeGeo, yellowMarkMat);
+    ys.position.set(tx, 0.014, 6.9);
+    group.add(ys);
+  }
+  const threshGeo = new THREE.PlaneGeometry(1.15, 0.26);
+  threshGeo.rotateX(-Math.PI / 2);
+  for (const k of [-2, -1, 0, 1, 2]) {
+    const bar = new THREE.Mesh(threshGeo, yellowMarkMat);
+    bar.position.set(-4.5 + k * 1.65, 0.014, 3.45);
+    group.add(bar);
+  }
+
+  // Sequenced blinking approach edge lights beyond both runway ends
+  const appBulbMat = new THREE.MeshBasicMaterial({ color: 0xf5b041 });
+  const appBulbMeshes: THREE.Mesh[] = [];
+  for (const dir of [-1, 1] as const) {
+    for (let i = 0; i < 4; i++) {
+      const ax = dir * (24 + i * 3.6);
+      const st = addOutlinedMesh(
+        group,
+        new THREE.BoxGeometry(0.24, 0.22, 0.24),
+        lampHousingMat,
+        inkMat,
+      );
+      st.position.set(ax, 0.11, 0);
+      st.userData.excludeFromBounds = true;
+      const ab = new THREE.Mesh(bulbGeo, appBulbMat);
+      ab.position.set(ax, 0.28, 0);
+      ab.userData.excludeFromBounds = true;
+      group.add(ab);
+      appBulbMeshes.push(ab);
+    }
+  }
+
+  // Compact radar / control mast silhouette far behind runway (z < -18)
+  const mastGroup = new THREE.Group();
+  mastGroup.userData.excludeFromBounds = true;
+  mastGroup.position.set(12.5, 0, -22.5);
+  const mastBase = addOutlinedMesh(
+    mastGroup,
+    new THREE.BoxGeometry(1.8, 3.2, 1.8),
+    lampHousingMat,
+    inkMat,
+  );
+  mastBase.position.y = 1.6;
+  const cabTop = addOutlinedMesh(
+    mastGroup,
+    new THREE.BoxGeometry(2.25, 0.95, 2.25),
+    asphaltMat,
+    inkMat,
+  );
+  cabTop.position.y = 3.65;
+  const cabWin = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.24, 1.55), edgeBulbMat);
+  cabWin.position.y = 3.72;
+  mastGroup.add(cabWin);
+  const radarSpinner = new THREE.Group();
+  radarSpinner.position.y = 4.65;
+  const rMast = addOutlinedMesh(
+    radarSpinner,
+    new THREE.CylinderGeometry(0.08, 0.12, 0.85, 6),
+    lampHousingMat,
+    inkMat,
+  );
+  rMast.position.y = -0.15;
+  const rBar = addOutlinedMesh(
+    radarSpinner,
+    new THREE.BoxGeometry(2.4, 0.22, 0.14),
+    stripeMat,
+    inkMat,
+  );
+  rBar.position.y = 0.25;
+  mastGroup.add(radarSpinner);
+  group.add(mastGroup);
+
   addHeroFramingBoundsProxy(group, 12, 2.0);
 
   return {
@@ -590,9 +793,12 @@ function buildRunwayTarmacTerrain(): TerrainResult {
     group,
     atmosphere,
     update: (t) => {
-      // Subtle deterministic airfield edge light shimmer
+      // Subtle deterministic airfield edge light shimmer + rotating control radar mast
       const pulse = 0.85 + 0.15 * Math.sin(t * 2.4);
       edgeBulbMat.color.setRGB(0.96 * pulse, 0.69 * pulse, 0.25 * pulse);
+      const appPulse = 0.65 + 0.35 * Math.sin(t * 5.2);
+      appBulbMat.color.setRGB(1.0 * appPulse, 0.72 * appPulse, 0.28 * appPulse);
+      radarSpinner.rotation.y = t * 2.1;
     },
     dispose: () => disposeSeaAssetGroup(group),
   };
@@ -700,6 +906,75 @@ function buildMuddyPlainsTerrain(): TerrainResult {
     bGeo.scale(1.6, 1, 0.75);
     const berm = addOutlinedMesh(group, bGeo, bermMat, inkMat, 22);
     berm.position.set(bx, bh * 0.35, bz);
+  }
+
+  // Dirt supply road ribbon along z = 0 with twin dark tire-rut tracks (polygonOffset)
+  const mudRoadMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3529,
+    roughness: 0.96,
+    metalness: 0.02,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const mudTrackMat = new THREE.MeshStandardMaterial({
+    color: 0x2a251c,
+    roughness: 0.97,
+    metalness: 0.02,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const mudRoad = new THREE.Mesh(
+    new THREE.PlaneGeometry(58, 3.6).rotateX(-Math.PI / 2),
+    mudRoadMat,
+  );
+  mudRoad.position.set(0, 0.014, 0);
+  mudRoad.userData.excludeFromBounds = true;
+  group.add(mudRoad);
+  for (const tz of [-0.72, 0.72]) {
+    const rut = new THREE.Mesh(
+      new THREE.PlaneGeometry(58, 0.36).rotateX(-Math.PI / 2),
+      mudTrackMat,
+    );
+    rut.position.set(0, 0.016, tz);
+    rut.userData.excludeFromBounds = true;
+    group.add(rut);
+  }
+
+  // Scattered low-poly rock outcrops & distant ridge markers (outside vehicle lane / z < -18)
+  const slateRockMat = new THREE.MeshStandardMaterial({
+    color: 0x4b4c46,
+    roughness: 0.92,
+    metalness: 0.04,
+    flatShading: true,
+  });
+  const mudRand = createSeededRandom(409);
+  for (const [rx, rz, sc] of [
+    [-13.5, -6.2, 1.1],
+    [13.2, -5.8, 1.25],
+    [-14.8, 6.4, 1.0],
+    [14.2, 7.1, 1.15],
+  ] as const) {
+    const rGeo = new THREE.DodecahedronGeometry(sc, 0);
+    rGeo.scale(1.25, 0.65, 0.95);
+    const r = addOutlinedMesh(group, rGeo, slateRockMat, inkMat, 22);
+    r.position.set(rx, sc * 0.22, rz);
+    r.rotation.y = mudRand() * Math.PI * 2;
+    r.userData.excludeFromBounds = true;
+  }
+  for (const [mx, mz, mw, mh] of [
+    [-20, -24, 2.4, 3.8],
+    [-4, -29, 2.8, 4.9],
+    [13, -27, 2.5, 4.4],
+    [25, -31, 3.0, 5.2],
+  ] as const) {
+    const mGeo = new THREE.ConeGeometry(mw, mh, 5);
+    const ridge = addOutlinedMesh(group, mGeo, slateRockMat, inkMat, 22);
+    ridge.position.set(mx, mh * 0.48, mz);
+    ridge.userData.excludeFromBounds = true;
   }
 
   addHeroFramingBoundsProxy(group, 14, 2.0);

@@ -236,7 +236,7 @@ export function buildNavalMissileStrikeBeat(ctx: ActionBeatBuildContext): Action
 
   const strikeDepot = ctx.backdrop === 'fuel_tanks';
   const freighter = !strikeDepot
-    ? ctx.spawnUnit('freighter', {
+    ? ctx.spawnUnit('destroyer', {
         camo: ctx.camoB,
         flagColor: ctx.flagB,
         iffSide: 'B',
@@ -1540,7 +1540,7 @@ export function buildSubTorpedoStrikeBeat(ctx: ActionBeatBuildContext): ActionBe
   });
   ctx.addObject(sub.group);
 
-  const tanker = ctx.spawnUnit('oil_tanker', {
+  const tanker = ctx.spawnUnit('destroyer', {
     camo: ctx.camoB,
     flagColor: ctx.flagB,
     iffSide: 'B',
@@ -1906,5 +1906,479 @@ export function buildFleetNightEscapeBeat(ctx: ActionBeatBuildContext): ActionBe
     },
   };
 }
+
+// ============================================================================
+// 12. FPV_DRONE_CONVOY_STRIKE
+// ============================================================================
+
+export function buildFpvDroneConvoyStrikeBeat(ctx: ActionBeatBuildContext): ActionBeatRuntime {
+  const D = ctx.duration;
+  const seedPhase = ((ctx.seed % 67) / 67) * 0.4;
+  const lockColorB = colorStringToHex(ctx.flagB, 0xef4444);
+
+  const trucks = [0, 1, 2].map(() => {
+    const u = ctx.spawnUnit('supply_convoy_truck', {
+      camo: ctx.camoB,
+      flagColor: ctx.flagB,
+      iffSide: 'B',
+      scaleOverride: ctx.scaleOverride?.unitB,
+    });
+    ctx.addObject(u.group);
+    return u;
+  });
+
+  const drone = ctx.spawnUnit('fpv_quadcopter', {
+    camo: ctx.camoA,
+    flagColor: ctx.flagA,
+    iffSide: 'A',
+    scaleOverride: ctx.scaleOverride?.unitA,
+  });
+  ctx.addObject(drone.group);
+
+  const reticle = ctx.fx.lockReticle();
+  const expMain = ctx.fx.celExplosion();
+  const smokeCol = createCelSmokeColumn(ctx, 4, 0.54, seedPhase);
+
+  const tLock = 0.14 * D;
+  const tLaunch = 0.22 * D;
+  const tImpact = 0.6 * D;
+
+  const events: ActionTimelineEvent[] = [
+    { t: tLock, type: 'lock', label: 'FPV Optical Lock' },
+    { t: tLaunch, type: 'launch', label: 'Terminal Dive' },
+    { t: tImpact, type: 'impact', label: 'Convoy Hit' },
+    { t: tImpact, type: 'explosion', label: 'Payload Detonation' },
+  ];
+
+  const evalTruck = (idx: number, ts: number, out: THREE.Vector3) => {
+    const clamped = idx === 0 && ts > tImpact ? tImpact + (ts - tImpact) * 0.18 : ts;
+    const x = 1.6 - idx * 6.0 + clamped * 1.15;
+    const z = (idx - 1) * 0.28;
+    return out.set(x, 0, z);
+  };
+
+  const pStart = new THREE.Vector3(-9.5, 5.2, 11.8);
+  const c1 = new THREE.Vector3(-2.4, 3.8, 7.6);
+  const c2 = new THREE.Vector3(2.8, 2.2, 2.6);
+  const hitPos = new THREE.Vector3();
+  const dronePos = new THREE.Vector3();
+
+  return {
+    events,
+    cameraConfig: {
+      baseAzimuth: 0.42,
+      azimuthSweep: 0.22,
+      elevation: 0.25,
+      impactT: tImpact,
+      shakeStrength: 0.58,
+      paddingScale: 0.92,
+    },
+    update: (t, focusPoints) => {
+      focusPoints.length = 0;
+      for (let i = 0; i < trucks.length; i++) {
+        evalTruck(i, t, _p0);
+        evalTruck(i, t + 0.05, _p1);
+        orientAlongVelocity(trucks[i].group, _p0, _p1);
+        if (i === 0) {
+          const damageTilt = t >= tImpact ? smooth01((t - tImpact) / 1.4) : 0;
+          if (damageTilt > 0) {
+            trucks[i].group.rotateX(damageTilt * 0.22);
+            trucks[i].group.rotateZ(damageTilt * -0.1);
+            trucks[i].group.position.y -= damageTilt * 0.14;
+          }
+          hitPos.set(_p0.x + 0.4, 1.35, _p0.z);
+          trucks[i].animateAt(Math.min(t, tImpact), t < tImpact);
+        } else {
+          trucks[i].animateAt(t, true);
+        }
+        focusPoints.push(_p0.clone());
+      }
+
+      if (t <= tImpact) {
+        const diveProg = clamp01(t / tImpact);
+        evalTruck(0, tImpact, _p2);
+        _p2.y = 1.35;
+        evalCubicBezier(pStart, c1, c2, _p2, diveProg, dronePos);
+        evalCubicBezier(pStart, c1, c2, _p2, Math.min(1, diveProg + 0.03), _nextPos);
+        drone.group.visible = true;
+        orientAlongVelocity(drone.group, dronePos, _nextPos, -0.32 * Math.sin(diveProg * Math.PI));
+        drone.animateAt(t, true);
+        focusPoints.push(dronePos.clone());
+      } else {
+        drone.group.visible = false;
+      }
+
+      reticle.update(hitPos, t, tLock, 0.05, tImpact + 0.12, 3.8, 0xf5b041, lockColorB);
+      evalTruck(0, tImpact, _tmpPt);
+      _tmpPt.y = 1.25;
+      expMain.update(_tmpPt, t, tImpact, 2.25, 'fire');
+      smokeCol.update(hitPos, t, tImpact, 2.8, 5.2, -0.7);
+    },
+  };
+}
+
+// ============================================================================
+// 13. TEL_BALLISTIC_LAUNCH
+// ============================================================================
+
+export function buildTelBallisticLaunchBeat(ctx: ActionBeatBuildContext): ActionBeatRuntime {
+  const D = ctx.duration;
+  const seedPhase = ((ctx.seed % 53) / 53) * 0.35;
+
+  const tel = ctx.spawnUnit('ballistic_missile_tel', {
+    camo: ctx.camoA,
+    flagColor: ctx.flagA,
+    iffSide: 'A',
+    scaleOverride: ctx.scaleOverride?.unitA,
+  });
+  ctx.addObject(tel.group);
+
+  const missile = ctx.spawnUnit('cruise_missile', {
+    camo: ctx.camoA,
+    flagColor: ctx.flagA,
+    iffSide: 'A',
+    scaleOverride: (ctx.scaleOverride?.ordnance ?? 1.0) * 1.35,
+  });
+  ctx.addObject(missile.group);
+
+  const trail = ctx.fx.missileTrail(32);
+  const expBlast = ctx.fx.celExplosion();
+  const smokeGround = createCelSmokeColumn(ctx, 5, 0.65, seedPhase);
+
+  // Expanding ground ignition smoke ring seated flush at y = 0.14
+  const ringGeo = new THREE.RingGeometry(0.65, 1.0, 32);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xd8dee4,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const blastRing = new THREE.Mesh(ringGeo, ringMat);
+  blastRing.userData.excludeFromBounds = true;
+  blastRing.position.set(-2.35, 0.14, 0);
+  ctx.addObject(blastRing);
+
+  const tLock = 0.16 * D;
+  const tLaunch = 0.42 * D;
+
+  const events: ActionTimelineEvent[] = [
+    { t: tLock, type: 'lock', label: 'Erecting Canister' },
+    { t: tLaunch, type: 'launch', label: 'Ballistic Ignition' },
+    { t: tLaunch + 0.02, type: 'explosion', label: 'Ignition Plume' },
+  ];
+
+  const startWorld = new THREE.Vector3(-2.35, 5.2, 0);
+  const c1 = new THREE.Vector3(-2.1, 13.5, -0.4);
+  const c2 = new THREE.Vector3(4.5, 22.0, -3.5);
+  const apexWorld = new THREE.Vector3(16.5, 26.5, -9.5);
+  const sampledCurve = new Array(33).fill(0).map(() => new THREE.Vector3());
+  for (let i = 0; i < sampledCurve.length; i++) {
+    evalCubicBezier(startWorld, c1, c2, apexWorld, i / (sampledCurve.length - 1), sampledCurve[i]);
+  }
+  const missilePos = new THREE.Vector3();
+  const baseIgnition = new THREE.Vector3(-2.35, 0.45, 0);
+
+  return {
+    events,
+    cameraConfig: {
+      baseAzimuth: 0.45,
+      azimuthSweep: 0.2,
+      elevation: 0.24,
+      impactT: tLaunch,
+      shakeStrength: 0.56,
+      paddingScale: 0.94,
+    },
+    update: (t, focusPoints) => {
+      tel.group.position.set(0, 0, 0);
+      tel.group.rotation.set(0, 0, 0);
+      const erectU = smooth01(t / tLaunch);
+      if (tel.groundRefs?.barrel) {
+        tel.groundRefs.barrel.rotation.z = 0.12 + erectU * 1.32;
+      }
+      tel.group.updateMatrixWorld(true);
+
+      const prog = t >= tLaunch ? clamp01((t - tLaunch) / (D - tLaunch)) : 0;
+      if (t >= tLaunch) {
+        missile.group.visible = true;
+        evalCubicBezier(startWorld, c1, c2, apexWorld, prog, missilePos);
+        evalCubicBezier(startWorld, c1, c2, apexWorld, Math.min(1, prog + 0.03), _nextPos);
+        orientAlongVelocity(missile.group, missilePos, _nextPos);
+        missile.animateAt(t, true);
+        trail.update(sampledCurve, prog);
+
+        const ringAge = t - tLaunch;
+        const ringU = clamp01(ringAge / 1.8);
+        blastRing.scale.setScalar(1.2 + Math.pow(ringU, 0.55) * 9.8);
+        ringMat.opacity = Math.max(0, (1 - ringU) * 0.72);
+      } else {
+        missile.group.visible = false;
+        trail.update(sampledCurve, 0);
+        ringMat.opacity = 0;
+      }
+
+      expBlast.update(baseIgnition, t, tLaunch, 2.35, 'fire');
+      smokeGround.update(baseIgnition, t, tLaunch, 2.8, 5.2, -0.5);
+
+      focusPoints.length = 0;
+      focusPoints.push(new THREE.Vector3(0, 1.4, 0), new THREE.Vector3(-2.35, 3.8, 0));
+      if (t >= tLaunch) focusPoints.push(missilePos.clone());
+    },
+  };
+}
+
+// ============================================================================
+// 14. BRIDGE_BOMBING_RUN
+// ============================================================================
+
+export function buildBridgeBombingRunBeat(ctx: ActionBeatBuildContext): ActionBeatRuntime {
+  const D = ctx.duration;
+  const seedPhase = ((ctx.seed % 47) / 47) * 0.3;
+  const lockColorB = colorStringToHex(ctx.flagB, 0xef4444);
+
+  const bridge = ctx.spawnUnit('bridge_span', {
+    camo: ctx.camoB,
+    flagColor: ctx.flagB,
+    iffSide: 'B',
+    scaleOverride: ctx.scaleOverride?.unitB,
+  });
+  ctx.addObject(bridge.group);
+
+  const bomber = ctx.spawnUnit('stealth_bomber', {
+    camo: ctx.camoA,
+    flagColor: ctx.flagA,
+    iffSide: 'A',
+    scaleOverride: ctx.scaleOverride?.unitA,
+  });
+  ctx.addObject(bomber.group);
+
+  // 3 falling iron/glide munitions dropping along parabolic arcs onto bridge deck
+  const bombGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.68, 6);
+  bombGeo.rotateZ(-Math.PI / 2);
+  const bombMat = new THREE.MeshStandardMaterial({
+    color: 0x202830,
+    roughness: 0.6,
+    metalness: 0.3,
+    flatShading: true,
+  });
+  const bombEdge = new THREE.LineBasicMaterial({ color: DIORAMA_INK_HEX });
+  const bombs = [0, 1, 2].map(() => {
+    const g = new THREE.Mesh(bombGeo, bombMat);
+    g.add(new THREE.LineSegments(new THREE.EdgesGeometry(bombGeo, 20), bombEdge));
+    g.visible = false;
+    ctx.addObject(g);
+    return g;
+  });
+
+  const reticle = ctx.fx.lockReticle();
+  const exps = [ctx.fx.celExplosion(), ctx.fx.celExplosion(), ctx.fx.celExplosion()];
+  const smoke1 = createCelSmokeColumn(ctx, 4, 0.56, seedPhase);
+  const smoke2 = createCelSmokeColumn(ctx, 4, 0.52, seedPhase + 1.3);
+
+  const tLock = 0.14 * D;
+  const tDrop = 0.28 * D;
+  const targets = [
+    new THREE.Vector3(-3.8, 2.48, -2.5),
+    new THREE.Vector3(0.0, 2.48, -2.5),
+    new THREE.Vector3(3.8, 2.48, -2.5),
+  ];
+  const dropTimes = [tDrop, tDrop + 0.08 * D, tDrop + 0.16 * D];
+  const impactTimes = [0.46 * D, 0.56 * D, 0.66 * D];
+
+  const events: ActionTimelineEvent[] = [
+    { t: tLock, type: 'lock', label: 'Bridge Target Lock' },
+    { t: tDrop, type: 'launch', label: 'Bombs Away' },
+    { t: impactTimes[0], type: 'impact', label: 'Span Hit 1' },
+    { t: impactTimes[0], type: 'explosion', label: 'Cascade Blast 1' },
+    { t: impactTimes[1], type: 'explosion', label: 'Cascade Blast 2' },
+    { t: impactTimes[2], type: 'explosion', label: 'Cascade Blast 3' },
+  ];
+
+  const evalBomber = (ts: number, out: THREE.Vector3) => {
+    const u = clamp01(ts / D);
+    return out.set(-18.5 + u * 37.0, 6.8 + Math.sin(u * Math.PI) * 0.6, -2.5);
+  };
+
+  return {
+    events,
+    cameraConfig: {
+      baseAzimuth: 0.28,
+      azimuthSweep: 0.18,
+      elevation: 0.28,
+      impactT: impactTimes[0],
+      shakeStrength: 0.64,
+      paddingScale: 0.94,
+    },
+    update: (t, focusPoints) => {
+      bridge.group.position.set(0, 0, -2.5);
+      bridge.group.rotation.set(0, 0, 0);
+
+      evalBomber(t, _p0);
+      evalBomber(t + 0.04, _p1);
+      orientAlongVelocity(bomber.group, _p0, _p1, Math.sin(t * 0.7) * 0.08);
+      bomber.animateAt(t, true);
+
+      for (let i = 0; i < 3; i++) {
+        const dt = dropTimes[i];
+        const it = impactTimes[i];
+        if (t >= dt && t <= it) {
+          const u = (t - dt) / Math.max(0.05, it - dt);
+          evalBomber(dt, _p2);
+          _tmpPt.set(
+            THREE.MathUtils.lerp(_p2.x, targets[i].x, u),
+            THREE.MathUtils.lerp(_p2.y - 0.35, targets[i].y, u * u),
+            -2.5,
+          );
+          bombs[i].visible = true;
+          bombs[i].position.copy(_tmpPt);
+          bombs[i].rotation.z = -0.25 - u * 0.95;
+        } else {
+          bombs[i].visible = false;
+        }
+        exps[i].update(targets[i], t, it, i === 1 ? 2.65 : 2.2, 'fire');
+      }
+
+      reticle.update(targets[1], t, tLock, 0.06, impactTimes[0] + 0.1, 4.6, 0xf5b041, lockColorB);
+      smoke1.update(targets[0], t, impactTimes[0], 2.9, 5.8, -0.75);
+      smoke2.update(targets[2], t, impactTimes[2], 2.7, 5.4, -0.65);
+
+      focusPoints.length = 0;
+      focusPoints.push(targets[0].clone(), targets[2].clone(), _p0.clone());
+    },
+  };
+}
+
+// ============================================================================
+// 15. AIRFIELD_SCRAMBLE_RAID
+// ============================================================================
+
+export function buildAirfieldScrambleRaidBeat(ctx: ActionBeatBuildContext): ActionBeatRuntime {
+  const D = ctx.duration;
+  const seedPhase = ((ctx.seed % 79) / 79) * 0.4;
+  const lockColorB = colorStringToHex(ctx.flagB, 0xef4444);
+
+  const hangar = ctx.spawnUnit('airfield_hangar', {
+    camo: ctx.camoB,
+    flagColor: ctx.flagB,
+    iffSide: 'B',
+    scaleOverride: ctx.scaleOverride?.unitB,
+  });
+  ctx.addObject(hangar.group);
+
+  const plant = ctx.spawnUnit('power_plant_cooling_tower', {
+    camo: ctx.camoB,
+    flagColor: ctx.flagB,
+    iffSide: 'B',
+    scaleOverride: ctx.scaleOverride?.unitB,
+  });
+  ctx.addObject(plant.group);
+
+  const missile = ctx.spawnUnit('cruise_missile', {
+    camo: ctx.camoA,
+    flagColor: ctx.flagA,
+    iffSide: 'A',
+    scaleOverride: ctx.scaleOverride?.ordnance,
+  });
+  ctx.addObject(missile.group);
+
+  const jet = ctx.spawnUnit('fighter_jet', {
+    camo: ctx.camoA,
+    flagColor: ctx.flagA,
+    iffSide: 'A',
+    scaleOverride: ctx.scaleOverride?.unitA,
+  });
+  ctx.addObject(jet.group);
+
+  const trail = ctx.fx.missileTrail(30);
+  const reticle = ctx.fx.lockReticle();
+  const expHangar = ctx.fx.celExplosion();
+  const expPlant = ctx.fx.celExplosion();
+  const smokeHangar = createCelSmokeColumn(ctx, 5, 0.62, seedPhase);
+  const smokePlant = createCelSmokeColumn(ctx, 4, 0.58, seedPhase + 1.5);
+
+  const tLock = 0.14 * D;
+  const tLaunch = 0.22 * D;
+  const tImpact1 = 0.52 * D;
+  const tImpact2 = 0.66 * D;
+
+  const hangarHit = new THREE.Vector3(-1.8, 1.85, -3.6);
+  const plantHit = new THREE.Vector3(6.0, 2.4, -7.2);
+  const startWorld = new THREE.Vector3(-10.5, 4.4, 13.5);
+  const c1 = new THREE.Vector3(-7.4, 2.8, 5.4);
+  const c2 = new THREE.Vector3(-4.2, 2.0, -0.5);
+  const sampledCurve = new Array(31).fill(0).map(() => new THREE.Vector3());
+  for (let i = 0; i < sampledCurve.length; i++) {
+    evalCubicBezier(startWorld, c1, c2, hangarHit, i / (sampledCurve.length - 1), sampledCurve[i]);
+  }
+  const missilePos = new THREE.Vector3();
+
+  const events: ActionTimelineEvent[] = [
+    { t: tLock, type: 'lock', label: 'Airfield Radar Lock' },
+    { t: tLaunch, type: 'launch', label: 'Cruise Inbound' },
+    { t: tImpact1, type: 'impact', label: 'Hangar Direct Hit' },
+    { t: tImpact1, type: 'explosion', label: 'Primary Blast' },
+    { t: tImpact1 + 0.04, type: 'fire_start', label: 'Apron Fire' },
+    { t: tImpact2, type: 'explosion', label: 'Secondary Plant Blast' },
+  ];
+
+  const evalJet = (ts: number, out: THREE.Vector3) => {
+    const u = clamp01(ts / D);
+    const x = -14.0 + u * 29.0;
+    const y = 3.4 + Math.pow(Math.max(0, u - 0.42), 1.45) * 12.0;
+    const z = 4.2 - u * 11.5;
+    return out.set(x, y, z);
+  };
+
+  return {
+    events,
+    cameraConfig: {
+      baseAzimuth: 0.24,
+      azimuthSweep: 0.16,
+      elevation: 0.26,
+      impactT: tImpact1,
+      shakeStrength: 0.66,
+      paddingScale: 0.94,
+    },
+    update: (t, focusPoints) => {
+      hangar.group.position.set(-3.8, 0, -3.6);
+      hangar.group.rotation.set(0, 0, 0);
+      plant.group.position.set(6.2, 0, -7.2);
+      plant.group.rotation.set(0, 0, 0);
+      plant.animateAt(t, true);
+
+      evalJet(t, _p0);
+      evalJet(t + 0.04, _p1);
+      const bank = t > 0.4 * D ? -0.48 * smooth01((t - 0.4 * D) / 0.8) : -0.1;
+      orientAlongVelocity(jet.group, _p0, _p1, bank);
+      jet.animateAt(t, true);
+
+      const prog = (t - tLaunch) / (tImpact1 - tLaunch);
+      if (t >= tLaunch && t <= tImpact1) {
+        missile.group.visible = true;
+        evalCubicBezier(startWorld, c1, c2, hangarHit, prog, missilePos);
+        evalCubicBezier(startWorld, c1, c2, hangarHit, Math.min(1, prog + 0.025), _nextPos);
+        orientAlongVelocity(missile.group, missilePos, _nextPos);
+        missile.animateAt(t, true);
+        trail.update(sampledCurve, prog);
+      } else {
+        missile.group.visible = false;
+        trail.update(sampledCurve, t > tImpact1 ? 1.0 : 0.0);
+      }
+
+      reticle.update(hangarHit, t, tLock, 0.06, tImpact1 + 0.12, 4.5, 0xf5b041, lockColorB);
+      expHangar.update(hangarHit, t, tImpact1, 2.7, 'fire');
+      expPlant.update(plantHit, t, tImpact2, 2.45, 'fire');
+
+      smokeHangar.update(hangarHit, t, tImpact1, 3.0, 6.4, -0.9);
+      smokePlant.update(plantHit, t, tImpact2, 2.8, 5.8, -0.75);
+
+      focusPoints.length = 0;
+      focusPoints.push(hangarHit.clone(), plantHit.clone());
+      focusPoints.push(t >= tLaunch && t <= tImpact1 ? missilePos.clone() : _p0.clone());
+    },
+  };
+}
+
 
 
