@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/shorts/*.json'
+      - '.github/workflows/render-short.yml'
   workflow_dispatch:
     inputs:
       script_slug:
@@ -38,6 +39,7 @@ jobs:
           sudo apt-get install -y -qq ffmpeg unzip
           curl -s https://rclone.org/install.sh | sudo bash
           npm ci --prefer-offline || npm install
+          npm install --no-save playwright
           npx playwright install --with-deps chromium
 
       - name: Build Director preview bundle
