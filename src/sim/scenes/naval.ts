@@ -19,9 +19,13 @@ export function createNavalDrawers(h: Record<string, any>): Record<string, Pass3
   drawContactShadow,
   drawCountryRoundel,
   drawEnvLayer,
+  drawGroundedShadow,
+  drawImpactBloom,
   drawInterceptShatter25D,
+  drawLayeredHorizon,
   drawMastFlag,
   drawMountedFlag,
+  drawRimStroke,
   ease,
   fs,
   getDestroyerRigImages,
@@ -493,15 +497,31 @@ export function createNavalDrawers(h: Record<string, any>): Record<string, Pass3
     const isFlir = stylePreset === 'FLIR_RECON';
     const isSkiCarrier = hw.ship === 'vikrant_ski_carrier';
 
-    backdrop(s, 0.56);
-    clouds(s, 330, 5, 0.2);
+    if (isNeon || isFlir) {
+      backdrop(s, 0.56);
+      clouds(s, 330, 5, 0.2);
+    } else {
+      drawLayeredHorizon(c, 820, SCENE_W, SCENE_H, t, {
+        skyTop: '#060C16',
+        skyMid: '#102035',
+        horizonGlow: '#23405E',
+        ridgeFar: '#122234',
+        ridgeMid: '#0D1928',
+        accentColor: '#2CE8F5',
+        accentAlpha: 0.11,
+        ridgeAmplitude: 86,
+        showGround: false,
+        seed: 7.2,
+      });
+      clouds(s, 330, 5, 0.14);
+    }
 
     // Deep blue ocean surface with horizon glow and animated rolling swells
     const seaY = 820;
     const seaG = c.createLinearGradient(0, seaY, 0, SCENE_H);
-    seaG.addColorStop(0, isNeon ? '#161144' : isFlir ? '#0b1926' : '#1e3a5f');
-    seaG.addColorStop(0.45, isNeon ? '#0f0a30' : isFlir ? '#07111a' : '#122946');
-    seaG.addColorStop(1, isNeon ? '#09041d' : '#081322');
+    seaG.addColorStop(0, isNeon ? '#161144' : isFlir ? '#0b1926' : '#18324F');
+    seaG.addColorStop(0.45, isNeon ? '#0f0a30' : isFlir ? '#07111a' : '#0E2036');
+    seaG.addColorStop(1, isNeon ? '#09041d' : '#060E1B');
     c.fillStyle = seaG;
     c.fillRect(0, seaY, SCENE_W, SCENE_H - seaY);
 
@@ -689,13 +709,16 @@ export function createNavalDrawers(h: Record<string, any>): Record<string, Pass3
       }
     };
 
-    // Flanking modern gray guided-missile destroyer escorts (mid-ocean band)
+    // Flanking modern gray guided-missile destroyer escorts (mid-ocean band) + waterline shadows
+    drawGroundedShadow(c, 240 + drift * 0.5, 938, 250, 0.42);
     drawDestroyerEscort(240 + drift * 0.5, 922, 0.74, 0.02, 'DDG-108');
+    drawGroundedShadow(c, 845 + drift * 0.45, 962, 230, 0.4);
     drawDestroyerEscort(845 + drift * 0.45, 948, 0.68, 0.42, 'DDG-114');
 
     // Hero multi-layer 2.5D Aircraft Carrier centerpiece (angled flight deck, island, parked + launching jets)
     const cx = 495 + drift * 0.72;
     const cy = 1135 + Math.sin(t * 1.45) * 3.5;
+    drawGroundedShadow(c, cx, cy + 48, 740, 0.52);
     const ck = 1.06;
     const carrierHull = isNeon ? '#180d3d' : isFlir ? '#334155' : '#475569';
     const carrierSide = isNeon ? '#10082a' : isFlir ? '#1e293b' : '#334155';
@@ -803,10 +826,11 @@ export function createNavalDrawers(h: Record<string, any>): Record<string, Pass3
     drawDeckJet(-75, -54, -0.32, 0.92);
     drawDeckJet(195, -52, 0.14, 0.92);
 
-    // Multi-tier starboard Island Superstructure with radar arrays, bridge windows, lattice mast
+    // Multi-tier starboard Island Superstructure with radar arrays, bridge windows, lattice mast + rim light
     const ix = isSkiCarrier ? 18 : -48;
     poly(c, [[ix - 54, -56], [ix - 40, -148], [ix + 48, -148], [ix + 64, -56]], isNeon ? '#261a5e' : '#64748b', 3.6);
     poly(c, [[ix - 34, -148], [ix - 22, -196], [ix + 34, -196], [ix + 44, -148]], carrierHull, 3.2);
+    drawRimStroke(c, [[ix - 22, -195], [ix + 34, -195]], 'rgba(44, 232, 245, 0.68)', 1.8);
     // Bridge & flight-control glass
     rrect(c, ix - 22, -138, 56, 16, 3, th.visor, 2.2);
     rrect(c, ix - 14, -178, 36, 12, 3, th.visor, 2);
@@ -1080,17 +1104,34 @@ export function createNavalDrawers(h: Record<string, any>): Record<string, Pass3
     const { c, t, u, b, r } = s;
     const isNeon = s.stylePreset === 'BLOOD_DRAGON_NEON';
     const isFlir = s.stylePreset === 'FLIR_RECON';
-    backdrop(s, 0.56);
-    clouds(s, 360, 4, 0.18);
+    if (isNeon || isFlir) {
+      backdrop(s, 0.56);
+      clouds(s, 360, 4, 0.18);
+    } else {
+      drawLayeredHorizon(c, 1115, SCENE_W, SCENE_H, t, {
+        skyTop: '#060B14',
+        skyMid: '#0F1B2C',
+        horizonGlow: '#22364C',
+        ridgeFar: '#122030',
+        ridgeMid: '#0C1622',
+        accentColor: '#2CE8F5',
+        accentAlpha: 0.10,
+        ridgeAmplitude: 105,
+        showGround: false,
+        seed: 4.9,
+      });
+      clouds(s, 360, 4, 0.14);
+    }
     drawEnvLayer(s, 'naval', 1124, { targetHeight: 196, alpha: 0.8, seed: 1.4, parallaxSpeed: 0.08 });
     sea(s, 1115, '#133e59', '#051320', 7);
 
-    // Hero Faction A destroyer with tighter CIWS focal framing & waterline shadow
+    // Hero Faction A destroyer with tighter CIWS focal framing, waterline shadow & bow sheer rim
     const shipX = 335;
     const shipY = 1098;
     const useDestroyerRig = s.era === 'MODERN' && !isNeon && !isFlir && getDestroyerRigImages() !== null;
-    drawContactShadow(c, shipX + 10, shipY + 34, 210, 16, 0.42);
+    drawGroundedShadow(c, shipX + 10, shipY + 34, 420, 0.52);
     ship(s, b, shipX, shipY, 1.44, false, { forceDestroyer: true });
+    drawRimStroke(c, [[shipX - 180, shipY - 26], [shipX + 210, shipY - 38]], 'rgba(44, 232, 245, 0.48)', 1.8);
 
     // Strict 3-phase timing: Setup 0.0-0.25 -> CIWS tracer sweep 0.25-0.60 -> Mid-air intercept & water plume 0.60-1.0
     const isFire = u >= 0.25 && u < 0.6;
@@ -1196,7 +1237,8 @@ export function createNavalDrawers(h: Record<string, any>): Record<string, Pass3
         }
       }
     } else {
-      // Mid-air intercept fireball + oversized bloom + spinning vector debris shatter + falling ocean splash
+      // Mid-air intercept fireball + crisp impact bloom + spinning vector debris shatter + falling ocean splash
+      drawImpactBloom(c, hitX, hitY, 195, '#E23E3E', impP);
       drawInterceptShatter25D(c, hitX, hitY, impP, mAng, r.primary, r.armor, 1.18, 23, t);
       if (impP >= 0.25) {
         const wp = Math.min(0.99, (impP - 0.25) / 0.75);
@@ -1331,22 +1373,31 @@ export function createNavalDrawers(h: Record<string, any>): Record<string, Pass3
   },
   CITY_NIGHT_CURFEW_SEARCHLIGHTS(s) {
     const { c, t, u, b, r, era } = s;
-    // Patlabor 2 / Schindler's List moody occupied night avenue
-    const skyG = c.createLinearGradient(0, 0, 0, 1150);
-    skyG.addColorStop(0, '#04070e');
-    skyG.addColorStop(0.6, '#0b1220');
-    skyG.addColorStop(1, '#151e2e');
-    c.fillStyle = skyG;
-    c.fillRect(0, 0, SCENE_W, SCENE_H);
+    // Patlabor 2 moody occupied night avenue with 3-layer atmospheric horizon
+    drawLayeredHorizon(c, 1110, SCENE_W, SCENE_H, t, {
+      skyTop: '#040810',
+      skyMid: '#0B1320',
+      horizonGlow: '#1C2B3E',
+      groundTop: '#121A26',
+      groundBottom: '#06090F',
+      ridgeFar: '#0F1824',
+      ridgeMid: '#0B121C',
+      accentColor: '#F5C542',
+      accentAlpha: 0.08,
+      ridgeAmplitude: 120,
+      showGround: false,
+      seed: 8.2,
+    });
 
-    // Dark shuttered apartment canyon flanking the wet avenue (y = 390..1110)
+    // Dark shuttered apartment canyon flanking the wet avenue (y = 390..1110) with directional rim light
     skyline(s, 1110, 0.03, '#101722');
     for (const [bx, bw, bh] of [[24, 215, 650], [840, 220, 680]] as const) {
       rrect(c, bx, 1110 - bh, bw, bh, 4, '#111824', 4);
+      drawRimStroke(c, [[bx + 2, 1110 - bh + 2], [bx + bw - 2, 1110 - bh + 2]], 'rgba(44, 232, 245, 0.32)', 1.5);
       for (let wy = 1110 - bh + 44; wy < 1040; wy += 68) {
         for (let wx = bx + 26; wx < bx + bw - 36; wx += 52) {
           const isSlit = wx === bx + 78 && wy > 640 && wy < 760;
-          c.fillStyle = isSlit ? 'rgba(253, 224, 138, 0.48)' : '#070a10';
+          c.fillStyle = isSlit ? 'rgba(245, 197, 66, 0.52)' : '#070a10';
           c.fillRect(wx, wy, isSlit ? 10 : 32, 42);
         }
       }
@@ -1414,22 +1465,26 @@ export function createNavalDrawers(h: Record<string, any>): Record<string, Pass3
     }
     drawAmbientMotes(c, t, 20, '226,232,240', 480, 1190, 22, -4, 0.2);
 
-    // Defender-side quiet night patrol (zero gunfire, zero cross-faction clash!)
+    // Defender-side quiet night patrol with grounded shadows + directional rim highlight
     const curfewComb = resolveAttackerDefender(b, r, s.attackerSide ?? 'B', s.coalitionA, s.coalitionB);
     const defCurfew = curfewComb.defenderTheme;
     const patrolX = lerp(835, 675, clamp01(u * 0.65));
+    drawGroundedShadow(c, patrolX, 1144, 210, 0.6);
     if (era === 'MODERN') {
       ifv(s, defCurfew, patrolX, 1112, 0.90, true, false);
     } else {
       tank(s, defCurfew, patrolX, 1112, 0.86, true, -0.02, false);
     }
-    glowAt(c, patrolX - 88, 1086, 54, '#fef3c7', 0.78);
+    drawRimStroke(c, [[patrolX - 54, 1078], [patrolX + 54, 1078]], 'rgba(245, 197, 66, 0.48)', 1.5);
+    glowAt(c, patrolX - 88, 1086, 54, '#F5C542', 0.78);
 
     // Concrete checkpoint booth (2.8x sentry height), closed red gate bar & SAME-faction non-firing sentry
+    drawGroundedShadow(c, 144, 1172, 128, 0.58);
     rrect(c, 98, 1002, 92, 168, 4, '#1b2230', 3.5);
-    c.fillStyle = 'rgba(239, 68, 68, 0.65)';
+    drawRimStroke(c, [[100, 1003], [188, 1003]], 'rgba(208, 224, 240, 0.45)', 1.5);
+    c.fillStyle = 'rgba(226, 62, 62, 0.68)';
     c.fillRect(114, 1024, 60, 22);
-    c.strokeStyle = '#dc2626';
+    c.strokeStyle = '#E23E3E';
     c.lineWidth = 7;
     c.beginPath();
     c.moveTo(190, 1125);
@@ -1440,6 +1495,7 @@ export function createNavalDrawers(h: Record<string, any>): Record<string, Pass3
       lockedSoldierScale(era === 'MODERN' ? 'ifv' : 'tank', era === 'MODERN' ? 0.90 : 0.86),
       lockedSoldierScale('door', 168),
     );
+    drawGroundedShadow(c, 245, 1170, 44, 0.54);
     soldier(s, defCurfew, 245, 1168, sentryK, 0.0, 'rifle', false, { stance: 'idle', noFire: true });
 
     // Fine diagonal night rain streaks across frame

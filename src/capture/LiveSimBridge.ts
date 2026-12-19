@@ -13,8 +13,7 @@ import type { BeatGrade, CameraMode, Faction, FactionTheme, ScenarioId, StylePre
 export type SimThemes = Record<Faction, FactionTheme>;
 
 const SIM_STEP_DT = 1 / 60;
-const MAX_CACHE_SLOTS = 6;
-const MAX_CONTINUOUS_STEPS_PER_FRAME = 180;
+const MAX_CACHE_SLOTS = 3;
 
 interface LiveSimSlot {
   key: string;
@@ -533,16 +532,11 @@ export function renderLiveSimScene(
     if (targetSteps < slot.stepCount) {
       initializeSlot(slot);
     }
-    const rawStepsNeeded = targetSteps - slot.stepCount;
-    const stepsNeeded = Math.min(rawStepsNeeded, MAX_CONTINUOUS_STEPS_PER_FRAME);
+    const stepsNeeded = targetSteps - slot.stepCount;
     if (stepsNeeded > 0) {
       withSlotRng(slot, () => {
         for (let i = 0; i < stepsNeeded; i++) {
-          try {
-            slot.engine.update(SIM_STEP_DT);
-          } catch {
-            break;
-          }
+          slot.engine.update(SIM_STEP_DT);
           slot.stepCount += 1;
         }
       });

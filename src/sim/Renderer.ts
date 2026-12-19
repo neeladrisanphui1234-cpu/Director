@@ -1,6 +1,8 @@
 import { BattleEngine, CAMERA_PIVOT_Y, CANVAS_H, CANVAS_W, WORLD_W } from './BattleEngine';
 import { drawCountryRoundel, resolveCountryHardware } from './countryHardware';
 import { drawMastFlag, drawMountedFlag, drawTurretFlag } from './factionFlags';
+import { getKargilDynamicPalette } from './KargilLevel';
+import { getLongewalaDynamicPalette } from './LongewalaLevel';
 import {
   getDestroyerRigImages,
   getFighterAirframeImage,
@@ -289,6 +291,17 @@ export class BattleRenderer {
       };
     }
 
+    if (engine.kargilMode) {
+      const pal =
+        engine.continuousCampaignId === 'SIM_LONGEWALA_1971'
+          ? getLongewalaDynamicPalette(engine.kargilTime, s.palette)
+          : getKargilDynamicPalette(engine.kargilTime, s.palette);
+      return {
+        ...s,
+        palette: pal,
+      };
+    }
+
     return s;
   }
 
@@ -366,6 +379,11 @@ export class BattleRenderer {
   public render(ctx: CanvasRenderingContext2D, engine: BattleEngine, glitchEnabled = true): void {
     const s = this.getEffectiveScenario(engine);
     const cam = engine.camera;
+    const cw = ctx.canvas.width || CANVAS_W;
+    const ch = ctx.canvas.height || CANVAS_H;
+    const isWide = cw > ch;
+    const pivotY = isWide && engine.kargilMode ? ch * 0.42 : ch * (CAMERA_PIVOT_Y / CANVAS_H);
+    const renderZoom = isWide && engine.kargilMode ? cam.zoom * (ch / 1920) * 1.4 : cam.zoom;
 
     ctx.save();
     ctx.lineJoin = 'round';
@@ -470,15 +488,15 @@ export class BattleRenderer {
     }
 
     // Screen-space sky & horizon-aligned parallax layers
-    const horizonScreenY = CAMERA_PIVOT_Y + (s.groundBaseY - cam.y) * cam.zoom + cam.shakeY;
-    this.drawSky(ctx, s, engine.scenarioElapsed, horizonScreenY, engine.stylePreset);
-    this.drawParallaxLayers(ctx, s, cam.x, horizonScreenY, cam.zoom, engine.scenarioElapsed, engine.stylePreset);
+    const horizonScreenY = pivotY + (s.groundBaseY - cam.y) * renderZoom + cam.shakeY;
+    this.drawSky(ctx, s, engine.scenarioElapsed, horizonScreenY, engine.stylePreset, engine);
+    this.drawParallaxLayers(ctx, s, cam.x, horizonScreenY, renderZoom, engine.scenarioElapsed, engine.stylePreset, engine);
 
     // World-space camera transform
     ctx.save();
-    ctx.translate(CANVAS_W * 0.5 + cam.shakeX, CAMERA_PIVOT_Y + cam.shakeY);
+    ctx.translate(cw * 0.5 + cam.shakeX, pivotY + cam.shakeY);
     ctx.rotate(cam.shakeAngle);
-    ctx.scale(cam.zoom, cam.zoom);
+    ctx.scale(renderZoom, renderZoom);
     ctx.translate(-cam.x, -cam.y);
 
     // Ground / Ocean Channel + Persistent Battlefield Scars Decal Buffer
@@ -496,7 +514,7 @@ export class BattleRenderer {
 
     // Tactical Props
     for (const prop of engine.props) {
-      this.drawProp(ctx, prop, s);
+      this.drawProp(ctx, prop, s, engine.scenarioElapsed);
     }
 
     // Road Silhouette Cars (City Skyline)
@@ -570,12 +588,12 @@ export class BattleRenderer {
         engine.cameraMode === 'SOLDIER_RUN_RELOAD'
           ? 'rgba(5, 8, 14, 0.45)'
           : 'rgba(5, 8, 14, 0.40)';
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
 
       ctx.save();
-      ctx.translate(CANVAS_W * 0.5 + cam.shakeX, CAMERA_PIVOT_Y + cam.shakeY);
+      ctx.translate(cw * 0.5 + cam.shakeX, pivotY + cam.shakeY);
       ctx.rotate(cam.shakeAngle);
-      ctx.scale(cam.zoom, cam.zoom);
+      ctx.scale(renderZoom, renderZoom);
       ctx.translate(-cam.x, -cam.y);
 
       for (const u of heroGroundUnits) {
@@ -602,6 +620,47 @@ export class BattleRenderer {
       this.drawProjectile(ctx, p, engine);
     }
 
+    // Kargil Mode: Mirage Chin-Pod Target Designator Laser onto Pt 5060 Bunker
+    if (engine.kargilMode && engine.kargilLaser.active) {
+      const lz = engine.kargilLaser;
+      const pulseAlpha = 0.62 + 0.35 * Math.sin(lz.pulse);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(34, 211, 238, ${pulseAlpha * 0.35})`;
+      ctx.lineWidth = 7.5;
+      ctx.beginPath();
+      ctx.moveTo(lz.fromX, lz.fromY);
+      ctx.lineTo(lz.toX, lz.toY);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(110, 231, 183, ${pulseAlpha})`;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([14, 8]);
+      ctx.lineDashOffset = -lz.pulse * 6;
+      ctx.beginPath();
+      ctx.moveTo(lz.fromX, lz.fromY);
+      ctx.lineTo(lz.toX, lz.toY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.translate(lz.toX, lz.toY);
+      const lockR = 16 + Math.sin(lz.pulse * 1.4) * 3;
+      ctx.strokeStyle = `rgba(16, 185, 129, ${pulseAlpha})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(0, -lockR);
+      ctx.lineTo(lockR, 0);
+      ctx.lineTo(0, lockR);
+      ctx.lineTo(-lockR, 0);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fillStyle = '#a7f3d0';
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     this.drawShockwaves(ctx, engine);
     this.drawParticles(ctx, engine);
 
@@ -626,7 +685,7 @@ export class BattleRenderer {
       ctx,
       s,
       cam.x,
-      cam.zoom,
+      renderZoom,
       engine.scenarioElapsed,
       engine.opticsMode,
       engine.stylePreset,
@@ -639,12 +698,16 @@ export class BattleRenderer {
     // Optics / Vision Mode (TAC_COLOR | FLIR_WHOT | NVG_GREEN)
     this.applyOpticsPostPass(ctx, engine, false);
 
-    // Lower safe-zone dark vignette (pushed lower & faded in close-ups/TRENCH_POV for 15%+ breathing room)
+    // Lower safe-zone dark vignette
     const isZoomedClose = this.isZoomedCloseUp(engine);
     this.drawLowerSafeZoneWash(
       ctx,
-      isZoomedClose || engine.cameraMode === 'TRENCH_POV' ? 1640 : 1160,
-      isZoomedClose ? 0.42 : 1.0
+      isZoomedClose || engine.cameraMode === 'TRENCH_POV'
+        ? ch * 0.85
+        : engine.kargilMode
+          ? ch * 0.64
+          : ch * 0.60,
+      isZoomedClose ? 0.42 : engine.kargilMode ? 0.72 : 1.0
     );
 
     // Subtle Arma 3 gimbal brackets for close-up cameras (faded & pushed outward for clean breathing room)
@@ -687,7 +750,59 @@ export class BattleRenderer {
     // Brief scenario transition flash
     if (engine.transitionFlash > 0.01) {
       ctx.fillStyle = `rgba(6, 8, 14, ${engine.transitionFlash * 0.85})`;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
+    }
+
+    // Kargil Continuous Level Overlay: Borderless #f5c542 Caption at y=0.67H + Final Dawn End Card
+    if (engine.kargilMode) {
+      if (engine.kargilCaption) {
+        ctx.save();
+        const fontSize = Math.round(isWide ? ch * 0.036 : ch * 0.024);
+        ctx.font = `900 ${fontSize}px "Barlow Condensed", "Impact", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetY = 3;
+        ctx.strokeStyle = 'rgba(4, 7, 14, 0.96)';
+        ctx.lineWidth = Math.max(4, fontSize * 0.16);
+        ctx.strokeText(engine.kargilCaption, cw * 0.5, ch * 0.67);
+        ctx.fillStyle = '#f5c542';
+        ctx.fillText(engine.kargilCaption, cw * 0.5, ch * 0.67);
+        ctx.restore();
+      }
+
+      if (engine.kargilEndCardAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = engine.kargilEndCardAlpha;
+        const line1 = engine.kargilEndTitleLine1 || '26 JUL 1999';
+        const line2 = engine.kargilEndTitleLine2 || 'PEAKS RECLAIMED';
+        const line1Size = Math.round(isWide ? ch * 0.032 : ch * 0.021);
+        const line2Size = Math.round(isWide ? ch * 0.048 : ch * 0.031);
+        const line1Y = ch * (isWide ? 0.19 : 0.21);
+        const line2Y = line1Y + line2Size * 1.24;
+        const maxTitleW = cw * 0.86;
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+        ctx.shadowBlur = 14;
+
+        ctx.font = `800 ${line1Size}px "JetBrains Mono", "Barlow Condensed", monospace`;
+        ctx.strokeStyle = 'rgba(4, 7, 14, 0.94)';
+        ctx.lineWidth = Math.max(4, line1Size * 0.16);
+        ctx.strokeText(line1, cw * 0.5, line1Y, maxTitleW);
+        ctx.fillStyle = '#f5c542';
+        ctx.fillText(line1, cw * 0.5, line1Y, maxTitleW);
+
+        ctx.font = `900 ${line2Size}px "JetBrains Mono", "Barlow Condensed", monospace`;
+        ctx.strokeStyle = 'rgba(4, 7, 14, 0.94)';
+        ctx.lineWidth = Math.max(5, line2Size * 0.16);
+        ctx.strokeText(line2, cw * 0.5, line2Y, maxTitleW);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(line2, cw * 0.5, line2Y, maxTitleW);
+        ctx.restore();
+      }
     }
 
     ctx.restore();
@@ -699,14 +814,18 @@ export class BattleRenderer {
     time: number,
     horizonY: number,
     stylePreset: StylePreset = 'BORDERLANDS_INK',
+    engine?: BattleEngine,
   ): void {
+    const cw = ctx.canvas.width || CANVAS_W;
+    const ch = ctx.canvas.height || CANVAS_H;
+
     if (stylePreset === 'BLOOD_DRAGON_NEON') {
       const neonSky = ctx.createLinearGradient(0, 0, 0, Math.max(850, horizonY + 180));
       neonSky.addColorStop(0, '#0b0320');
       neonSky.addColorStop(0.58, '#1a063b');
       neonSky.addColorStop(1, '#4c0b5e');
       ctx.fillStyle = neonSky;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
 
       // Synthwave sun orb + glowing cyan/magenta receding horizon grid
       const sunY = Math.max(210, horizonY - 120);
@@ -717,47 +836,81 @@ export class BattleRenderer {
       ctx.save();
       ctx.fillStyle = sunGrad;
       ctx.beginPath();
-      ctx.arc(CANVAS_W * 0.5, sunY, 150, 0, Math.PI * 2);
+      ctx.arc(cw * 0.5, sunY, 150, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#1b063d';
       for (let sy = sunY + 18; sy < sunY + 145; sy += 22) {
-        ctx.fillRect(CANVAS_W * 0.5 - 160, sy, 320, 7);
+        ctx.fillRect(cw * 0.5 - 160, sy, 320, 7);
       }
       ctx.strokeStyle = 'rgba(0, 245, 255, 0.36)';
       ctx.lineWidth = 1.6;
       const gTop = Math.max(480, horizonY - 10);
       for (let row = 0; row < 10; row++) {
-        const y = gTop + Math.pow(row / 9, 1.55) * (CANVAS_H - gTop);
+        const y = gTop + Math.pow(row / 9, 1.55) * (ch - gTop);
         ctx.beginPath();
         ctx.moveTo(0, y);
-        ctx.lineTo(CANVAS_W, y);
+        ctx.lineTo(cw, y);
         ctx.stroke();
       }
       for (let col = -8; col <= 8; col++) {
         ctx.beginPath();
-        ctx.moveTo(CANVAS_W * 0.5 + col * 24, gTop);
-        ctx.lineTo(CANVAS_W * 0.5 + col * 195, CANVAS_H);
+        ctx.moveTo(cw * 0.5 + col * 24, gTop);
+        ctx.lineTo(cw * 0.5 + col * 195, ch);
         ctx.stroke();
       }
       ctx.restore();
       return;
     }
 
-    const grad = ctx.createLinearGradient(0, 0, 0, Math.max(800, horizonY + 180));
+    const grad = ctx.createLinearGradient(0, 0, 0, Math.max(ch * 0.55, horizonY + 180));
     grad.addColorStop(0, s.palette.skyTop);
     grad.addColorStop(0.55, s.palette.skyMid);
     grad.addColorStop(1, s.palette.skyBottom);
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillRect(0, 0, cw, ch);
+
+    if (engine?.kargilMode) {
+      // Twinkling alpine starfield across Beats 3-4 night climb
+      if (engine.kargilSkyNightAlpha > 0.02) {
+        ctx.save();
+        for (let i = 0; i < 64; i++) {
+          const sx = ((i * 197 + 41) % Math.max(1080, cw)) - (engine.camera.x * 0.03) % 120;
+          const wrappedX = ((sx % cw) + cw) % cw;
+          const sy = ((i * 113 + 23) % Math.max(320, Math.floor(ch * 0.52)));
+          const twinkle = 0.45 + 0.55 * Math.sin(time * (1.8 + (i % 5) * 0.4) + i * 1.3);
+          ctx.globalAlpha = engine.kargilSkyNightAlpha * twinkle * (i % 4 === 0 ? 0.92 : 0.58);
+          ctx.fillStyle = i % 5 === 0 ? '#bae6fd' : '#f8fafc';
+          ctx.beginPath();
+          ctx.arc(wrappedX, sy, i % 6 === 0 ? 2.1 : 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Dawn Golden Sun Halo rising behind Pt 5060 summit in Beat 6
+      if (engine.kargilDawnAlpha > 0.01) {
+        ctx.save();
+        const sunX = cw * 0.68;
+        const sunY = Math.max(ch * 0.25, horizonY - 110);
+        const dGrad = ctx.createRadialGradient(sunX, sunY, 12, sunX, sunY, Math.max(cw, ch) * 0.48);
+        dGrad.addColorStop(0, `rgba(254, 240, 138, ${0.62 * engine.kargilDawnAlpha})`);
+        dGrad.addColorStop(0.35, `rgba(249, 115, 22, ${0.32 * engine.kargilDawnAlpha})`);
+        dGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+        ctx.fillStyle = dGrad;
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.restore();
+      }
+      return;
+    }
 
     if (s.id === 'city_skyline') {
       // Tactical moon + amber smog horizon glow
-      const glow = ctx.createRadialGradient(780, horizonY - 120, 20, 780, horizonY - 120, 420);
+      const glow = ctx.createRadialGradient(cw * 0.72, horizonY - 120, 20, cw * 0.72, horizonY - 120, 420);
       glow.addColorStop(0, 'rgba(245, 158, 11, 0.28)');
       glow.addColorStop(0.5, 'rgba(56, 189, 248, 0.12)');
       glow.addColorStop(1, 'rgba(13, 20, 32, 0)');
       ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, CANVAS_W, Math.max(900, horizonY + 120));
+      ctx.fillRect(0, 0, cw, Math.max(900, horizonY + 120));
 
       // Sweeping anti-air searchlights from behind skyline
       ctx.save();
@@ -782,27 +935,27 @@ export class BattleRenderer {
       }
       ctx.restore();
     } else if (s.id === 'hormuz') {
-      const sunGrad = ctx.createRadialGradient(540, horizonY - 40, 25, 540, horizonY - 40, 380);
+      const sunGrad = ctx.createRadialGradient(cw * 0.5, horizonY - 40, 25, cw * 0.5, horizonY - 40, 380);
       sunGrad.addColorStop(0, 'rgba(251, 146, 60, 0.55)');
       sunGrad.addColorStop(0.45, 'rgba(249, 115, 22, 0.22)');
       sunGrad.addColorStop(1, 'rgba(15, 31, 51, 0)');
       ctx.fillStyle = sunGrad;
-      ctx.fillRect(0, 0, CANVAS_W, Math.max(900, horizonY + 100));
+      ctx.fillRect(0, 0, cw, Math.max(900, horizonY + 100));
     } else if (s.id === 'antarctica') {
       // Polar aurora shimmer ribbons
       ctx.save();
-      const auroraGrad = ctx.createLinearGradient(0, 140, CANVAS_W, 440);
+      const auroraGrad = ctx.createLinearGradient(0, 140, cw, 440);
       auroraGrad.addColorStop(0, 'rgba(34, 211, 238, 0.12)');
       auroraGrad.addColorStop(0.5, 'rgba(52, 211, 153, 0.18)');
       auroraGrad.addColorStop(1, 'rgba(56, 189, 248, 0.08)');
       ctx.fillStyle = auroraGrad;
       ctx.beginPath();
       ctx.moveTo(0, 260);
-      for (let x = 0; x <= CANVAS_W; x += 90) {
+      for (let x = 0; x <= cw; x += 90) {
         ctx.lineTo(x, 230 + Math.sin(x * 0.008 + time * 0.9) * 35);
       }
-      ctx.lineTo(CANVAS_W, 390);
-      for (let x = CANVAS_W; x >= 0; x -= 90) {
+      ctx.lineTo(cw, 390);
+      for (let x = cw; x >= 0; x -= 90) {
         ctx.lineTo(x, 350 + Math.cos(x * 0.01 - time * 0.7) * 30);
       }
       ctx.closePath();
@@ -814,13 +967,13 @@ export class BattleRenderer {
       moonGrad.addColorStop(0.35, 'rgba(245, 158, 11, 0.2)');
       moonGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
       ctx.fillStyle = moonGrad;
-      ctx.fillRect(0, 0, CANVAS_W, Math.max(800, horizonY));
+      ctx.fillRect(0, 0, cw, Math.max(800, horizonY));
     } else if (s.id === 'taiwan') {
       const coastalGlow = ctx.createRadialGradient(220, horizonY - 120, 20, 220, horizonY - 120, 420);
       coastalGlow.addColorStop(0, 'rgba(34, 211, 238, 0.3)');
       coastalGlow.addColorStop(1, 'rgba(17, 38, 54, 0)');
       ctx.fillStyle = coastalGlow;
-      ctx.fillRect(0, 0, CANVAS_W, Math.max(900, horizonY));
+      ctx.fillRect(0, 0, cw, Math.max(900, horizonY));
     }
   }
 
@@ -832,26 +985,54 @@ export class BattleRenderer {
     zoom: number,
     time: number,
     stylePreset: StylePreset = 'BORDERLANDS_INK',
+    engine?: BattleEngine,
   ): void {
+    const cw = ctx.canvas.width || CANVAS_W;
+    const ch = ctx.canvas.height || CANVAS_H;
+    const theaterMid = (engine?.worldWidth ?? WORLD_W) * 0.5;
     // 4-Layer 2.5D Parallax: (a) 0.2x far sky/horizon, (b) 0.6x midground ridges/SAMs/smoke plumes
-    const offsetFar = -(camX - WORLD_W * 0.5) * 0.2;
-    const offsetMid = -(camX - WORLD_W * 0.5) * 0.6;
+    const offsetFar = -(camX - theaterMid) * 0.2;
+    const offsetMid = -(camX - theaterMid) * 0.6;
     const base = horizonY + 45;
     const ridgeScale = Math.max(0.58, Math.min(1.15, zoom));
     const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
     const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
     const isInk = stylePreset === 'BORDERLANDS_INK';
+    const isFlir = stylePreset === 'FLIR_RECON';
+
+    const isDesertCampaign = engine?.continuousCampaignId === 'SIM_LONGEWALA_1971';
+    const farStep =
+      s.id === 'city_skyline'
+        ? 95
+        : isDesertCampaign
+          ? 210
+          : s.id === 'ladakh' || s.id === 'antarctica'
+            ? 200
+            : s.id === 'hormuz'
+              ? 240
+              : 130;
+    const farMinX = Math.floor((-offsetFar - 500) / farStep) * farStep;
+    const farMaxX = Math.ceil((-offsetFar + cw + 500) / farStep) * farStep;
 
     // Layer 1 (0.2x): Far Ridge / Skyline Silhouette & Horizon Glow Haze
     ctx.save();
     ctx.translate(offsetFar, 0);
     ctx.fillStyle = s.palette.farRidge;
     ctx.beginPath();
-    ctx.moveTo(-1400, base + 240);
+    ctx.moveTo(farMinX - 200, base + Math.max(320, ch));
 
     const farPts: Array<[number, number]> = [];
+    const alpinePeaks: Array<{
+      x: number;
+      y: number;
+      leftX: number;
+      leftY: number;
+      rightX: number;
+      rightY: number;
+      height: number;
+    }> = [];
     if (isNeon) {
-      for (let x = -1200; x <= 2600; x += 140) {
+      for (let x = farMinX; x <= farMaxX; x += 140) {
         const peakH = (135 + Math.abs(Math.sin(x * 0.019)) * 210) * ridgeScale;
         ctx.lineTo(x, base - peakH);
         farPts.push([x, base - peakH]);
@@ -859,40 +1040,122 @@ export class BattleRenderer {
         farPts.push([x + 70, base - peakH * 0.42]);
       }
     } else if (s.id === 'city_skyline') {
-      for (let x = -1200; x <= 2600; x += 95) {
+      for (let x = farMinX; x <= farMaxX; x += 95) {
         const seed = Math.abs(Math.sin(x * 0.13) * 100);
         const h = (120 + (seed % 180)) * ridgeScale;
         ctx.lineTo(x, base - h);
         ctx.lineTo(x + 74, base - h);
         ctx.lineTo(x + 74, base - 40 * ridgeScale);
       }
+    } else if (isDesertCampaign) {
+      // Sweeping Thar desert mesas & rolling wind-carved sand ridges
+      for (let x = farMinX; x <= farMaxX; x += 210) {
+        const wave = Math.sin(x * 0.008) * 34 + Math.cos(x * 0.021) * 18;
+        const crestH = (92 + wave) * ridgeScale;
+        const shoulderH = (58 + Math.sin(x * 0.015 + 1.2) * 22) * ridgeScale;
+        ctx.lineTo(x + 35, base - shoulderH);
+        ctx.lineTo(x + 115, base - crestH);
+        ctx.lineTo(x + 165, base - crestH * 0.88);
+      }
     } else if (s.id === 'ladakh' || s.id === 'antarctica') {
-      for (let x = -1200; x <= 2600; x += 170) {
-        const peakH = (165 + Math.abs(Math.cos(x * 0.017)) * 215) * ridgeScale;
-        ctx.lineTo(x, base - peakH);
-        ctx.lineTo(x + 85, base - peakH * 0.45);
+      // Irregular jagged alpine peaks with shoulders and sub-crags
+      for (let x = farMinX; x <= farMaxX; x += 200) {
+        const n1 = Math.sin(x * 0.013 + 0.4);
+        const n2 = Math.cos(x * 0.031 - 0.7);
+        const n3 = Math.sin(x * 0.067 + 1.9);
+        const peakX = x + 68 + n2 * 34;
+        const peakH = (210 + Math.abs(n1) * 175 + Math.max(0, n3) * 65) * ridgeScale;
+        const peakY = base - peakH;
+        const leftShoulderX = x + 12 + n3 * 14;
+        const leftShoulderY = base - peakH * (0.58 + 0.14 * n1);
+        const rightShoulderX = peakX + 52 + n1 * 18;
+        const rightShoulderY = base - peakH * (0.64 - 0.12 * n2);
+        const saddleX = x + 178 + n3 * 18;
+        const saddleY = base - (75 + Math.abs(n2) * 55) * ridgeScale;
+
+        ctx.lineTo(leftShoulderX, leftShoulderY);
+        ctx.lineTo(peakX, peakY);
+        ctx.lineTo(rightShoulderX, rightShoulderY);
+        ctx.lineTo(saddleX, saddleY);
+
+        alpinePeaks.push({
+          x: peakX,
+          y: peakY,
+          leftX: leftShoulderX,
+          leftY: leftShoulderY,
+          rightX: rightShoulderX,
+          rightY: rightShoulderY,
+          height: peakH,
+        });
       }
     } else if (s.id === 'hormuz') {
-      for (let x = -1200; x <= 2600; x += 240) {
+      for (let x = farMinX; x <= farMaxX; x += 240) {
         const mh = (110 + Math.abs(Math.sin(x * 0.03)) * 115) * ridgeScale;
         ctx.lineTo(x, base - mh);
         ctx.lineTo(x + 150, base - mh);
         ctx.lineTo(x + 190, base - 45);
       }
     } else {
-      for (let x = -1200; x <= 2600; x += 130) {
+      for (let x = farMinX; x <= farMaxX; x += 130) {
         ctx.lineTo(x, base - (130 + Math.sin(x * 0.01) * 70) * ridgeScale);
       }
     }
-    ctx.lineTo(2800, base + 240);
+    ctx.lineTo(farMaxX + 200, base + Math.max(320, ch));
     ctx.closePath();
     ctx.fill();
+
+    // Snow caps & sunlit alpine facets on tall jagged peaks
+    if (alpinePeaks.length > 0 && !isNeon && !isFlir) {
+      const nightAlpha = engine?.kargilSkyNightAlpha ?? 0;
+      const dawnAlpha = engine?.kargilDawnAlpha ?? 0;
+      const snowMain =
+        dawnAlpha > 0.2
+          ? '#fde68a'
+          : nightAlpha > 0.45
+            ? 'rgba(148, 163, 184, 0.46)'
+            : 'rgba(226, 232, 240, 0.86)';
+      const snowShade =
+        dawnAlpha > 0.2
+          ? 'rgba(180, 145, 165, 0.58)'
+          : nightAlpha > 0.45
+            ? 'rgba(71, 85, 105, 0.42)'
+            : 'rgba(148, 163, 184, 0.62)';
+
+      for (const pk of alpinePeaks) {
+        if (pk.height < 210 * ridgeScale) continue;
+        const capFrac = 0.34;
+        const lx = pk.x + (pk.leftX - pk.x) * capFrac;
+        const ly = pk.y + (pk.leftY - pk.y) * capFrac;
+        const rx = pk.x + (pk.rightX - pk.x) * (capFrac * 1.15);
+        const ry = pk.y + (pk.rightY - pk.y) * (capFrac * 1.15);
+        const ridgeMidX = pk.x + (rx - lx) * 0.08;
+        const ridgeMidY = Math.max(ly, ry) - 10 * ridgeScale;
+
+        // Bright snow-covered upper summit flank
+        ctx.fillStyle = snowMain;
+        ctx.beginPath();
+        ctx.moveTo(pk.x, pk.y);
+        ctx.lineTo(lx, ly);
+        ctx.lineTo(pk.x - (pk.x - lx) * 0.25, ly + 10 * ridgeScale);
+        ctx.lineTo(ridgeMidX, ridgeMidY);
+        ctx.closePath();
+        ctx.fill();
+
+        // Shaded leeward snow apron
+        ctx.fillStyle = snowShade;
+        ctx.beginPath();
+        ctx.moveTo(pk.x, pk.y);
+        ctx.lineTo(ridgeMidX, ridgeMidY);
+        ctx.lineTo(rx, ry);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
 
     if (isNeon) {
       ctx.strokeStyle = '#ff2a85';
       ctx.lineWidth = 2.4;
       ctx.stroke();
-      // Wireframe mountain triangulation grid lines
       ctx.strokeStyle = 'rgba(255, 42, 133, 0.34)';
       ctx.lineWidth = 1.2;
       for (let i = 0; i < farPts.length; i += 2) {
@@ -904,44 +1167,67 @@ export class BattleRenderer {
         ctx.lineTo(px + 95, base + 20);
         ctx.stroke();
       }
-    } else if (isInk) {
+    } else if (isInk && !isDesertCampaign) {
       ctx.strokeStyle = '#090d16';
       ctx.lineWidth = 3;
       ctx.stroke();
     }
     ctx.restore();
 
-    // Horizon atmospheric fog haze band
-    ctx.fillStyle = s.palette.fogColor;
-    ctx.fillRect(0, horizonY - 260, CANVAS_W, 340);
+    // Soft vertical horizon atmospheric mist gradient (never a hard horizontal band)
+    if (s.palette.fogColor && s.palette.fogColor !== 'rgba(0, 0, 0, 0)') {
+      const fogGrad = ctx.createLinearGradient(0, horizonY - 260, 0, horizonY + 80);
+      fogGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      fogGrad.addColorStop(0.65, s.palette.fogColor);
+      fogGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = fogGrad;
+      ctx.fillRect(0, horizonY - 260, cw, 340);
+    }
 
     // Layer 2 (0.6x): Midground Ridges, Distant SAM / Radar Silhouettes & Rising Smoke Plumes
+    const midStep = s.id === 'city_skyline' ? 120 : isDesertCampaign ? 150 : isNeon ? 110 : 95;
+    const midMinX = Math.floor((-offsetMid - 500) / midStep) * midStep;
+    const midMaxX = Math.ceil((-offsetMid + cw + 500) / midStep) * midStep;
+
     ctx.save();
     ctx.translate(offsetMid, 0);
     ctx.fillStyle = s.palette.midRidge;
     ctx.beginPath();
-    ctx.moveTo(-1700, base + 240);
+    ctx.moveTo(midMinX - 200, base + Math.max(320, ch));
     const midPts: Array<[number, number]> = [];
     if (isNeon) {
-      for (let x = -1600; x <= 2850; x += 110) {
+      for (let x = midMinX; x <= midMaxX; x += 110) {
         const y = base - (90 + Math.abs(Math.cos(x * 0.016)) * 125) * ridgeScale;
         ctx.lineTo(x, y);
         midPts.push([x, y]);
       }
     } else if (s.id === 'city_skyline') {
-      for (let x = -1600; x <= 2850; x += 120) {
+      for (let x = midMinX; x <= midMaxX; x += 120) {
         const h = (80 + Math.abs(Math.cos(x * 0.21)) * 135) * ridgeScale;
         ctx.lineTo(x, base - h);
         ctx.lineTo(x + 92, base - h);
         ctx.lineTo(x + 92, base - 25);
       }
+    } else if (isDesertCampaign) {
+      for (let x = midMinX; x <= midMaxX; x += 150) {
+        const duneY = base - (55 + Math.sin(x * 0.012 + 0.5) * 32 + Math.cos(x * 0.025) * 14) * ridgeScale;
+        ctx.lineTo(x, duneY);
+      }
+    } else if (s.id === 'ladakh' || s.id === 'antarctica') {
+      for (let x = midMinX; x <= midMaxX; x += 95) {
+        const ridgeJag =
+          92 +
+          Math.abs(Math.sin(x * 0.019 + 0.8)) * 84 +
+          Math.cos(x * 0.047) * 28;
+        ctx.lineTo(x, base - ridgeJag * ridgeScale);
+      }
     } else {
-      for (let x = -1600; x <= 2850; x += 95) {
+      for (let x = midMinX; x <= midMaxX; x += 95) {
         const y = base - (75 + Math.sin(x * 0.014 + 1.1) * 45 + Math.cos(x * 0.03) * 20) * ridgeScale;
         ctx.lineTo(x, y);
       }
     }
-    ctx.lineTo(3000, base + 240);
+    ctx.lineTo(midMaxX + 200, base + Math.max(320, ch));
     ctx.closePath();
     ctx.fill();
 
@@ -970,9 +1256,9 @@ export class BattleRenderer {
 
     // Distant midground SAM battery silhouettes & rising battlefield smoke plumes
     const plumeCount = isWarDoc ? 8 : 5;
-    for (const sx of [-780, -180, 560, 1280, 1980]) {
+    for (const sx of [-2400, -1620, -780, -180, 560, 1280, 1980, 2680, 3420]) {
+      if (sx < midMinX || sx > midMaxX) continue;
       const sy = base - 72 * ridgeScale;
-      // Distant smoke plume column (heavier graphic-novel ash/smoke in WAR_DOC_MUTED)
       for (let k = 0; k < plumeCount; k++) {
         const sp = (time * 0.18 + k * (1 / plumeCount) + Math.abs(sx) * 0.001) % 1;
         const px = sx + 32 + sp * (isWarDoc ? 88 : 45) + Math.sin(time * 0.8 + k) * 12;
@@ -987,7 +1273,6 @@ export class BattleRenderer {
         ctx.arc(px, py, rad, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Subtle distant SAM launcher + radar dome silhouette
       if (s.id !== 'hormuz' || sx < -300 || sx > 1100) {
         ctx.fillStyle = isNeon ? '#1a063b' : s.palette.nearTerrain;
         ctx.fillRect(sx - 18, sy - 14 * ridgeScale, 36, 18 * ridgeScale);
@@ -1009,7 +1294,7 @@ export class BattleRenderer {
     // Subtle city window pinpoints in midground
     if (s.id === 'city_skyline') {
       ctx.fillStyle = isNeon ? 'rgba(0, 245, 255, 0.35)' : isWarDoc ? 'rgba(245, 158, 11, 0.32)' : 'rgba(251, 191, 36, 0.22)';
-      for (let x = -1400; x <= 2600; x += 120) {
+      for (let x = midMinX; x <= midMaxX; x += 120) {
         const h = (80 + Math.abs(Math.cos(x * 0.21)) * 135) * ridgeScale;
         for (let wy = base - h + 18; wy < base - 45; wy += 24) {
           if (Math.sin(x + wy + Math.floor(time * 0.2)) > 0.15) {
@@ -1033,6 +1318,8 @@ export class BattleRenderer {
     stylePreset: StylePreset = 'BORDERLANDS_INK',
     suppressTracers = false,
   ): void {
+    const cw = ctx.canvas.width || CANVAS_W;
+    const ch = ctx.canvas.height || CANVAS_H;
     const fgOffset = -(camX - WORLD_W * 0.5) * 1.3;
     const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
     const isWarDoc = stylePreset === 'WAR_DOC_MUTED';
@@ -1042,8 +1329,8 @@ export class BattleRenderer {
     const moteCount = isWarDoc ? 28 : 18;
     for (let i = 0; i < moteCount; i++) {
       const rawX = fgOffset + i * 195 + time * (42 + (i % 4) * 18);
-      const px = ((rawX % (CANVAS_W + 160)) + (CANVAS_W + 160)) % (CANVAS_W + 160) - 80;
-      const py = 540 + ((i * 137 + Math.sin(time * 1.2 + i) * 32) % 860);
+      const px = ((rawX % (cw + 160)) + (cw + 160)) % (cw + 160) - 80;
+      const py = ch * 0.28 + ((i * 137 + Math.sin(time * 1.2 + i) * 32) % (ch * 0.55));
       const size = (2.4 + (i % 3) * (isWarDoc ? 2.2 : 1.6)) * Math.max(0.85, Math.min(1.3, zoom));
       ctx.fillStyle = isNeon
         ? i % 2 === 0 ? 'rgba(0, 245, 255, 0.36)' : 'rgba(255, 42, 133, 0.36)'
@@ -1055,15 +1342,14 @@ export class BattleRenderer {
       ctx.fill();
     }
 
-    // Foreground diagonal streaks suppressed when tracer suppression is active (real gunfire tracers render via projectiles)
     if (!suppressTracers && stylePreset === 'BLOOD_DRAGON_NEON') {
       for (let i = 0; i < 2; i++) {
         const cycle = (time * 0.55 + i * 0.45) % 1;
         if (cycle < 0.22) {
           const k = cycle / 0.22;
           const dir = i % 2 === 0 ? 1 : -1;
-          const x0 = dir > 0 ? -120 + k * (CANVAS_W + 240) : CANVAS_W + 120 - k * (CANVAS_W + 240);
-          const y0 = 640 + i * 220 - k * 80;
+          const x0 = dir > 0 ? -120 + k * (cw + 240) : cw + 120 - k * (cw + 240);
+          const y0 = ch * 0.35 + i * 220 - k * 80;
           ctx.strokeStyle = i % 2 === 0 ? 'rgba(0, 245, 255, 0.36)' : 'rgba(255, 42, 133, 0.36)';
           ctx.lineWidth = 2.2;
           ctx.beginPath();
@@ -1074,19 +1360,19 @@ export class BattleRenderer {
       }
     }
 
-    // Subtle 2.5D edge optical vignette (enhanced cleanly when NVG/FLIR active)
+    // Subtle 2.5D edge optical vignette
     const edgeAlpha = opticsMode === 'TAC_COLOR' ? 0.24 : 0.32;
-    const vig = ctx.createRadialGradient(CANVAS_W * 0.5, CAMERA_PIVOT_Y + 60, 390, CANVAS_W * 0.5, CAMERA_PIVOT_Y + 60, 1080);
+    const maxDim = Math.max(cw, ch);
+    const vig = ctx.createRadialGradient(cw * 0.5, ch * 0.42, maxDim * 0.2, cw * 0.5, ch * 0.42, maxDim * 0.65);
     vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
     vig.addColorStop(0.72, `rgba(4, 7, 14, ${edgeAlpha * 0.35})`);
     vig.addColorStop(1, `rgba(2, 4, 9, ${edgeAlpha})`);
     ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillRect(0, 0, cw, ch);
 
-    // Subtle warm-vs-cold horizon rim wash
     ctx.fillStyle = s.palette.fogColor;
     ctx.globalAlpha = 0.22;
-    ctx.fillRect(0, 0, CANVAS_W, 120);
+    ctx.fillRect(0, 0, cw, 120);
     ctx.restore();
   }
 
@@ -1097,8 +1383,9 @@ export class BattleRenderer {
     const isWarDoc = preset === 'WAR_DOC_MUTED';
     const isFlir = preset === 'FLIR_RECON';
     const step = 20;
+    const worldW = engine.worldWidth;
 
-    // Ground deep fill spanning far left/right and bottom for LOCKED_WIDE
+    // Ground deep fill spanning far left/right and bottom
     const groundGrad = ctx.createLinearGradient(0, s.groundBaseY - 20, 0, s.groundBaseY + 1200);
     groundGrad.addColorStop(0, s.palette.groundMid);
     groundGrad.addColorStop(0.18, s.palette.groundDeep);
@@ -1107,41 +1394,115 @@ export class BattleRenderer {
 
     ctx.fillStyle = groundGrad;
     ctx.beginPath();
-    ctx.moveTo(-1200, 3200);
-    ctx.lineTo(-1200, engine.getGroundY(0));
-    for (let x = 0; x <= WORLD_W; x += step) {
+    ctx.moveTo(-1400, 3200);
+    ctx.lineTo(-1400, engine.getGroundY(0));
+    for (let x = 0; x <= worldW; x += step) {
       ctx.lineTo(x, engine.getGroundY(x));
     }
-    ctx.lineTo(WORLD_W + 1200, engine.getGroundY(WORLD_W));
-    ctx.lineTo(WORLD_W + 1200, 3200);
+    ctx.lineTo(worldW + 1400, engine.getGroundY(worldW));
+    ctx.lineTo(worldW + 1400, 3200);
     ctx.closePath();
     ctx.fill();
 
-    // Top crust ribbon (Neon laser deck for Blood Dragon, cel crust otherwise)
+    // Top crust ribbon
     ctx.fillStyle = isNeon ? 'rgba(0, 245, 255, 0.24)' : s.palette.groundTop;
     ctx.beginPath();
-    ctx.moveTo(-1200, engine.getGroundY(0));
-    for (let x = 0; x <= WORLD_W; x += step) {
+    ctx.moveTo(-1400, engine.getGroundY(0));
+    for (let x = 0; x <= worldW; x += step) {
       ctx.lineTo(x, engine.getGroundY(x));
     }
-    ctx.lineTo(WORLD_W + 1200, engine.getGroundY(WORLD_W));
-    for (let x = WORLD_W; x >= 0; x -= step) {
+    ctx.lineTo(worldW + 1400, engine.getGroundY(worldW));
+    for (let x = worldW; x >= 0; x -= step) {
       ctx.lineTo(x, engine.getGroundY(x) + (isNeon ? 14 : 22));
     }
-    ctx.lineTo(-1200, engine.getGroundY(0) + (isNeon ? 14 : 22));
+    ctx.lineTo(-1400, engine.getGroundY(0) + (isNeon ? 14 : 22));
     ctx.closePath();
     ctx.fill();
 
-    // BLOOD_DRAGON_NEON: Perspective Synthwave Grid Floor across entire battlefield ground plane
-    if (isNeon) {
+    // Continuous Theater Surface Markings: Kargil NH-1A + Gwalior Runway OR Longewala Desert Track + Jalipa PSP Strip
+    if (engine.kargilMode && engine.continuousCampaignId === 'SIM_LONGEWALA_1971') {
+      // 1. Desert compacted track across Thar sector (0..1850)
+      ctx.fillStyle = '#785a3a';
+      ctx.beginPath();
+      for (let x = -200; x <= 1850; x += 20) {
+        const y = engine.getGroundY(Math.max(0, x)) - 1;
+        if (x === -200) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      for (let x = 1850; x >= -200; x -= 20) {
+        const y = engine.getGroundY(Math.max(0, x)) + 14;
+        ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // 2. Jalipa Forward Strip Steel-Plank PSP Runway Apron (3940..5320)
+      const rwY = engine.getGroundY(4600);
+      ctx.fillStyle = '#27303f';
+      ctx.fillRect(3940, rwY - 1, 1380, 16);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.72)';
+      for (let rx = 4010; rx < 5270; rx += 68) {
+        ctx.fillRect(rx, rwY + 5, 32, 3);
+      }
+      for (const lx of [3980, 4280, 4580, 4880, 5220]) {
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.9)';
+        ctx.beginPath();
+        ctx.arc(lx, rwY - 3, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (engine.kargilMode) {
+      // 1. NH-1A Highway asphalt ribbon hugging sloped valley terrain
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      for (let x = -200; x <= 1860; x += 20) {
+        const y = engine.getGroundY(Math.max(0, x)) - 1;
+        if (x === -200) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      for (let x = 1860; x >= -200; x -= 20) {
+        const y = engine.getGroundY(Math.max(0, x)) + 16;
+        ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Dashed highway center line
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.78)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([28, 22]);
+      ctx.beginPath();
+      for (let x = 20; x <= 1820; x += 25) {
+        const y = engine.getGroundY(x) + 7;
+        if (x === 20) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 2. Gwalior Forward Base Concrete Runway Apron
+      const rwY = engine.getGroundY(4600);
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(3940, rwY - 1, 1400, 18);
+      ctx.fillStyle = '#e2e8f0';
+      for (let rx = 4020; rx < 5280; rx += 64) {
+        ctx.fillRect(rx, rwY + 6, 34, 3.5);
+      }
+      // Runway amber threshold beacons
+      for (const lx of [3980, 4240, 4560, 4880, 5240]) {
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.85)';
+        ctx.beginPath();
+        ctx.arc(lx, rwY - 3, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (isNeon) {
       ctx.save();
       ctx.strokeStyle = 'rgba(0, 245, 255, 0.34)';
       ctx.lineWidth = 1.6;
       for (let d = 1; d <= 9; d++) {
         const depth = Math.pow(d / 9, 1.55) * 420;
         ctx.beginPath();
-        for (let x = -800; x <= WORLD_W + 800; x += 60) {
-          const cx = Math.max(0, Math.min(WORLD_W, x));
+        for (let x = -800; x <= worldW + 800; x += 60) {
+          const cx = Math.max(0, Math.min(worldW, x));
           const gy = engine.getGroundY(cx) + depth;
           if (x === -800) ctx.moveTo(x, gy);
           else ctx.lineTo(x, gy);
@@ -1149,19 +1510,19 @@ export class BattleRenderer {
         ctx.stroke();
       }
       ctx.strokeStyle = 'rgba(255, 42, 133, 0.38)';
-      for (let x = -800; x <= WORLD_W + 800; x += 110) {
-        const cx = Math.max(0, Math.min(WORLD_W, x));
+      for (let x = -800; x <= worldW + 800; x += 110) {
+        const cx = Math.max(0, Math.min(worldW, x));
         const gy = engine.getGroundY(cx);
         ctx.beginPath();
         ctx.moveTo(x, gy);
-        ctx.lineTo(x + (x - WORLD_W * 0.5) * 0.42, gy + 420);
+        ctx.lineTo(x + (x - worldW * 0.5) * 0.42, gy + 420);
         ctx.stroke();
       }
       ctx.restore();
     }
 
     // Ocean channel surface & animated waves in Hormuz / Taiwan Strait
-    if (s.hasOceanChannel) {
+    if (s.hasOceanChannel && !engine.kargilMode) {
       const startX = s.id === 'hormuz' ? 820 : -1400;
       const endX = s.id === 'hormuz' ? 2780 : 1140;
       const waterY = s.groundBaseY + 12;
@@ -1199,28 +1560,29 @@ export class BattleRenderer {
       }
     }
 
-    // Multi-Zone Terrain Markers: Zone A Forward Airbase tarmac strip (120..840) & Zone D Radar Hill pad (2780..3460)
-    if (s.id !== 'taiwan') {
-      const airbaseY = engine.getGroundY(460);
-      ctx.fillStyle = isNeon ? '#1a063b' : '#1e293b';
-      ctx.fillRect(100, airbaseY + 1, 740, 14);
-      ctx.fillStyle = isNeon ? '#00f5ff' : isWarDoc ? 'rgba(245, 158, 11, 0.65)' : 'rgba(248, 250, 252, 0.55)';
-      for (let rx = 140; rx < 810; rx += 75) {
-        ctx.fillRect(rx, airbaseY + 5, 38, 3);
+    // Multi-Zone Terrain Markers (Standard scenarios only)
+    if (!engine.kargilMode) {
+      if (s.id !== 'taiwan') {
+        const airbaseY = engine.getGroundY(460);
+        ctx.fillStyle = isNeon ? '#1a063b' : '#1e293b';
+        ctx.fillRect(100, airbaseY + 1, 740, 14);
+        ctx.fillStyle = isNeon ? '#00f5ff' : isWarDoc ? 'rgba(245, 158, 11, 0.65)' : 'rgba(248, 250, 252, 0.55)';
+        for (let rx = 140; rx < 810; rx += 75) {
+          ctx.fillRect(rx, airbaseY + 5, 38, 3);
+        }
       }
-    }
-    const radarPadY = engine.getGroundY(3150);
-    ctx.fillStyle = isNeon ? '#24094f' : isFlir ? '#334155' : '#273244';
-    ctx.fillRect(2840, radarPadY - 2, 580, 12);
+      const radarPadY = engine.getGroundY(3150);
+      ctx.fillStyle = isNeon ? '#24094f' : isFlir ? '#334155' : '#273244';
+      ctx.fillRect(2840, radarPadY - 2, 580, 12);
 
-    // City Skyline asphalt road markings
-    if (s.id === 'city_skyline') {
-      ctx.fillStyle = isNeon ? '#13052b' : '#1e293b';
-      ctx.fillRect(-1200, s.groundBaseY + 2, WORLD_W + 2400, 26);
-      ctx.fillStyle = isNeon ? 'rgba(255, 42, 133, 0.85)' : 'rgba(250, 204, 21, 0.72)';
-      for (let x = 40; x < WORLD_W - 40; x += 90) {
-        const gy = engine.getGroundY(x);
-        ctx.fillRect(x, gy + 12, 46, 4.5);
+      if (s.id === 'city_skyline') {
+        ctx.fillStyle = isNeon ? '#13052b' : '#1e293b';
+        ctx.fillRect(-1200, s.groundBaseY + 2, worldW + 2400, 26);
+        ctx.fillStyle = isNeon ? 'rgba(255, 42, 133, 0.85)' : 'rgba(250, 204, 21, 0.72)';
+        for (let x = 40; x < worldW - 40; x += 90) {
+          const gy = engine.getGroundY(x);
+          ctx.fillRect(x, gy + 12, 46, 4.5);
+        }
       }
     }
 
@@ -1231,7 +1593,7 @@ export class BattleRenderer {
       for (let band = 0; band < 3; band++) {
         ctx.beginPath();
         const depth = 72 + band * 95;
-        for (let x = 0; x <= WORLD_W; x += 60) {
+        for (let x = 0; x <= worldW; x += 60) {
           const y = engine.getGroundY(x) + depth + Math.sin(x * 0.015 + band * 2) * 14;
           if (x === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
@@ -1244,10 +1606,10 @@ export class BattleRenderer {
     ctx.strokeStyle = isNeon ? '#00f5ff' : this.getStyleInk(preset);
     ctx.lineWidth = isWarDoc ? 3.0 : isNeon ? 3.8 : 5.0;
     ctx.beginPath();
-    for (let x = -1200; x <= WORLD_W + 1200; x += step) {
-      const cx = Math.max(0, Math.min(WORLD_W, x));
+    for (let x = -1400; x <= worldW + 1400; x += step) {
+      const cx = Math.max(0, Math.min(worldW, x));
       const y = engine.getGroundY(cx);
-      if (x === -1200) ctx.moveTo(x, y);
+      if (x === -1400) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
@@ -1464,7 +1826,7 @@ export class BattleRenderer {
     }
   }
 
-  private drawProp(ctx: CanvasRenderingContext2D, p: TerrainProp, s: ScenarioConfig): void {
+  private drawProp(ctx: CanvasRenderingContext2D, p: TerrainProp, s: ScenarioConfig, timeSec = 0): void {
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.scale(p.flip ? -p.scale : p.scale, p.scale);
@@ -1556,6 +1918,146 @@ export class BattleRenderer {
       ctx.beginPath();
       ctx.arc(-4, -14, 10, 0, Math.PI * 2);
       ctx.fill();
+    } else if (p.kind === 'hangar') {
+      const doorOpen = Math.max(0, Math.min(1, p.stateValue ?? 0));
+      // Warm tactical interior glow inside open blast hangar bay
+      const glow = ctx.createRadialGradient(0, -34, 8, 24, -34, 98);
+      glow.addColorStop(0, `rgba(251, 191, 36, ${0.28 + doorOpen * 0.42})`);
+      glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(-75, -72, 165, 74);
+
+      // Blast-resistant arched hangar shell
+      ctx.fillStyle = '#273244';
+      ctx.beginPath();
+      ctx.moveTo(-88, 2);
+      ctx.lineTo(-82, -52);
+      ctx.quadraticCurveTo(0, -96, 82, -52);
+      ctx.lineTo(88, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Reinforced concrete interior bay recess
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-62, -54, 124, 54);
+      ctx.strokeRect(-62, -54, 124, 54);
+
+      // Sliding armored blast doors
+      const slide = doorOpen * 54;
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-62, -54, Math.max(8, 62 - slide), 54);
+      ctx.strokeRect(-62, -54, Math.max(8, 62 - slide), 54);
+      ctx.fillRect(slide, -54, Math.max(8, 62 - slide), 54);
+      ctx.strokeRect(slide, -54, Math.max(8, 62 - slide), 54);
+
+      // Amber warning roof beacon
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(0, -76, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (p.kind === 'radar_dish') {
+      const sweep = Math.sin(p.stateValue ?? 0);
+      // Steel lattice tower pedestal
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.moveTo(-18, 2);
+      ctx.lineTo(-10, -44);
+      ctx.lineTo(10, -44);
+      ctx.lineTo(18, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Lattice bracing
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-14, -14);
+      ctx.lineTo(12, -28);
+      ctx.moveTo(14, -14);
+      ctx.lineTo(-12, -28);
+      ctx.stroke();
+
+      // Sweeping parabolic dish
+      ctx.save();
+      ctx.translate(0, -56);
+      ctx.scale(Math.max(0.28, Math.abs(sweep) * 0.72 + 0.28), 1);
+      ctx.lineWidth = 3;
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 26, 18, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(4, -2, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (p.kind === 'flag_pole') {
+      const hoist = Math.max(0.08, Math.min(1, p.stateValue ?? 1));
+      const mastH = 112;
+      // Stone cairn plinth at summit
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.moveTo(-18, 2);
+      ctx.lineTo(-12, -12);
+      ctx.lineTo(12, -12);
+      ctx.lineTo(18, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Brushed steel flagstaff
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(-2.5, -mastH, 5, mastH - 10);
+      ctx.strokeRect(-2.5, -mastH, 5, mastH - 10);
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(0, -mastH - 2, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Waving Indian Tricolor Flag sliding up mast smoothly via hoist [0..1]
+      const flagTopY = -28 - (mastH - 42) * hoist;
+      const flagW = 46;
+      const flagH = 27;
+      const stripeH = flagH / 3;
+      const wavePhase = (p.id * 0.7) + timeSec * 5.2 + hoist * 2.5;
+      const wOff1 = Math.sin(wavePhase) * 2.6;
+      const wOff2 = Math.cos(wavePhase * 1.3) * 3.6;
+
+      const drawBand = (y0: number, color: string) => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(2.5, y0);
+        ctx.quadraticCurveTo(2.5 + flagW * 0.45, y0 + wOff1, 2.5 + flagW, y0 + wOff2);
+        ctx.lineTo(2.5 + flagW, y0 + stripeH + wOff2);
+        ctx.quadraticCurveTo(2.5 + flagW * 0.45, y0 + stripeH + wOff1, 2.5, y0 + stripeH);
+        ctx.closePath();
+        ctx.fill();
+      };
+      drawBand(flagTopY, '#FF9933');
+      drawBand(flagTopY + stripeH, '#FFFFFF');
+      drawBand(flagTopY + stripeH * 2, '#138808');
+
+      // Ashoka Chakra center wheel
+      ctx.strokeStyle = '#1e3a8a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(2.5 + flagW * 0.5, flagTopY + stripeH * 1.5 + wOff1 * 0.65, 3.6, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Comic outer outline around flag silhouette
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(2.5, flagTopY);
+      ctx.quadraticCurveTo(2.5 + flagW * 0.45, flagTopY + wOff1, 2.5 + flagW, flagTopY + wOff2);
+      ctx.lineTo(2.5 + flagW, flagTopY + flagH + wOff2);
+      ctx.quadraticCurveTo(2.5 + flagW * 0.45, flagTopY + flagH + wOff1, 2.5, flagTopY + flagH);
+      ctx.closePath();
+      ctx.stroke();
     }
 
     ctx.restore();
@@ -3207,7 +3709,10 @@ export class BattleRenderer {
     const isFlir = preset === 'FLIR_RECON';
     const ink = this.getStyleInk(preset);
     ctx.save();
-    const climbTilt = Math.max(-0.28, Math.min(0.28, u.vy * 0.0022));
+    const climbTilt =
+      u.customTilt !== undefined
+        ? u.customTilt
+        : Math.max(-0.28, Math.min(0.28, u.vy * 0.0022));
     ctx.rotate(climbTilt);
     ctx.scale(u.facing, 1);
 
@@ -3262,6 +3767,9 @@ export class BattleRenderer {
           ctx.restore();
         }
         drawCountryRoundel(ctx, hw, -10, 0, 4.0);
+        if (u.carriedOrdnance === 'lgb_paveway') {
+          this.drawAttachedPavewayLgb(ctx, ink);
+        }
         if (u.muzzleFlashTimer > 0) {
           this.drawMuzzleCone(ctx, 28, 6, 20, '#fef08a');
         }
@@ -3491,10 +3999,58 @@ export class BattleRenderer {
     ctx.lineTo(24, -10.5);
     ctx.stroke();
 
+    if (u.carriedOrdnance === 'lgb_paveway') {
+      this.drawAttachedPavewayLgb(ctx, ink);
+    }
+
     if (u.muzzleFlashTimer > 0) {
       this.drawMuzzleCone(ctx, 34, 7, 22, isNeon ? pal.tracer : '#fef08a');
     }
 
+    ctx.restore();
+  }
+
+  private drawAttachedPavewayLgb(ctx: CanvasRenderingContext2D, ink: string): void {
+    ctx.save();
+    // Pylon strut anchoring centerline LGB to fuselage belly
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2;
+    ctx.fillRect(-5, 7, 14, 9);
+    ctx.strokeRect(-5, 7, 14, 9);
+
+    ctx.translate(2, 17.5);
+    // Olive-drab Paveway II bomb body
+    ctx.fillStyle = '#4d5d3b';
+    ctx.beginPath();
+    ctx.roundRect(-14, -3.5, 24, 7, 2);
+    ctx.fill();
+    ctx.stroke();
+    // Rear cruciform stabilizing fins
+    ctx.fillStyle = '#64748b';
+    ctx.beginPath();
+    ctx.moveTo(-14, -3.5);
+    ctx.lineTo(-19, -6.5);
+    ctx.lineTo(-11, -3.5);
+    ctx.moveTo(-14, 3.5);
+    ctx.lineTo(-19, 6.5);
+    ctx.lineTo(-11, 3.5);
+    ctx.stroke();
+    // Yellow warhead band + laser seeker nose + cyan seeker dome
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(3, -3.2, 3, 6.4);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(10, -2.8);
+    ctx.lineTo(16, 0);
+    ctx.lineTo(10, 2.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#22d3ee';
+    ctx.beginPath();
+    ctx.arc(15, 0, 1.8, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -3876,6 +4432,48 @@ export class BattleRenderer {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(-4, -0.9, 16, 1.8);
       }
+    } else if (p.kind === 'lgb_bomb') {
+      // Laser-guided Paveway II bomb nose-pitched strictly along atan2(vy, vx)
+      ctx.fillStyle = '#4d5d3b';
+      ctx.beginPath();
+      ctx.roundRect(-16, -4.5, 26, 9, 2.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cruciform tail fins + forward control canards
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.moveTo(-15, -4.5);
+      ctx.lineTo(-22, -9.5);
+      ctx.lineTo(-10, -4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-15, 4.5);
+      ctx.lineTo(-22, 9.5);
+      ctx.lineTo(-10, 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Yellow explosive collar band
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(3, -4, 3.8, 8);
+
+      // Paveway nose cone + emerald/cyan laser seeker glint
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.moveTo(10, -3.5);
+      ctx.lineTo(20, 0);
+      ctx.lineTo(10, 3.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath();
+      ctx.arc(18.5, 0, 2.4, 0, Math.PI * 2);
+      ctx.fill();
     } else {
       ctx.fillStyle = isNeon ? theme.tracer : p.kind === 'mortar' ? '#f59e0b' : '#fef08a';
       ctx.beginPath();
@@ -7618,15 +8216,17 @@ export class BattleRenderer {
   ): void {
     const hasSplit = typeof exactShiftPx === 'number' && exactShiftPx > 0;
     if (typeof document === 'undefined' || (!hasSplit && amount <= 0.02)) return;
-    const w = CANVAS_W >> 1;
-    const h = CANVAS_H >> 1;
+    const cw = ctx.canvas.width || CANVAS_W;
+    const ch = ctx.canvas.height || CANVAS_H;
+    const w = cw >> 1;
+    const h = ch >> 1;
 
-    if (!this.fxBaseCanvas) {
+    if (!this.fxBaseCanvas || this.fxBaseCanvas.width !== w || this.fxBaseCanvas.height !== h) {
       this.fxBaseCanvas = document.createElement('canvas');
       this.fxBaseCanvas.width = w;
       this.fxBaseCanvas.height = h;
     }
-    if (!this.fxTintCanvas) {
+    if (!this.fxTintCanvas || this.fxTintCanvas.width !== w || this.fxTintCanvas.height !== h) {
       this.fxTintCanvas = document.createElement('canvas');
       this.fxTintCanvas.width = w;
       this.fxTintCanvas.height = h;
@@ -7654,7 +8254,7 @@ export class BattleRenderer {
     tintCtx.globalCompositeOperation = 'multiply';
     tintCtx.fillStyle = '#ff2a2a';
     tintCtx.fillRect(0, 0, w, h);
-    ctx.drawImage(this.fxTintCanvas, -shiftX, -shiftY, CANVAS_W, CANVAS_H);
+    ctx.drawImage(this.fxTintCanvas, -shiftX, -shiftY, cw, ch);
 
     // Cyan channel split shifted right
     tintCtx.globalCompositeOperation = 'source-over';
@@ -7663,7 +8263,7 @@ export class BattleRenderer {
     tintCtx.globalCompositeOperation = 'multiply';
     tintCtx.fillStyle = '#00e5ff';
     tintCtx.fillRect(0, 0, w, h);
-    ctx.drawImage(this.fxTintCanvas, shiftX, shiftY, CANVAS_W, CANVAS_H);
+    ctx.drawImage(this.fxTintCanvas, shiftX, shiftY, cw, ch);
 
     tintCtx.globalCompositeOperation = 'source-over';
     ctx.restore();
@@ -7740,12 +8340,14 @@ export class BattleRenderer {
     startY: number,
     intensity = 1.0
   ): void {
-    const grad = ctx.createLinearGradient(0, startY, 0, CANVAS_H);
+    const cw = ctx.canvas.width || CANVAS_W;
+    const ch = ctx.canvas.height || CANVAS_H;
+    const grad = ctx.createLinearGradient(0, startY, 0, ch);
     grad.addColorStop(0, 'rgba(6, 8, 14, 0)');
     grad.addColorStop(0.35, `rgba(6, 8, 14, ${0.45 * intensity})`);
     grad.addColorStop(1, `rgba(5, 7, 12, ${0.92 * intensity})`);
     ctx.fillStyle = grad;
-    ctx.fillRect(0, startY, CANVAS_W, CANVAS_H - startY);
+    ctx.fillRect(0, startY, cw, ch - startY);
   }
 
   /** Subtle Arma 3 gimbal HUD brackets for close-up camera modes (faded & pushed outward for 15%+ breathing room) */
@@ -8783,19 +9385,20 @@ export class BattleRenderer {
     ctx.restore();
   }
 
-  /** FX Layer 5: Persistent Battlefield Scars Offscreen Decal Buffer (2400px wide, stamped once) */
+  /** FX Layer 5: Persistent Battlefield Scars Offscreen Decal Buffer (scales cleanly up to 9200px theater) */
   private syncAndDrawDecalLayer(
     ctx: CanvasRenderingContext2D,
     engine: BattleEngine,
     drawToCtx = true
   ): void {
     if (typeof document === 'undefined') return;
-    const decalTopY = engine.scenario.groundBaseY - 120;
-    const decalH = 460;
+    const decalTopY = engine.scenario.groundBaseY - 220;
+    const decalH = 560;
+    const targetW = Math.max(WORLD_W, engine.worldWidth);
 
-    if (!this.decalCanvas) {
+    if (!this.decalCanvas || this.decalCanvas.width !== targetW || this.decalCanvas.height !== decalH) {
       this.decalCanvas = document.createElement('canvas');
-      this.decalCanvas.width = WORLD_W;
+      this.decalCanvas.width = targetW;
       this.decalCanvas.height = decalH;
     }
 
@@ -8803,13 +9406,13 @@ export class BattleRenderer {
     if (!dCtx) return;
 
     if (this.syncedDecalGen !== engine.decalGeneration) {
-      dCtx.clearRect(0, 0, WORLD_W, decalH);
+      dCtx.clearRect(0, 0, targetW, decalH);
       this.syncedDecalGen = engine.decalGeneration;
     }
 
     if (engine.pendingDecals.length > 0) {
       for (const d of engine.pendingDecals) {
-        const lx = Math.max(0, Math.min(WORLD_W, d.x));
+        const lx = Math.max(0, Math.min(targetW, d.x));
         const ly = Math.max(10, Math.min(decalH - 10, d.y - decalTopY));
 
         if (d.kind === 'tread') {
@@ -8961,6 +9564,8 @@ export class BattleRenderer {
     const preset = engine.stylePreset;
 
     if (preset === 'BORDERLANDS_INK') {
+      const cw = ctx.canvas.width || CANVAS_W;
+      const ch = ctx.canvas.height || CANVAS_H;
       // Comic halftone dot vignette accents in upper sky & corners (cached 16x16 pattern)
       if (!this.halftonePattern && typeof document !== 'undefined') {
         const hc = document.createElement('canvas');
@@ -8980,40 +9585,46 @@ export class BattleRenderer {
         ctx.save();
         ctx.globalAlpha = 0.34;
         ctx.fillStyle = this.halftonePattern;
-        ctx.fillRect(0, 0, CANVAS_W, 240);
-        ctx.fillRect(0, CANVAS_H - 220, CANVAS_W, 220);
+        ctx.fillRect(0, 0, cw, 220);
+        ctx.fillRect(0, ch - 200, cw, 200);
         ctx.restore();
       }
       return;
     }
+
+    const cw = ctx.canvas.width || CANVAS_W;
+    const ch = ctx.canvas.height || CANVAS_H;
+    const isWide = cw > ch;
+    const pivotY = isWide ? ch * 0.42 : CAMERA_PIVOT_Y;
+    const renderZoom = engine.camera.zoom * (isWide ? (ch / 1920) * 1.4 : 1);
 
     if (preset === 'WAR_DOC_MUTED') {
       ctx.save();
       ctx.globalCompositeOperation = 'saturation';
       ctx.globalAlpha = 0.42;
       ctx.fillStyle = '#808080';
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
 
       // Warm tungsten/amber documentary highlight wash + soft film vignette
       ctx.globalCompositeOperation = 'screen';
       ctx.globalAlpha = 0.12;
       ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
 
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       const docVig = ctx.createRadialGradient(
-        CANVAS_W * 0.5,
-        CANVAS_H * 0.48,
-        360,
-        CANVAS_W * 0.5,
-        CANVAS_H * 0.48,
-        1040,
+        cw * 0.5,
+        ch * 0.48,
+        Math.min(cw, ch) * 0.34,
+        cw * 0.5,
+        ch * 0.48,
+        Math.max(cw, ch) * 0.58,
       );
       docVig.addColorStop(0, 'rgba(15, 23, 42, 0)');
       docVig.addColorStop(1, 'rgba(15, 23, 42, 0.44)');
       ctx.fillStyle = docVig;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
       ctx.restore();
       return;
     }
@@ -9022,14 +9633,14 @@ export class BattleRenderer {
       const cam = engine.camera;
       // Neon rim halos around active combat units
       ctx.save();
-      ctx.translate(CANVAS_W * 0.5 + cam.shakeX, CAMERA_PIVOT_Y + cam.shakeY);
+      ctx.translate(cw * 0.5 + cam.shakeX, pivotY + cam.shakeY);
       ctx.rotate(cam.shakeAngle);
-      ctx.scale(cam.zoom, cam.zoom);
-      ctx.translate(-cam.x, isBirdsEye ? -CAMERA_PIVOT_Y : -cam.y);
+      ctx.scale(renderZoom, renderZoom);
+      ctx.translate(-cam.x, isBirdsEye ? -pivotY : -cam.y);
       ctx.globalCompositeOperation = 'lighter';
       for (const u of engine.units) {
         if (!u.alive) continue;
-        const uy = isBirdsEye ? CAMERA_PIVOT_Y : u.y - 22;
+        const uy = isBirdsEye ? pivotY : u.y - 22;
         const rimColor = u.faction === 'blue' ? 'rgba(0, 245, 255, 0.24)' : 'rgba(255, 42, 133, 0.26)';
         ctx.fillStyle = rimColor;
         ctx.beginPath();
@@ -9041,21 +9652,21 @@ export class BattleRenderer {
       // Subtle CRT scanlines + cyan/magenta rim vignette
       ctx.save();
       ctx.fillStyle = 'rgba(11, 3, 32, 0.24)';
-      for (let sy = 0; sy < CANVAS_H; sy += 5) {
-        ctx.fillRect(0, sy, CANVAS_W, 1.5);
+      for (let sy = 0; sy < ch; sy += 5) {
+        ctx.fillRect(0, sy, cw, 1.5);
       }
       const neonVig = ctx.createRadialGradient(
-        CANVAS_W * 0.5,
-        CANVAS_H * 0.46,
-        380,
-        CANVAS_W * 0.5,
-        CANVAS_H * 0.46,
-        1040,
+        cw * 0.5,
+        ch * 0.46,
+        Math.min(cw, ch) * 0.35,
+        cw * 0.5,
+        ch * 0.46,
+        Math.max(cw, ch) * 0.58,
       );
       neonVig.addColorStop(0, 'rgba(11, 3, 32, 0)');
       neonVig.addColorStop(1, 'rgba(255, 42, 133, 0.18)');
       ctx.fillStyle = neonVig;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
       ctx.restore();
       return;
     }
@@ -9064,13 +9675,13 @@ export class BattleRenderer {
       const cam = engine.camera;
       // Amber + White-Hot thermal heat bloom around active engines/muzzles/units
       ctx.save();
-      ctx.translate(CANVAS_W * 0.5 + cam.shakeX, CAMERA_PIVOT_Y + cam.shakeY);
+      ctx.translate(cw * 0.5 + cam.shakeX, pivotY + cam.shakeY);
       ctx.rotate(cam.shakeAngle);
-      ctx.scale(cam.zoom, cam.zoom);
-      ctx.translate(-cam.x, isBirdsEye ? -CAMERA_PIVOT_Y : -cam.y);
+      ctx.scale(renderZoom, renderZoom);
+      ctx.translate(-cam.x, isBirdsEye ? -pivotY : -cam.y);
       for (const u of engine.units) {
         if (!u.alive) continue;
-        const uy = isBirdsEye ? CAMERA_PIVOT_Y : u.y - 18;
+        const uy = isBirdsEye ? pivotY : u.y - 18;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.fillStyle = 'rgba(255, 176, 32, 0.34)';
@@ -9089,8 +9700,8 @@ export class BattleRenderer {
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 176, 32, 0.58)';
       ctx.lineWidth = 1.6;
-      const rcx = CANVAS_W * 0.5;
-      const rcy = CAMERA_PIVOT_Y;
+      const rcx = cw * 0.5;
+      const rcy = pivotY;
       ctx.beginPath();
       ctx.arc(rcx, rcy, 88, 0, Math.PI * 2);
       ctx.moveTo(rcx - 130, rcy);
@@ -9116,29 +9727,34 @@ export class BattleRenderer {
     if (mode === 'TAC_COLOR') return;
 
     const cam = engine.camera;
+    const cw = ctx.canvas.width || CANVAS_W;
+    const ch = ctx.canvas.height || CANVAS_H;
+    const isWide = cw > ch;
+    const pivotY = isWide ? ch * 0.42 : CAMERA_PIVOT_Y;
+    const renderZoom = cam.zoom * (isWide ? (ch / 1920) * 1.4 : 1);
 
     if (mode === 'FLIR_WHOT') {
       // 1. Cold #0a0e14 desaturated terrain/sky base (zero getImageData!)
       ctx.save();
       ctx.globalCompositeOperation = 'saturation';
       ctx.fillStyle = '#808080';
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
 
       ctx.globalCompositeOperation = 'multiply';
       ctx.fillStyle = '#243042';
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
 
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = 'rgba(10, 14, 20, 0.32)';
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
       ctx.restore();
 
       // 2. White-Hot Thermal Overlays (#ffffff / #ffaa33) for hot engines, barrels, plumes, troops
       ctx.save();
-      ctx.translate(CANVAS_W * 0.5 + cam.shakeX, CAMERA_PIVOT_Y + cam.shakeY);
+      ctx.translate(cw * 0.5 + cam.shakeX, pivotY + cam.shakeY);
       ctx.rotate(cam.shakeAngle);
-      ctx.scale(cam.zoom, cam.zoom);
-      ctx.translate(-cam.x, isBirdsEye ? -CAMERA_PIVOT_Y : -cam.y);
+      ctx.scale(renderZoom, renderZoom);
+      ctx.translate(-cam.x, isBirdsEye ? -pivotY : -cam.y);
 
       const getUnitY = (u: Unit): number => {
         if (!isBirdsEye) return u.y;
@@ -9222,13 +9838,13 @@ export class BattleRenderer {
       ctx.fillStyle = 'rgba(10, 14, 20, 0.72)';
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
       ctx.lineWidth = 1.5;
-      ctx.fillRect(CANVAS_W - 224, 142, 184, 30);
-      ctx.strokeRect(CANVAS_W - 224, 142, 184, 30);
+      ctx.fillRect(cw - 224, 142, 184, 30);
+      ctx.strokeRect(cw - 224, 142, 184, 30);
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 15px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('FLIR // WHOT', CANVAS_W - 132, 157);
+      ctx.fillText('FLIR // WHOT', cw - 132, 157);
       ctx.restore();
       return;
     }
@@ -9238,15 +9854,15 @@ export class BattleRenderer {
       ctx.save();
       ctx.globalCompositeOperation = 'saturation';
       ctx.fillStyle = '#808080';
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
 
       ctx.globalCompositeOperation = 'lighter';
       ctx.fillStyle = '#071a0c';
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
 
       ctx.globalCompositeOperation = 'multiply';
       ctx.fillStyle = '#39ff14';
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
 
       // 2. Cached 128x128 procedural NVG grain pattern shifted per frame (zero pixel loops)
       if (!this.nvgNoisePattern && typeof document !== 'undefined') {
@@ -9272,45 +9888,45 @@ export class BattleRenderer {
         ctx.globalAlpha = 0.52;
         ctx.translate(shiftX, shiftY);
         ctx.fillStyle = this.nvgNoisePattern;
-        ctx.fillRect(-128, -128, CANVAS_W + 256, CANVAS_H + 256);
+        ctx.fillRect(-128, -128, cw + 256, ch + 256);
         ctx.restore();
       }
 
       // 3. Subtle CRT phosphor scanlines
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = 'rgba(4, 12, 6, 0.2)';
-      for (let sy = 0; sy < CANVAS_H; sy += 6) {
-        ctx.fillRect(0, sy, CANVAS_W, 2);
+      for (let sy = 0; sy < ch; sy += 6) {
+        ctx.fillRect(0, sy, cw, 2);
       }
 
       // 4. Circular NVG tube goggle vignette (widened during close-ups for 15%+ breathing room)
       const zoomedClose = this.isZoomedCloseUp(engine);
       const vig = ctx.createRadialGradient(
-        CANVAS_W * 0.5,
-        CANVAS_H * 0.44,
-        zoomedClose ? 490 : 360,
-        CANVAS_W * 0.5,
-        CANVAS_H * 0.44,
-        zoomedClose ? 940 : 780
+        cw * 0.5,
+        ch * 0.44,
+        Math.min(cw, ch) * (zoomedClose ? 0.45 : 0.33),
+        cw * 0.5,
+        ch * 0.44,
+        Math.max(cw, ch) * (zoomedClose ? 0.62 : 0.52)
       );
       vig.addColorStop(0, 'rgba(7, 26, 12, 0)');
       vig.addColorStop(0.75, `rgba(5, 16, 8, ${zoomedClose ? 0.26 : 0.48})`);
       vig.addColorStop(1, `rgba(2, 6, 4, ${zoomedClose ? 0.65 : 0.96})`);
       ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, cw, ch);
 
       // NVG telemetry badge
       ctx.globalAlpha = zoomedClose ? 0.28 : 1;
       ctx.fillStyle = 'rgba(4, 14, 7, 0.8)';
       ctx.strokeStyle = 'rgba(57, 255, 20, 0.65)';
       ctx.lineWidth = 1.5;
-      ctx.fillRect(CANVAS_W - 224, 142, 184, 30);
-      ctx.strokeRect(CANVAS_W - 224, 142, 184, 30);
+      ctx.fillRect(cw - 224, 142, 184, 30);
+      ctx.strokeRect(cw - 224, 142, 184, 30);
       ctx.fillStyle = '#39ff14';
       ctx.font = 'bold 15px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('NVG // GEN-3', CANVAS_W - 132, 157);
+      ctx.fillText('NVG // GEN-3', cw - 132, 157);
       ctx.restore();
     }
   }

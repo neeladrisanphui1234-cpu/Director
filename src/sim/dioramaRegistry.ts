@@ -1,0 +1,1565 @@
+import * as THREE from 'three';
+import {
+  CAMO_PRESETS,
+  CamoPalette,
+  CamoPresetId,
+  createFreighter,
+  createFrigate,
+  createMissileBoat,
+  createSubmarine,
+  disposeSeaAssetGroup,
+  resolveCamoPalette,
+  Vec3Tuple,
+} from './dioramaSeaAssets';
+import type { CameraKeyframe, CameraKeyframeEase } from './dioramaAutoFrame';
+export type { CameraKeyframe, CameraKeyframeEase };
+import {
+  createCargoPlane,
+  createCruiseMissile,
+  createFighterJet,
+  createHelicopter,
+  updateAirAssetAnimation,
+} from './dioramaAirAssets';
+import {
+  createArmoredTruck,
+  createArtillery,
+  createBunker,
+  createRadarDome,
+  createTank,
+  GroundAssetRefs,
+} from './dioramaGroundAssets';
+import {
+  BackdropOptions,
+  BackdropResult,
+  createBackdrop,
+  createTerrain,
+  TerrainResult,
+  WORLD_BACKDROP_LABELS,
+  WORLD_TERRAIN_ATMOSPHERE,
+  WORLD_TERRAIN_LABELS,
+  WorldAtmospherePreset,
+  WorldBackdropType,
+  WorldTerrainType,
+} from './dioramaWorldAssets';
+import {
+  cameraShake,
+  celExplosion,
+  createCelExplosionFx,
+  createFlareVolleyFx,
+  createLockReticleFx,
+  createMissileTrailFx,
+  createMuzzleFlashFx,
+  createTracerBurstFx,
+  flareVolley,
+  lockReticle,
+  missileTrail,
+  muzzleFlash,
+  tracerBurst,
+} from './dioramaFx2D';
+import {
+  ActionBeatBuildContext,
+  ActionBeatRuntime,
+  ActionScaleOverrideMap,
+  buildAirDogfightPassBeat,
+  buildAirToGroundStrikeBeat,
+  buildCiwsInterceptBeat,
+  buildGroundTankDuelBeat,
+  buildHeliRaidDeployBeat,
+  buildNavalMissileStrikeBeat,
+  buildOrbitalAsatInterceptBeat,
+} from './dioramaActionBeats';
+import {
+  createAirDefenseSpaag,
+  createIfvTracked,
+  createRocketArtillery,
+  createSamLauncher,
+} from './dioramaGroundExp';
+import {
+  createAircraftCarrier,
+  createCorvette,
+  createDestroyer,
+  createPatrolBoat,
+} from './dioramaSeaExp';
+import {
+  createAwacsPlane,
+  createReconDrone,
+  createStealthBomber,
+  createStealthFighter,
+  updateAirExpAnimation,
+} from './dioramaAirExp';
+import {
+  createAsatInterceptor,
+  createOrbitalEarthBackdrop,
+  createOrbitalEarthTerrain,
+  createOrbitalRocket,
+  createReconSatellite,
+  createSpaceStationModule,
+  ORBITAL_EARTH_ATMOSPHERE,
+} from './dioramaSpaceAssets';
+
+// ============================================================================
+// 1. CAMO REGISTRY
+// ============================================================================
+
+export const CAMO_REGISTRY: Record<string, CamoPalette> = {
+  ...CAMO_PRESETS,
+};
+
+export function registerCamoPreset(palette: CamoPalette): void {
+  CAMO_REGISTRY[palette.id] = palette;
+}
+
+export function getRegisteredCamos(): CamoPalette[] {
+  return Object.values(CAMO_REGISTRY);
+}
+
+// ============================================================================
+// 2. SHARED IFF TINT & SCALE NORMALIZATION
+// ============================================================================
+
+export type IffSide = 'A' | 'B' | 'neutral';
+
+export const DEFAULT_IFF_FLAG_A = '#38bdf8'; // Cool cyan-blue (friendly)
+export const DEFAULT_IFF_FLAG_B = '#f97316'; // Warm amber-red (opposing)
+export const CREW_CANONICAL_SCALE = 0.42;
+
+const IFF_RIM_TINT_A = new THREE.Color(0x1b6396);
+const IFF_RIM_TINT_B = new THREE.Color(0x8a2c14);
+
+/**
+ * Apply subtle directional/emissive IFF rim-light tint so opposing units
+ * read apart in <0.5s while keeping camo base colors faithful.
+ */
+export function applyIffTint(
+  group: THREE.Object3D,
+  iffSide: IffSide,
+  flagColor?: string,
+): void {
+  if (iffSide === 'neutral') return;
+  const baseTint = iffSide === 'A' ? IFF_RIM_TINT_A : IFF_RIM_TINT_B;
+  const customTint = flagColor
+    ? new THREE.Color(flagColor).lerp(baseTint, 0.55)
+    : baseTint;
+
+  group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+      // Preserve brightly glowing amber windows, canopies, and accents; nudge matte hull/deck materials
+      if (mat.emissiveIntensity >= 0.2) continue;
+      mat.emissive.copy(customTint);
+      mat.emissiveIntensity = iffSide === 'A' ? 0.14 : 0.18;
+    }
+  });
+}
+
+// ============================================================================
+// 3. UNIT REGISTRY (KEYED BY DOMAIN: 'sea' | 'air' | 'ground')
+// ============================================================================
+
+export type UnitDomain = 'sea' | 'air' | 'ground' | 'space';
+
+export type UnitRole =
+  | 'escort'
+  | 'attacker'
+  | 'target'
+  | 'stealth'
+  | 'transport'
+  | 'interceptor'
+  | 'utility'
+  | 'ordnance'
+  | 'armor'
+  | 'apc'
+  | 'artillery'
+  | 'radar'
+  | 'fortification'
+  | 'carrier'
+  | 'ifv'
+  | 'sam'
+  | 'spaag'
+  | 'recon'
+  | 'satellite'
+  | 'launch'
+  | 'station';
+
+export interface UnitCreateOptions {
+  flagColor?: string;
+  iffSide?: IffSide;
+  scaleOverride?: number;
+  useCanonicalScale?: boolean;
+}
+
+export interface UnitRefs extends GroundAssetRefs {
+  forwardAnchor: Vec3Tuple;
+  aftAnchor: Vec3Tuple;
+  weaponAnchor: Vec3Tuple;
+  weaponAnchorObject?: THREE.Object3D;
+  flameAnchorObject?: THREE.Object3D;
+  deckSlots: Vec3Tuple[];
+}
+
+export interface RegisteredUnitInstance {
+  id: string;
+  domain: UnitDomain;
+  role: UnitRole;
+  defaultScale: number;
+  canonicalScale: number;
+  noHumanCrew?: boolean;
+  group: THREE.Group;
+  refs: UnitRefs;
+  forwardAnchor: Vec3Tuple;
+  aftAnchor: Vec3Tuple;
+  weaponAnchor: Vec3Tuple;
+  weaponAnchorObject?: THREE.Object3D;
+  flameAnchorObject?: THREE.Object3D;
+  deckSlots: Vec3Tuple[];
+  groundRefs?: GroundAssetRefs;
+  update: (timeSec: number, active?: boolean) => void;
+  animateAt: (timeSec: number, active?: boolean) => void;
+  setCamo: (camo: CamoPresetId) => void;
+  dispose: () => void;
+}
+
+export interface UnitRegistryEntry {
+  id: string;
+  name: string;
+  subtitle: string;
+  domain: UnitDomain;
+  role: UnitRole;
+  defaultScale: number;
+  canonicalScale: number;
+  noHumanCrew?: boolean;
+  create: (camo?: CamoPresetId, options?: UnitCreateOptions) => RegisteredUnitInstance;
+}
+
+function colorDistSq(a: THREE.Color, b: THREE.Color): number {
+  const dr = a.r - b.r;
+  const dg = a.g - b.g;
+  const db = a.b - b.b;
+  return dr * dr + dg * dg + db * db;
+}
+
+function createMaterialTrackedSetCamo(group: THREE.Object3D): (camo: CamoPresetId) => void {
+  const hullMats = new Set<THREE.MeshStandardMaterial>();
+  const hullLightMats = new Set<THREE.MeshStandardMaterial>();
+  const deckMats = new Set<THREE.MeshStandardMaterial>();
+  const accentMats = new Set<THREE.MeshStandardMaterial>();
+
+  const white = new THREE.Color(0xffffff);
+  const roleSwatches = Object.values(CAMO_REGISTRY).map((p) => {
+    const hull = new THREE.Color(p.hull);
+    return {
+      hull,
+      hullLight14: hull.clone().lerp(white, 0.14),
+      hullLight16: hull.clone().lerp(white, 0.16),
+      deck: new THREE.Color(p.deck),
+      accent: new THREE.Color(p.accent),
+    };
+  });
+
+  group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+      for (const sw of roleSwatches) {
+        if (colorDistSq(mat.color, sw.hull) < 1e-4) {
+          hullMats.add(mat);
+          break;
+        }
+        if (
+          colorDistSq(mat.color, sw.hullLight14) < 1e-4 ||
+          colorDistSq(mat.color, sw.hullLight16) < 1e-4
+        ) {
+          hullLightMats.add(mat);
+          break;
+        }
+        if (colorDistSq(mat.color, sw.deck) < 1e-4) {
+          deckMats.add(mat);
+          break;
+        }
+        if (colorDistSq(mat.color, sw.accent) < 1e-4 && mat.emissiveIntensity < 0.25) {
+          accentMats.add(mat);
+          break;
+        }
+      }
+    }
+  });
+
+  return (nextCamo: CamoPresetId) => {
+    const palette = CAMO_REGISTRY[nextCamo] ?? resolveCamoPalette(nextCamo);
+    const hullColor = new THREE.Color(palette.hull);
+    const hullLightColor = hullColor.clone().lerp(white, 0.14);
+    const deckColor = new THREE.Color(palette.deck);
+    const accentColor = new THREE.Color(palette.accent);
+
+    hullMats.forEach((m) => m.color.copy(hullColor));
+    hullLightMats.forEach((m) => m.color.copy(hullLightColor));
+    deckMats.forEach((m) => m.color.copy(deckColor));
+    accentMats.forEach((m) => {
+      m.color.copy(accentColor);
+      m.emissive.copy(accentColor);
+    });
+  };
+}
+
+function finalizeUnit(
+  entry: Omit<UnitRegistryEntry, 'create'>,
+  built: {
+    group: THREE.Group;
+    forwardAnchor: Vec3Tuple;
+    aftAnchor: Vec3Tuple;
+    weaponAnchor: Vec3Tuple;
+    weaponAnchorObject?: THREE.Object3D;
+    flameAnchorObject?: THREE.Object3D;
+    deckSlots?: Vec3Tuple[];
+    groundRefs?: GroundAssetRefs;
+    animateAt: (timeSec: number, active?: boolean) => void;
+    setCamo?: (camo: CamoPresetId) => void;
+  },
+  options: UnitCreateOptions = {},
+): RegisteredUnitInstance {
+  const scale =
+    options.scaleOverride ??
+    (options.useCanonicalScale !== false ? entry.canonicalScale : entry.defaultScale);
+  built.group.scale.setScalar(scale);
+
+  // Build uniform setCamo before IFF tinting so initial palette swatches are captured cleanly
+  const rawSetCamo = built.setCamo ?? createMaterialTrackedSetCamo(built.group);
+
+  if (options.iffSide && options.iffSide !== 'neutral') {
+    applyIffTint(built.group, options.iffSide, options.flagColor);
+  }
+
+  const deckSlots = built.deckSlots ?? [];
+  const refs: UnitRefs = {
+    ...(built.groundRefs ?? {}),
+    forwardAnchor: built.forwardAnchor,
+    aftAnchor: built.aftAnchor,
+    weaponAnchor: built.weaponAnchor,
+    weaponAnchorObject: built.weaponAnchorObject,
+    flameAnchorObject: built.flameAnchorObject,
+    deckSlots,
+  };
+
+  const update = (timeSec: number, active = true) => {
+    const safeT = Number.isFinite(timeSec) ? timeSec : 0;
+    built.animateAt(safeT, active);
+  };
+
+  const setCamo = (camo: CamoPresetId) => {
+    rawSetCamo(camo);
+    if (options.iffSide && options.iffSide !== 'neutral') {
+      applyIffTint(built.group, options.iffSide, options.flagColor);
+    }
+  };
+
+  return {
+    id: entry.id,
+    domain: entry.domain,
+    role: entry.role,
+    defaultScale: entry.defaultScale,
+    canonicalScale: entry.canonicalScale,
+    noHumanCrew: entry.noHumanCrew,
+    group: built.group,
+    refs,
+    forwardAnchor: built.forwardAnchor,
+    aftAnchor: built.aftAnchor,
+    weaponAnchor: built.weaponAnchor,
+    weaponAnchorObject: built.weaponAnchorObject,
+    flameAnchorObject: built.flameAnchorObject,
+    deckSlots,
+    groundRefs: built.groundRefs,
+    update,
+    animateAt: update,
+    setCamo,
+    dispose: () => disposeSeaAssetGroup(built.group),
+  };
+}
+
+function slotsToTuples(slots: { x: number; y: number; z: number }[]): Vec3Tuple[] {
+  return slots.map((s) => [s.x, s.y, s.z]);
+}
+
+export const UNIT_REGISTRY: Record<string, UnitRegistryEntry> = {
+  // ---- SEA DOMAIN (4) ----
+  frigate: {
+    id: 'frigate',
+    name: 'Frigate',
+    subtitle: 'Stealth Escort · 4 Deck Slots',
+    domain: 'sea',
+    role: 'escort',
+    defaultScale: 1.0,
+    canonicalScale: 1.0,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createFrigate(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.bowAnchor,
+          aftAnchor: a.sternAnchor,
+          weaponAnchor: a.weaponAnchor,
+          deckSlots: a.deckSlots,
+          animateAt: () => {},
+        },
+        options,
+      );
+    },
+  },
+  missile_boat: {
+    id: 'missile_boat',
+    name: 'Missile Boat',
+    subtitle: 'Osa / Vidyut FAC · +X Launchers',
+    domain: 'sea',
+    role: 'attacker',
+    defaultScale: 1.0,
+    canonicalScale: 0.92,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createMissileBoat(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.bowAnchor,
+          aftAnchor: a.sternAnchor,
+          weaponAnchor: a.weaponAnchor,
+          deckSlots: a.deckSlots,
+          animateAt: () => {},
+        },
+        options,
+      );
+    },
+  },
+  freighter: {
+    id: 'freighter',
+    name: 'Freighter',
+    subtitle: 'Container Target · 3 Deck Slots',
+    domain: 'sea',
+    role: 'target',
+    defaultScale: 1.0,
+    canonicalScale: 1.04,
+    create(camo = 'urban_grey', options = {}) {
+      const a = createFreighter(camo, options.flagColor ?? DEFAULT_IFF_FLAG_B);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.bowAnchor,
+          aftAnchor: a.sternAnchor,
+          weaponAnchor: a.weaponAnchor,
+          deckSlots: a.deckSlots,
+          animateAt: () => {},
+        },
+        options,
+      );
+    },
+  },
+  submarine: {
+    id: 'submarine',
+    name: 'Submarine',
+    subtitle: 'Attack Sub · Shrouded Prop',
+    domain: 'sea',
+    role: 'stealth',
+    defaultScale: 1.0,
+    canonicalScale: 0.95,
+    create(camo = 'night_stealth', options = {}) {
+      const a = createSubmarine(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.bowAnchor,
+          aftAnchor: a.sternAnchor,
+          weaponAnchor: a.weaponAnchor,
+          deckSlots: a.deckSlots,
+          animateAt: () => {},
+        },
+        options,
+      );
+    },
+  },
+
+  // ---- AIR DOMAIN (4) ----
+  cargo_plane: {
+    id: 'cargo_plane',
+    name: 'Cargo Plane',
+    subtitle: 'IL-76 / C-17 · T-Tail · 4 Turbines',
+    domain: 'air',
+    role: 'transport',
+    defaultScale: 1.0,
+    canonicalScale: 0.86,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createCargoPlane(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          animateAt: (t, active = true) => updateAirAssetAnimation(a, t, active, 0),
+        },
+        options,
+      );
+    },
+  },
+  fighter_jet: {
+    id: 'fighter_jet',
+    name: 'Fighter Jet',
+    subtitle: 'Delta Swept · Afterburners',
+    domain: 'air',
+    role: 'interceptor',
+    defaultScale: 1.0,
+    canonicalScale: 0.68,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createFighterJet(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          animateAt: (t, active = true) => updateAirAssetAnimation(a, t, active, 1.3),
+        },
+        options,
+      );
+    },
+  },
+  helicopter: {
+    id: 'helicopter',
+    name: 'Helicopter',
+    subtitle: 'Utility / Attack · Twin Rotors',
+    domain: 'air',
+    role: 'utility',
+    defaultScale: 1.0,
+    canonicalScale: 0.76,
+    create(camo = 'olive_drab', options = {}) {
+      const a = createHelicopter(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          animateAt: (t, active = true) => updateAirAssetAnimation(a, t, active, 2.5),
+        },
+        options,
+      );
+    },
+  },
+  cruise_missile: {
+    id: 'cruise_missile',
+    name: 'Cruise Missile',
+    subtitle: 'Styx / BrahMos · +X Nose · -X Exhaust',
+    domain: 'air',
+    role: 'ordnance',
+    defaultScale: 0.55,
+    canonicalScale: 0.48,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createCruiseMissile(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          animateAt: (t, active = true) => updateAirAssetAnimation(a, t, active, 3.7),
+        },
+        options,
+      );
+    },
+  },
+
+  // ---- GROUND DOMAIN (5) ----
+  tank: {
+    id: 'tank',
+    name: 'Tank',
+    subtitle: 'Sloped Hull · Rotating Turret · Recoil',
+    domain: 'ground',
+    role: 'armor',
+    defaultScale: 1.0,
+    canonicalScale: 1.0,
+    create(camo = 'desert_tan', options = {}) {
+      const a = createTank(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: [2.05, 0.54, 0],
+          aftAnchor: [-1.82, 0.68, 0],
+          weaponAnchor: [3.3, 1.27, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          deckSlots: slotsToTuples(a.groundSlots),
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  armored_truck: {
+    id: 'armored_truck',
+    name: 'Truck',
+    subtitle: '6x6 APC · Cab · Ribbed Troop Bay',
+    domain: 'ground',
+    role: 'apc',
+    defaultScale: 1.0,
+    canonicalScale: 0.98,
+    create(camo = 'olive_drab', options = {}) {
+      const a = createArmoredTruck(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: [2.08, 0.84, 0],
+          aftAnchor: [-2.08, 0.72, 0],
+          weaponAnchor: [0.98, 1.84, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          deckSlots: slotsToTuples(a.groundSlots),
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  artillery: {
+    id: 'artillery',
+    name: 'Artillery',
+    subtitle: 'Field Howitzer · Trails · Recoil',
+    domain: 'ground',
+    role: 'artillery',
+    defaultScale: 1.0,
+    canonicalScale: 0.95,
+    create(camo = 'olive_drab', options = {}) {
+      const a = createArtillery(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: [0.64, 0.88, 0],
+          aftAnchor: [-2.12, 0.14, 0],
+          weaponAnchor: [3.0, 0.96, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          deckSlots: slotsToTuples(a.groundSlots),
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  radar_dome: {
+    id: 'radar_dome',
+    name: 'Radar',
+    subtitle: 'Geodesic Dome · Dish · Beacon',
+    domain: 'ground',
+    role: 'radar',
+    defaultScale: 1.0,
+    canonicalScale: 1.05,
+    create(camo = 'urban_grey', options = {}) {
+      const a = createRadarDome(camo, { mode: 'dome' });
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: [1.52, 0.35, 0],
+          aftAnchor: [-1.54, 0.35, 0],
+          weaponAnchor: [0.95, 1.75, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          deckSlots: slotsToTuples(a.groundSlots),
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  bunker: {
+    id: 'bunker',
+    name: 'Bunker',
+    subtitle: 'Concrete Pillbox · Slit · Sandbags',
+    domain: 'ground',
+    role: 'fortification',
+    defaultScale: 1.0,
+    canonicalScale: 1.05,
+    create(camo = 'olive_drab', options = {}) {
+      const a = createBunker(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: [1.52, 0.84, 0],
+          aftAnchor: [-1.62, 0.48, 0],
+          weaponAnchor: [1.46, 0.84, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          deckSlots: slotsToTuples(a.groundSlots),
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+
+  // ---- SEA EXPANSION PACK 1 (4) ----
+  aircraft_carrier: {
+    id: 'aircraft_carrier',
+    name: 'Carrier',
+    subtitle: 'Angled Deck · Ski Jump · 6 Deck Slots',
+    domain: 'sea',
+    role: 'carrier',
+    defaultScale: 1.0,
+    canonicalScale: 1.12,
+    noHumanCrew: true,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createAircraftCarrier(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.bowAnchor,
+          aftAnchor: a.sternAnchor,
+          weaponAnchor: a.weaponAnchor,
+          deckSlots: a.deckSlots,
+          animateAt: () => {},
+        },
+        options,
+      );
+    },
+  },
+  destroyer: {
+    id: 'destroyer',
+    name: 'Destroyer',
+    subtitle: 'SPY Array · Forward VLS Grid · Helipad',
+    domain: 'sea',
+    role: 'escort',
+    defaultScale: 1.0,
+    canonicalScale: 1.04,
+    noHumanCrew: true,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createDestroyer(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.bowAnchor,
+          aftAnchor: a.sternAnchor,
+          weaponAnchor: a.weaponAnchor,
+          deckSlots: a.deckSlots,
+          animateAt: () => {},
+        },
+        options,
+      );
+    },
+  },
+  corvette: {
+    id: 'corvette',
+    name: 'Corvette',
+    subtitle: 'Stealth Tumblehome · AShM Launchers',
+    domain: 'sea',
+    role: 'escort',
+    defaultScale: 1.0,
+    canonicalScale: 0.94,
+    noHumanCrew: true,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createCorvette(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.bowAnchor,
+          aftAnchor: a.sternAnchor,
+          weaponAnchor: a.weaponAnchor,
+          deckSlots: a.deckSlots,
+          animateAt: () => {},
+        },
+        options,
+      );
+    },
+  },
+  patrol_boat: {
+    id: 'patrol_boat',
+    name: 'Patrol Boat',
+    subtitle: 'Fast Interceptor · Radar Arch',
+    domain: 'sea',
+    role: 'attacker',
+    defaultScale: 1.0,
+    canonicalScale: 0.88,
+    noHumanCrew: true,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createPatrolBoat(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.bowAnchor,
+          aftAnchor: a.sternAnchor,
+          weaponAnchor: a.weaponAnchor,
+          deckSlots: a.deckSlots,
+          animateAt: () => {},
+        },
+        options,
+      );
+    },
+  },
+
+  // ---- AIR EXPANSION PACK 1 (4) ----
+  stealth_bomber: {
+    id: 'stealth_bomber',
+    name: 'Stealth Bomber',
+    subtitle: 'Flying Wing · Serrated Trailing Edge',
+    domain: 'air',
+    role: 'stealth',
+    defaultScale: 1.0,
+    canonicalScale: 0.82,
+    noHumanCrew: true,
+    create(camo = 'night_stealth', options = {}) {
+      const a = createStealthBomber(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          animateAt: (t, active = true) => updateAirExpAnimation(a, t, active, 0),
+        },
+        options,
+      );
+    },
+  },
+  stealth_fighter: {
+    id: 'stealth_fighter',
+    name: 'Stealth Fighter',
+    subtitle: 'Twin Canted Tails · Chined Nose',
+    domain: 'air',
+    role: 'interceptor',
+    defaultScale: 1.0,
+    canonicalScale: 0.72,
+    noHumanCrew: true,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createStealthFighter(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          animateAt: (t, active = true) => updateAirExpAnimation(a, t, active, 1.1),
+        },
+        options,
+      );
+    },
+  },
+  recon_drone: {
+    id: 'recon_drone',
+    name: 'Recon Drone',
+    subtitle: 'High-Aspect Wing · Nose Gimbal · Pusher',
+    domain: 'air',
+    role: 'recon',
+    defaultScale: 1.0,
+    canonicalScale: 0.76,
+    noHumanCrew: true,
+    create(camo = 'urban_grey', options = {}) {
+      const a = createReconDrone(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          animateAt: (t, active = true) => updateAirExpAnimation(a, t, active, 2.2),
+        },
+        options,
+      );
+    },
+  },
+  awacs_plane: {
+    id: 'awacs_plane',
+    name: 'AWACS',
+    subtitle: 'Spinning Dorsal Rotodome · Early Warning',
+    domain: 'air',
+    role: 'radar',
+    defaultScale: 1.0,
+    canonicalScale: 0.86,
+    noHumanCrew: true,
+    create(camo = 'naval_slate', options = {}) {
+      const a = createAwacsPlane(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          animateAt: (t, active = true) => updateAirExpAnimation(a, t, active, 3.0),
+        },
+        options,
+      );
+    },
+  },
+
+  // ---- GROUND EXPANSION PACK 1 (4) ----
+  ifv_tracked: {
+    id: 'ifv_tracked',
+    name: 'Tracked IFV',
+    subtitle: 'Autocannon · Twin ATGM Pod · Tracked',
+    domain: 'ground',
+    role: 'ifv',
+    defaultScale: 1.0,
+    canonicalScale: 0.98,
+    noHumanCrew: true,
+    create(camo = 'olive_drab', options = {}) {
+      const a = createIfvTracked(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.forwardAnchor,
+          aftAnchor: a.aftAnchor,
+          weaponAnchor: [2.1, 1.32, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  sam_launcher: {
+    id: 'sam_launcher',
+    name: 'SAM Launcher',
+    subtitle: 'Tilting 4-Canister TELAR · Track Radar',
+    domain: 'ground',
+    role: 'sam',
+    defaultScale: 1.0,
+    canonicalScale: 1.02,
+    noHumanCrew: true,
+    create(camo = 'olive_drab', options = {}) {
+      const a = createSamLauncher(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.forwardAnchor,
+          aftAnchor: a.aftAnchor,
+          weaponAnchor: [1.4, 2.0, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  rocket_artillery: {
+    id: 'rocket_artillery',
+    name: 'MLRS Truck',
+    subtitle: '6x6 Chassis · 12-Tube Rocket Pod',
+    domain: 'ground',
+    role: 'artillery',
+    defaultScale: 1.0,
+    canonicalScale: 1.02,
+    noHumanCrew: true,
+    create(camo = 'desert_tan', options = {}) {
+      const a = createRocketArtillery(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.forwardAnchor,
+          aftAnchor: a.aftAnchor,
+          weaponAnchor: [0.3, 1.6, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  air_defense_spaag: {
+    id: 'air_defense_spaag',
+    name: 'SPAAG',
+    subtitle: 'Twin Autocannons · Spinning Search Dish',
+    domain: 'ground',
+    role: 'spaag',
+    defaultScale: 1.0,
+    canonicalScale: 0.98,
+    noHumanCrew: true,
+    create(camo = 'urban_grey', options = {}) {
+      const a = createAirDefenseSpaag(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.forwardAnchor,
+          aftAnchor: a.aftAnchor,
+          weaponAnchor: [1.8, 1.9, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+
+  // ---- SPACE DOMAIN (4) ----
+  recon_satellite: {
+    id: 'recon_satellite',
+    name: 'Recon Sat',
+    subtitle: 'Solar Wings · Gold Foil · Optical Lens',
+    domain: 'space',
+    role: 'satellite',
+    defaultScale: 1.0,
+    canonicalScale: 0.92,
+    noHumanCrew: true,
+    create(camo = 'snow_arctic', options = {}) {
+      const a = createReconSatellite(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          animateAt: a.animateAt,
+        },
+        options,
+      );
+    },
+  },
+  orbital_rocket: {
+    id: 'orbital_rocket',
+    name: 'Orbital Rocket',
+    subtitle: 'Multi-Stage · Base Fins · Flame Anchor',
+    domain: 'space',
+    role: 'launch',
+    defaultScale: 1.0,
+    canonicalScale: 0.88,
+    noHumanCrew: true,
+    create(camo = 'snow_arctic', options = {}) {
+      const a = createOrbitalRocket(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          flameAnchorObject: a.flameAnchor,
+          animateAt: a.animateAt,
+        },
+        options,
+      );
+    },
+  },
+  asat_interceptor: {
+    id: 'asat_interceptor',
+    name: 'ASAT Killer',
+    subtitle: 'Kinetic Kill Dart · DACS Thrusters',
+    domain: 'space',
+    role: 'interceptor',
+    defaultScale: 1.0,
+    canonicalScale: 0.84,
+    noHumanCrew: true,
+    create(camo = 'night_stealth', options = {}) {
+      const a = createAsatInterceptor(camo, options.flagColor ?? DEFAULT_IFF_FLAG_B);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          flameAnchorObject: a.flameAnchor,
+          animateAt: a.animateAt,
+        },
+        options,
+      );
+    },
+  },
+  space_station_module: {
+    id: 'space_station_module',
+    name: 'Space Station',
+    subtitle: 'Docked Cylinders · Solar Truss · Cupola',
+    domain: 'space',
+    role: 'station',
+    defaultScale: 1.0,
+    canonicalScale: 0.94,
+    noHumanCrew: true,
+    create(camo = 'snow_arctic', options = {}) {
+      const a = createSpaceStationModule(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          animateAt: a.animateAt,
+        },
+        options,
+      );
+    },
+  },
+};
+
+export function registerUnit(entry: UnitRegistryEntry): void {
+  UNIT_REGISTRY[entry.id] = entry;
+}
+
+export function getUnitsByDomain(domain: UnitDomain): UnitRegistryEntry[] {
+  return Object.values(UNIT_REGISTRY).filter((u) => u.domain === domain);
+}
+
+// ============================================================================
+// 4. TERRAIN & BACKDROP REGISTRIES
+// ============================================================================
+
+export type RegisteredTerrainId = WorldTerrainType | 'orbital_earth' | (string & {});
+export type RegisteredBackdropId = WorldBackdropType | 'orbital_earth' | (string & {});
+
+export interface TerrainRegistryEntry {
+  id: RegisteredTerrainId;
+  label: string;
+  atmosphere: WorldAtmospherePreset;
+  create: () => TerrainResult;
+}
+
+export const TERRAIN_REGISTRY: Record<string, TerrainRegistryEntry> = {
+  ocean: {
+    id: 'ocean',
+    label: WORLD_TERRAIN_LABELS.ocean,
+    atmosphere: WORLD_TERRAIN_ATMOSPHERE.ocean,
+    create: () => createTerrain('ocean'),
+  },
+  desert_dunes: {
+    id: 'desert_dunes',
+    label: WORLD_TERRAIN_LABELS.desert_dunes,
+    atmosphere: WORLD_TERRAIN_ATMOSPHERE.desert_dunes,
+    create: () => createTerrain('desert_dunes'),
+  },
+  snow_ridges: {
+    id: 'snow_ridges',
+    label: WORLD_TERRAIN_LABELS.snow_ridges,
+    atmosphere: WORLD_TERRAIN_ATMOSPHERE.snow_ridges,
+    create: () => createTerrain('snow_ridges'),
+  },
+  runway_tarmac: {
+    id: 'runway_tarmac',
+    label: WORLD_TERRAIN_LABELS.runway_tarmac,
+    atmosphere: WORLD_TERRAIN_ATMOSPHERE.runway_tarmac,
+    create: () => createTerrain('runway_tarmac'),
+  },
+  muddy_plains: {
+    id: 'muddy_plains',
+    label: WORLD_TERRAIN_LABELS.muddy_plains,
+    atmosphere: WORLD_TERRAIN_ATMOSPHERE.muddy_plains,
+    create: () => createTerrain('muddy_plains'),
+  },
+  orbital_earth: {
+    id: 'orbital_earth',
+    label: 'Orbital Earth',
+    atmosphere: ORBITAL_EARTH_ATMOSPHERE,
+    create: () => createOrbitalEarthTerrain(),
+  },
+};
+
+export interface BackdropRegistryEntry {
+  id: RegisteredBackdropId;
+  label: string;
+  supportsFireMode: boolean;
+  create: (options?: BackdropOptions) => BackdropResult;
+}
+
+export const BACKDROP_REGISTRY: Record<string, BackdropRegistryEntry> = {
+  open_sea: {
+    id: 'open_sea',
+    label: WORLD_BACKDROP_LABELS.open_sea,
+    supportsFireMode: false,
+    create: (options) => createBackdrop('open_sea', options),
+  },
+  mountain_range: {
+    id: 'mountain_range',
+    label: WORLD_BACKDROP_LABELS.mountain_range,
+    supportsFireMode: false,
+    create: (options) => createBackdrop('mountain_range', options),
+  },
+  city_blocks: {
+    id: 'city_blocks',
+    label: WORLD_BACKDROP_LABELS.city_blocks,
+    supportsFireMode: false,
+    create: (options) => createBackdrop('city_blocks', options),
+  },
+  harbor_cranes: {
+    id: 'harbor_cranes',
+    label: WORLD_BACKDROP_LABELS.harbor_cranes,
+    supportsFireMode: false,
+    create: (options) => createBackdrop('harbor_cranes', options),
+  },
+  fuel_tanks: {
+    id: 'fuel_tanks',
+    label: WORLD_BACKDROP_LABELS.fuel_tanks,
+    supportsFireMode: true,
+    create: (options) => createBackdrop('fuel_tanks', options),
+  },
+  orbital_earth: {
+    id: 'orbital_earth',
+    label: 'Orbital Earth',
+    supportsFireMode: false,
+    create: () => createOrbitalEarthBackdrop(),
+  },
+};
+
+export interface RegistryWorldHandle {
+  group: THREE.Group;
+  getTerrainType: () => RegisteredTerrainId;
+  getBackdropType: () => RegisteredBackdropId;
+  getFireMode: () => boolean;
+  getAtmosphere: () => WorldAtmospherePreset;
+  setTerrain: (terrainId: string) => void;
+  setBackdrop: (backdropId: string, options?: BackdropOptions) => void;
+  setFireMode: (enabled: boolean) => void;
+  update: (t: number) => void;
+  dispose: () => void;
+}
+
+export function createWorldFromRegistry(options: {
+  terrain?: string;
+  backdrop?: string;
+  fireMode?: boolean;
+} = {}): RegistryWorldHandle {
+  const group = new THREE.Group();
+  const fallbackTerrain = Object.values(TERRAIN_REGISTRY)[0];
+  const fallbackBackdrop = Object.values(BACKDROP_REGISTRY)[0];
+
+  let terrainEntry = TERRAIN_REGISTRY[options.terrain ?? 'ocean'] ?? fallbackTerrain;
+  let backdropEntry = BACKDROP_REGISTRY[options.backdrop ?? 'open_sea'] ?? fallbackBackdrop;
+  let fireMode = Boolean(options.fireMode);
+  let lastTime = 0;
+
+  let activeTerrain = terrainEntry.create();
+  let activeBackdrop = backdropEntry.create({ fireMode });
+  group.add(activeTerrain.group);
+  group.add(activeBackdrop.group);
+
+  return {
+    group,
+    getTerrainType: () => terrainEntry.id,
+    getBackdropType: () => backdropEntry.id,
+    getFireMode: () => fireMode,
+    getAtmosphere: () => activeTerrain.atmosphere,
+    setTerrain: (nextId: string) => {
+      const nextEntry = TERRAIN_REGISTRY[nextId];
+      if (!nextEntry || nextEntry.id === terrainEntry.id) return;
+      group.remove(activeTerrain.group);
+      activeTerrain.dispose();
+      terrainEntry = nextEntry;
+      activeTerrain = terrainEntry.create();
+      group.add(activeTerrain.group);
+      activeTerrain.update(lastTime);
+    },
+    setBackdrop: (nextId: string, nextOpts: BackdropOptions = {}) => {
+      const nextEntry = BACKDROP_REGISTRY[nextId];
+      if (!nextEntry) return;
+      if (typeof nextOpts.fireMode === 'boolean') {
+        fireMode = nextOpts.fireMode;
+      }
+      if (nextEntry.id === backdropEntry.id) {
+        activeBackdrop.setFireMode(fireMode);
+        return;
+      }
+      group.remove(activeBackdrop.group);
+      activeBackdrop.dispose();
+      backdropEntry = nextEntry;
+      activeBackdrop = backdropEntry.create({ fireMode });
+      group.add(activeBackdrop.group);
+      activeBackdrop.update(lastTime);
+    },
+    setFireMode: (enabled: boolean) => {
+      fireMode = enabled;
+      activeBackdrop.setFireMode(enabled);
+      activeBackdrop.update(lastTime);
+    },
+    update: (t: number) => {
+      lastTime = t;
+      activeTerrain.update(t);
+      activeBackdrop.update(t);
+    },
+    dispose: () => {
+      activeTerrain.dispose();
+      activeBackdrop.dispose();
+    },
+  };
+}
+
+// ============================================================================
+// 5. FX REGISTRY
+// ============================================================================
+
+export const FX_REGISTRY = {
+  muzzleFlash: {
+    id: 'muzzleFlash',
+    create: createMuzzleFlashFx,
+    evaluate: muzzleFlash,
+  },
+  tracerBurst: {
+    id: 'tracerBurst',
+    create: createTracerBurstFx,
+    evaluate: tracerBurst,
+  },
+  missileTrail: {
+    id: 'missileTrail',
+    create: createMissileTrailFx,
+    evaluate: missileTrail,
+  },
+  lockReticle: {
+    id: 'lockReticle',
+    create: createLockReticleFx,
+    evaluate: lockReticle,
+  },
+  celExplosion: {
+    id: 'celExplosion',
+    create: createCelExplosionFx,
+    evaluate: celExplosion,
+  },
+  flareVolley: {
+    id: 'flareVolley',
+    create: createFlareVolleyFx,
+    evaluate: flareVolley,
+  },
+  cameraShake: {
+    id: 'cameraShake',
+    evaluate: cameraShake,
+  },
+} as const;
+
+// ============================================================================
+// 6. ACTION REGISTRY
+// ============================================================================
+
+export type ActionPresetId =
+  | 'NAVAL_MISSILE_STRIKE'
+  | 'AIR_DOGFIGHT_PASS'
+  | 'GROUND_TANK_DUEL'
+  | 'AIR_TO_GROUND_STRIKE'
+  | 'CIWS_INTERCEPT'
+  | 'HELI_RAID_DEPLOY'
+  | 'ORBITAL_ASAT_INTERCEPT'
+  | (string & {});
+
+export type ActionCameraMode =
+  | 'auto'
+  | 'orbit'
+  | 'chase'
+  | 'flyby'
+  | 'topdown'
+  | 'low_angle'
+  | 'manual'
+  | 'spline';
+
+export interface ActionCameraSpec {
+  mode: ActionCameraMode;
+  pos?: Vec3Tuple;
+  target?: Vec3Tuple;
+  fov?: number;
+  keyframes?: CameraKeyframe[];
+}
+
+export interface ActionRegistryDefaults {
+  duration: number;
+  world: {
+    terrain: RegisteredTerrainId;
+    backdrop: RegisteredBackdropId;
+    fireMode: boolean;
+  };
+  camera?: ActionCameraSpec;
+  camoA: CamoPresetId;
+  camoB: CamoPresetId;
+  flagA: string;
+  flagB: string;
+  scaleOverride?: ActionScaleOverrideMap;
+  seed: number;
+}
+
+export interface ActionRegistryEntry {
+  id: ActionPresetId;
+  shortLabel: string;
+  title: string;
+  subtitle: string;
+  defaults: ActionRegistryDefaults;
+  build: (ctx: ActionBeatBuildContext) => ActionBeatRuntime;
+}
+
+export const ACTION_REGISTRY: Record<string, ActionRegistryEntry> = {
+  NAVAL_MISSILE_STRIKE: {
+    id: 'NAVAL_MISSILE_STRIKE',
+    shortLabel: 'Naval Strike',
+    title: 'Naval Missile Strike',
+    subtitle: 'Missile Boat launches sea-skimmer into fuel depot / target',
+    defaults: {
+      duration: 4.5,
+      world: { terrain: 'ocean', backdrop: 'fuel_tanks', fireMode: false },
+      camoA: 'naval_slate',
+      camoB: 'urban_grey',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 1971,
+    },
+    build: buildNavalMissileStrikeBeat,
+  },
+  AIR_DOGFIGHT_PASS: {
+    id: 'AIR_DOGFIGHT_PASS',
+    shortLabel: 'Dogfight',
+    title: 'Air Dogfight Pass',
+    subtitle: 'Sweeping jet pursuit, target lock, flare decoy & airburst',
+    defaults: {
+      duration: 4.5,
+      world: { terrain: 'snow_ridges', backdrop: 'mountain_range', fireMode: false },
+      camoA: 'naval_slate',
+      camoB: 'olive_drab',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 1971,
+    },
+    build: buildAirDogfightPassBeat,
+  },
+  GROUND_TANK_DUEL: {
+    id: 'GROUND_TANK_DUEL',
+    shortLabel: 'Tank Duel',
+    title: 'Ground Tank Duel',
+    subtitle: 'Turret tracking, recoil kick, AP tracer & hull shock',
+    defaults: {
+      duration: 4.5,
+      world: { terrain: 'desert_dunes', backdrop: 'mountain_range', fireMode: false },
+      camoA: 'desert_tan',
+      camoB: 'olive_drab',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 1971,
+    },
+    build: buildGroundTankDuelBeat,
+  },
+  AIR_TO_GROUND_STRIKE: {
+    id: 'AIR_TO_GROUND_STRIKE',
+    shortLabel: 'Air Strike',
+    title: 'Air-to-Ground Strike',
+    subtitle: 'Strafing dive over Radar Dome & Bunker with dual ordnance',
+    defaults: {
+      duration: 4.5,
+      world: { terrain: 'muddy_plains', backdrop: 'mountain_range', fireMode: false },
+      camoA: 'urban_grey',
+      camoB: 'olive_drab',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 1971,
+    },
+    build: buildAirToGroundStrikeBeat,
+  },
+  CIWS_INTERCEPT: {
+    id: 'CIWS_INTERCEPT',
+    shortLabel: 'CIWS',
+    title: 'CIWS Intercept',
+    subtitle: 'Frigate searchlight lock + rapid tracer mid-air kill',
+    defaults: {
+      duration: 4.5,
+      world: { terrain: 'ocean', backdrop: 'open_sea', fireMode: false },
+      camoA: 'naval_slate',
+      camoB: 'night_stealth',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 1971,
+    },
+    build: buildCiwsInterceptBeat,
+  },
+  HELI_RAID_DEPLOY: {
+    id: 'HELI_RAID_DEPLOY',
+    shortLabel: 'Heli Raid',
+    title: 'Heli Raid Deploy',
+    subtitle: 'Chopper hover fast-rope crew deploy + APC advance',
+    defaults: {
+      duration: 4.5,
+      world: { terrain: 'runway_tarmac', backdrop: 'city_blocks', fireMode: false },
+      camoA: 'olive_drab',
+      camoB: 'urban_grey',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 1971,
+    },
+    build: buildHeliRaidDeployBeat,
+  },
+  ORBITAL_ASAT_INTERCEPT: {
+    id: 'ORBITAL_ASAT_INTERCEPT',
+    shortLabel: 'Orbital ASAT',
+    title: 'Orbital ASAT Intercept',
+    subtitle: 'Kinetic kill vehicle pursues Recon Sat above curved Earth limb',
+    defaults: {
+      duration: 4.5,
+      world: { terrain: 'orbital_earth', backdrop: 'orbital_earth', fireMode: false },
+      camera: { mode: 'chase', fov: 44 },
+      camoA: 'snow_arctic',
+      camoB: 'night_stealth',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 2026,
+    },
+    build: buildOrbitalAsatInterceptBeat,
+  },
+};
+
+export function registerActionPreset(entry: ActionRegistryEntry): void {
+  ACTION_REGISTRY[entry.id] = entry;
+}
+
+export function getRegisteredActions(): ActionRegistryEntry[] {
+  return Object.values(ACTION_REGISTRY);
+}
+
+// ============================================================================
+// 7. REGISTRY COUNTS & STATUS BADGE HELPER
+// ============================================================================
+
+export interface DioramaRegistryCounts {
+  camos: number;
+  units: number;
+  terrains: number;
+  backdrops: number;
+  fx: number;
+  actions: number;
+}
+
+export function getRegistryCounts(): DioramaRegistryCounts {
+  return {
+    camos: Object.keys(CAMO_REGISTRY).length,
+    units: Object.keys(UNIT_REGISTRY).length,
+    terrains: Object.keys(TERRAIN_REGISTRY).length,
+    backdrops: Object.keys(BACKDROP_REGISTRY).length,
+    fx: Object.keys(FX_REGISTRY).length,
+    actions: Object.keys(ACTION_REGISTRY).length,
+  };
+}
+
+export function formatRegistryCountsBadge(counts: DioramaRegistryCounts = getRegistryCounts()): string {
+  return `C:${counts.camos} U:${counts.units} T:${counts.terrains} B:${counts.backdrops} A:${counts.actions}`;
+}

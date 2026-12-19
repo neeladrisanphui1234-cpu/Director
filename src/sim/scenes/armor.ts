@@ -20,8 +20,12 @@ export function createArmorDrawers(h: Record<string, any>): Record<string, Pass3
   drawContactShadow,
   drawCountryRoundel,
   drawForegroundSilhouette,
+  drawGroundedShadow,
+  drawImpactBloom,
+  drawLayeredHorizon,
   drawMastFlag,
   drawMountedFlag,
+  drawRimStroke,
   drawTurretFlag,
   dust,
   ease,
@@ -255,6 +259,7 @@ export function createArmorDrawers(h: Record<string, any>): Record<string, Pass3
       for (let col = 0; col < 10; col++) {
         const sx = 54 + col * 106 + ((row % 2) * 48) + scroll - 60;
         if (sx < -40 || sx > SCENE_W + 40) continue;
+        drawGroundedShadow(c, sx, rowY + 3, 28 * rowScale, 0.36);
         soldier(s, b, sx, rowY, rowScale, 0, row === 2 && col === 5 ? 'flag' : 'port_arms', false, {
           noFire: true,
           syncCadencePhase,
@@ -270,17 +275,25 @@ export function createArmorDrawers(h: Record<string, any>): Record<string, Pass3
       const y = 1175 + i * 108;
       dust(c, x - 135 * k, y + 36 * k, k * 1.15, 7);
     }
-    // Main forward armored vanguard column (era-scaled speed & country-accurate armor)
+    // Main forward armored vanguard column with grounded contact shadows & directional rim highlights
     for (let i = 0; i < 3; i++) {
       const k = 0.86 + i * 0.34;
       const x = ((u * 390 * eraSpeed + 110 + i * 335) % 1360) - 140;
       const y = 1175 + i * 108;
+      drawGroundedShadow(c, x, y + 48 * k, 240 * k, 0.56);
       if (i === 1 && s.era !== 'WWI') {
         ifv(s, b, x, y, k);
       } else {
         tank(s, b, x, y, k, false, -0.06 + Math.sin(t * 2.2 + i) * 0.02, i === 2);
       }
+      drawRimStroke(
+        c,
+        [[x - 74 * k, y - 38 * k], [x + 36 * k, y - 40 * k], [x + 76 * k, y - 22 * k]],
+        'rgba(44, 232, 245, 0.42)',
+        1.6,
+      );
     }
+    drawGroundedShadow(c, 92, 1088, 48, 0.48);
     drawMountedFlag(c, b, 92, 1085, 56, t, { mount: 'pole', staffHeight: 230, side: 'blue' });
     c.restore();
   },
@@ -661,18 +674,36 @@ export function createArmorDrawers(h: Record<string, any>): Record<string, Pass3
   },
   URBAN_BREACH_CONVOY(s) {
     const { c, t, u, b, era } = s;
-    backdrop(s, 0.54);
-    clouds(s, 330, 4, 0.2);
-    skyline(s, 1085, 0.16, '#242d3c');
-    ground(s, 1085, -0.05);
+    if (s.stylePreset === 'BLOOD_DRAGON_NEON' || s.stylePreset === 'FLIR_RECON') {
+      backdrop(s, 0.54);
+      clouds(s, 330, 4, 0.2);
+      skyline(s, 1085, 0.16, '#242d3c');
+      ground(s, 1085, -0.05);
+    } else {
+      drawLayeredHorizon(c, 1085, SCENE_W, SCENE_H, t, {
+        skyTop: '#060B14',
+        skyMid: '#121E30',
+        horizonGlow: '#26384E',
+        groundTop: '#161E29',
+        groundBottom: '#090D14',
+        ridgeFar: '#141D2A',
+        ridgeMid: '#0F1620',
+        accentColor: '#F5C542',
+        accentAlpha: 0.09,
+        ridgeAmplitude: 140,
+        seed: 5.1,
+      });
+      clouds(s, 330, 4, 0.14);
+      skyline(s, 1085, 0.14, '#182230');
+    }
     roadBand(s, 1110, 320);
 
-    // Multi-building cel-shaded concrete city street corridor on left & right flanks
+    // Multi-building cel-shaded concrete city street corridor on left & right flanks with 1.5px roof rims
     const buildings: Array<[number, number, number, string]> = [
-      [0, 185, 420, '#2a3240'],
-      [155, 125, 560, '#232a36'],
-      [SCENE_W - 185, 185, 410, '#2a3240'],
-      [SCENE_W - 280, 125, 575, '#222934'],
+      [0, 185, 420, '#1B2330'],
+      [155, 125, 560, '#161E29'],
+      [SCENE_W - 185, 185, 410, '#1B2330'],
+      [SCENE_W - 280, 125, 575, '#141B26'],
     ];
     for (const [bx, bw, topY, col] of buildings) {
       drawCelShadedShape(
@@ -681,8 +712,9 @@ export function createArmorDrawers(h: Record<string, any>): Record<string, Pass3
         col,
         { lineWidth: 3.8 },
       );
+      drawRimStroke(c, [[bx + 2, topY + 2], [bx + bw - 2, topY + 2]], 'rgba(208, 224, 240, 0.44)', 1.8);
       for (let wy = topY + 48; wy < 990; wy += 88) {
-        rrect(c, bx + 20, wy, Math.max(36, bw - 40), 46, 2, '#0d121a', 2.4);
+        rrect(c, bx + 20, wy, Math.max(36, bw - 40), 46, 2, '#090E16', 2.4);
       }
     }
 
@@ -694,14 +726,15 @@ export function createArmorDrawers(h: Record<string, any>): Record<string, Pass3
     // Concrete road barricades & steel hedgehogs down street flank (breached at u=0.60)
     const barLocations: Array<[number, number]> = isImpact ? [[885, 1168]] : [[710, 1138], [885, 1168]];
     for (const [barX, barY] of barLocations) {
-      drawContactShadow(c, barX, barY + 28, 42, 9, 0.48);
+      drawGroundedShadow(c, barX, barY + 28, 96, 0.56);
       drawCelShadedShape(
         c,
         [[barX - 24, barY - 12], [barX + 24, barY - 12], [barX + 38, barY + 26], [barX - 38, barY + 26]],
-        '#525b68',
+        '#384252',
         { lineWidth: 3.2 },
       );
-      c.fillStyle = '#f59e0b';
+      drawRimStroke(c, [[barX - 22, barY - 11], [barX + 22, barY - 11]], 'rgba(208, 224, 240, 0.5)', 1.5);
+      c.fillStyle = '#F5C542';
       c.fillRect(barX - 22, barY - 4, 44, 6);
     }
 
@@ -711,18 +744,18 @@ export function createArmorDrawers(h: Record<string, any>): Record<string, Pass3
       const dr = (t * 0.34 + i * 0.09) % 1;
       const sx = (isImpact ? 490 : 620) + Math.sin(t * 1.3 + i * 1.1) * 54 + dr * 115;
       const sy = 1148 - dr * 155;
-      c.fillStyle = `rgba(226, 232, 240, ${(isImpact ? 0.54 : 0.38) * (1 - dr)})`;
+      c.fillStyle = `rgba(210, 222, 236, ${(isImpact ? 0.5 : 0.34) * (1 - dr)})`;
       c.beginPath();
       c.arc(sx, sy, 40 + dr * 68, 0, Math.PI * 2);
       c.fill();
     }
 
-    // Two staggered IFVs advancing down the street corridor + contact shadows
+    // Two staggered IFVs advancing down the street corridor + grounded contact shadows + rim light
     const leadX = lerp(330, 565, u);
     const trailX = leadX - 265;
     const ifvFireRec = isFire && era === 'MODERN' ? dampedBarrelRecoil(((u - 0.25) * s.duration) % 0.45, 9, 0.28) : 0;
-    drawContactShadow(c, leadX, 1142, 108, 15, 0.52);
-    drawContactShadow(c, trailX, 1134, 92, 13, 0.45);
+    drawGroundedShadow(c, leadX, 1144, 228, 0.58);
+    drawGroundedShadow(c, trailX, 1136, 192, 0.5);
     if (era === 'MODERN') {
       ifv(s, b, leadX, 1118, 0.94, false, false, -0.02, ifvFireRec);
       ifv(s, b, trailX, 1112, 0.80, false, false);
@@ -730,13 +763,14 @@ export function createArmorDrawers(h: Record<string, any>): Record<string, Pass3
       tank(s, b, leadX, 1118, 0.90, false, -0.05, true);
       tank(s, b, trailX, 1112, 0.76, false, -0.04, false);
     }
+    drawRimStroke(c, [[leadX - 64, 1082], [leadX + 46, 1082]], 'rgba(44, 232, 245, 0.52)', 1.8);
 
     // 4 articulated advancing soldiers in staggered breach stack (scaled to IFV/tank, fire ONLY in Phase 2)
     const squadK = lockedSoldierScale(era === 'MODERN' ? 'ifv' : 'tank', era === 'MODERN' ? 0.94 : 0.90);
     for (let i = 0; i < 4; i++) {
       const sx = leadX - 130 + i * 66;
       const sy = 1178 + (i % 2) * 18;
-      drawContactShadow(c, sx, sy + 2, 16, 4.5, 0.45);
+      drawGroundedShadow(c, sx, sy + 4, 42, 0.52);
       soldier(s, b, sx, sy, squadK, i * 0.72, 'rifle', false, {
         stance: isFire ? 'fire' : 'low_ready',
         moving: true,
@@ -750,10 +784,11 @@ export function createArmorDrawers(h: Record<string, any>): Record<string, Pass3
         era === 'MODERN'
           ? getIfvMuzzleWorldPos(s, b, leadX, 1118, 0.94, false, -0.02, ifvFireRec)
           : { x: leadX + 86, y: 1068, angle: 0 };
-      muzzleFlash(c, ifvMuzzle.x, ifvMuzzle.y, ifvMuzzle.angle, 0.85, t, '#fde047');
+      muzzleFlash(c, ifvMuzzle.x, ifvMuzzle.y, ifvMuzzle.angle, 0.85, t, '#F5C542');
+      drawImpactBloom(c, ifvMuzzle.x, ifvMuzzle.y, 68, '#F5C542', (fp * 2.5) % 1);
       const tx = lerp(ifvMuzzle.x + 10, 710, fp);
       const ty = lerp(ifvMuzzle.y, 1126, fp);
-      c.strokeStyle = '#fde047';
+      c.strokeStyle = '#F5C542';
       c.lineWidth = 5;
       c.beginPath();
       c.moveTo(tx - 44, ty - 6);
@@ -765,11 +800,7 @@ export function createArmorDrawers(h: Record<string, any>): Record<string, Pass3
     if (isImpact) {
       const bx = 710;
       const by = 1134;
-      if (impactP < 0.65) {
-        const bp = impactP / 0.65;
-        glowAt(c, bx, by, 145 * (1 - bp * 0.35), '#f97316', 0.92 * (1 - bp * 0.45));
-        ring(c, bx, by, 24 + bp * 135, '#fed7aa', 1 - bp, 4.5);
-      }
+      drawImpactBloom(c, bx, by, 185, '#E23E3E', impactP);
       spawnMaterialDebris(c, bx, by, Math.min(0.99, impactP * 1.1), s.debrisStyle ?? 'concrete_chunks');
       spawnMaterialDebris(c, bx, by - 14, Math.min(0.99, impactP * 1.15), 'steel_sparks');
     }

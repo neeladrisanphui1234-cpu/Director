@@ -465,10 +465,16 @@ export interface TerrainProp {
     | 'blast_wall'
     | 'dragons_teeth'
     | 'burning_wreck'
-    | 'ice_ridge';
+    | 'ice_ridge'
+    | 'hangar'
+    | 'radar_dish'
+    | 'flag_pole';
   scale: number;
   flip: boolean;
   hp: number;
+  /** Optional continuous state parameters (e.g. door open progress, radar angle, flag hoist 0..1) */
+  stateValue?: number;
+  accent?: boolean;
 }
 
 export interface Crater {
@@ -527,6 +533,12 @@ export interface Unit {
   barrelHeat?: number;
   isSubmarine?: boolean;
   isMlrs?: boolean;
+  /** Ordnance visibly mounted under belly pylon prior to physical release */
+  carriedOrdnance?: 'lgb_paveway' | null;
+  /** Optional explicit pitch/tilt angle (radians) overriding velocity heuristic */
+  customTilt?: number;
+  /** Optional role tag used by continuous scripted levels */
+  kargilRole?: string;
 }
 
 export type ProjectileKind =
@@ -539,6 +551,7 @@ export type ProjectileKind =
   | 'sam_interceptor'
   | 'aa_missile'
   | 'flak_burst'
+  | 'lgb_bomb'
   | 'ballistic_nuke';
 
 export interface Projectile {
@@ -558,6 +571,7 @@ export interface Projectile {
   maxAge: number;
   targetId: number | null;
   targetX?: number;
+  targetY?: number;
   smokeTimer: number;
   alive: boolean;
   isNuclear?: boolean;
@@ -588,6 +602,7 @@ export interface Particle {
   rotation: number;
   rotSpeed: number;
   kind: ParticleKind;
+  isBouncy?: boolean;
 }
 
 export interface Shockwave {

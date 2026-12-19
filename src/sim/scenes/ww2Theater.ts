@@ -13,6 +13,7 @@
  */
 
 import { drawCleanMattePlate, getWw2AssetImage, type Ww2AssetKey } from '../rigLoader';
+import { drawGrounded } from '../smart2d';
 
 export const WW2_PALETTE = {
   ink: '#15191F',
@@ -81,6 +82,135 @@ function drawSmokePuff(c: CanvasRenderingContext2D, x: number, y: number, r: num
   c.restore();
 }
 
+function drawTankFallback(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  hullColor: string,
+  turretColor: string,
+  isHalftrack = false,
+) {
+  c.strokeStyle = WW2_PALETTE.ink;
+  c.lineWidth = Math.max(3, w * 0.012);
+  c.lineJoin = 'round';
+  // Tracks / road wheels
+  c.fillStyle = '#1b1f1b';
+  c.beginPath();
+  c.roundRect(-w * 0.48, -h * 0.34, w * 0.96, h * 0.34, h * 0.16);
+  c.fill();
+  c.stroke();
+  c.fillStyle = '#363b33';
+  const wheels = isHalftrack ? 4 : 6;
+  for (let i = 0; i < wheels; i++) {
+    const wx = -w * 0.36 + (i / (wheels - 1)) * w * 0.72;
+    c.beginPath();
+    c.arc(wx, -h * 0.17, h * 0.11, 0, Math.PI * 2);
+    c.fill();
+  }
+  // Sloped armored hull
+  c.fillStyle = hullColor;
+  c.beginPath();
+  c.moveTo(-w * 0.46, -h * 0.28);
+  c.lineTo(-w * 0.38, -h * 0.62);
+  c.lineTo(w * 0.34, -h * 0.62);
+  c.lineTo(w * 0.47, -h * 0.32);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  if (!isHalftrack) {
+    // Main turret + cupola + barrel
+    c.fillStyle = turretColor;
+    c.beginPath();
+    c.roundRect(-w * 0.22, -h * 0.95, w * 0.42, h * 0.36, h * 0.08);
+    c.fill();
+    c.stroke();
+    c.fillStyle = '#2d3228';
+    c.fillRect(w * 0.18, -h * 0.81, w * 0.42, h * 0.09);
+    c.strokeRect(w * 0.18, -h * 0.81, w * 0.42, h * 0.09);
+  } else {
+    c.fillStyle = turretColor;
+    c.fillRect(-w * 0.05, -h * 0.84, w * 0.24, h * 0.22);
+    c.strokeRect(-w * 0.05, -h * 0.84, w * 0.24, h * 0.22);
+  }
+}
+
+function drawSoldierFallback(c: CanvasRenderingContext2D, h: number, coat: string, crouching = false) {
+  const s = h / 160;
+  c.strokeStyle = WW2_PALETTE.ink;
+  c.lineWidth = 3.5;
+  c.fillStyle = coat;
+  c.beginPath();
+  if (crouching) {
+    c.moveTo(-26 * s, 0);
+    c.lineTo(-22 * s, -68 * s);
+    c.lineTo(18 * s, -84 * s);
+    c.lineTo(36 * s, -36 * s);
+    c.lineTo(28 * s, 0);
+    c.closePath();
+  } else {
+    c.moveTo(-22 * s, 0);
+    c.lineTo(-18 * s, -118 * s);
+    c.lineTo(20 * s, -118 * s);
+    c.lineTo(26 * s, 0);
+    c.lineTo(8 * s, 0);
+    c.lineTo(2 * s, -58 * s);
+    c.lineTo(-4 * s, -58 * s);
+    c.lineTo(-8 * s, 0);
+    c.closePath();
+  }
+  c.fill();
+  c.stroke();
+  const hy = crouching ? -102 * s : -136 * s;
+  c.fillStyle = '#3b4232';
+  c.beginPath();
+  c.arc(2 * s, hy, 18 * s, Math.PI, 0);
+  c.lineTo(22 * s, hy + 4 * s);
+  c.lineTo(-18 * s, hy + 4 * s);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  c.fillStyle = '#191d1a';
+  c.fillRect(10 * s, hy + 28 * s, 68 * s, 7 * s);
+}
+
+function drawPropPlaneFallback(c: CanvasRenderingContext2D, cx: number, cy: number, w: number, isBomber: boolean, alpha: number) {
+  c.save();
+  c.globalAlpha = alpha;
+  c.translate(cx, cy);
+  c.fillStyle = isBomber ? '#3a4245' : '#4a5443';
+  c.strokeStyle = WW2_PALETTE.ink;
+  c.lineWidth = 3.5;
+  // Fuselage
+  c.beginPath();
+  c.ellipse(0, 0, w * 0.44, w * (isBomber ? 0.08 : 0.065), 0, 0, Math.PI * 2);
+  c.fill();
+  c.stroke();
+  // Tail fin
+  c.beginPath();
+  c.moveTo(-w * 0.36, -w * 0.03);
+  c.lineTo(-w * 0.46, -w * 0.16);
+  c.lineTo(-w * 0.28, -w * 0.05);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  // Wing sweep
+  c.fillStyle = isBomber ? '#505a5d' : '#5f6954';
+  c.beginPath();
+  c.moveTo(-w * 0.08, 0);
+  c.lineTo(w * 0.14, -w * 0.02);
+  c.lineTo(-w * 0.04, w * (isBomber ? 0.13 : 0.09));
+  c.lineTo(-w * 0.2, w * (isBomber ? 0.11 : 0.07));
+  c.closePath();
+  c.fill();
+  c.stroke();
+  // Canopy glint
+  c.fillStyle = '#9db7c4';
+  c.beginPath();
+  c.ellipse(w * 0.08, -w * 0.055, w * 0.09, w * 0.028, 0, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+}
+
 export const WW2_THEATER_SCENES = {
   WW2_TANK_COLUMN_PUSH(s: Ww2SceneContext) {
     const { c, t, u } = s;
@@ -142,23 +272,20 @@ export const WW2_THEATER_SCENES = {
     // Far halftrack
     drawGroundShadow(c, halftrackX, 1096, 120, 18, 0.36);
     if (!drawWw2Sprite(c, 'halftrack', halftrackX, 1098, 250)) {
-      c.fillStyle = WW2_PALETTE.olive;
-      c.fillRect(halftrackX - 110, 1015, 220, 75);
+      drawGrounded(c, halftrackX, 1096, (g) => drawTankFallback(g, 220, 92, '#4d5440', '#5e654e', true));
     }
 
     // Lead Sherman pushing in middle-ground (flipped left to face Tiger)
     drawGroundShadow(c, shermanX, 1188, 175, 26, 0.48);
     if (!drawWw2Sprite(c, 'sherman', shermanX, 1190, 355, true)) {
-      c.fillStyle = WW2_PALETTE.olive;
-      c.fillRect(shermanX - 150, 1045, 300, 130);
+      drawGrounded(c, shermanX, 1188, (g) => drawTankFallback(g, 300, 138, WW2_PALETTE.olive, '#687153'), { flipX: true });
     }
 
     // Hero Tiger heavy tank foreground left
     const bounce = Math.sin(t * 9.5) * 2.5;
     drawGroundShadow(c, tigerX, 1326, 225, 34, 0.56);
     if (!drawWw2Sprite(c, 'tiger', tigerX, 1326 + bounce, 470, false)) {
-      c.fillStyle = '#4B5042';
-      c.fillRect(tigerX - 200, 1150 + bounce, 400, 165);
+      drawGrounded(c, tigerX, 1326 + bounce, (g) => drawTankFallback(g, 390, 172, '#4B5042', '#5e6454'));
     }
 
     // Periodic cannon muzzle flash on Tiger barrel
@@ -179,7 +306,9 @@ export const WW2_THEATER_SCENES = {
 
     // Foreground infantry flank silhouette
     drawGroundShadow(c, 152, 1384, 48, 12, 0.5);
-    drawWw2Sprite(c, 'rifleman', 152, 1384, 155, false, 0.96);
+    if (!drawWw2Sprite(c, 'rifleman', 152, 1384, 155, false, 0.96)) {
+      drawGrounded(c, 152, 1384, (g) => drawSoldierFallback(g, 190, '#49523c'));
+    }
 
     // Rising embers / ash particles
     c.fillStyle = WW2_PALETTE.flakOrange;
@@ -236,8 +365,14 @@ export const WW2_THEATER_SCENES = {
     // High bomber formation (two twin-engine bombers)
     const bx1 = 560 + Math.sin(t * 0.8) * 32;
     const by1 = 620 + Math.cos(t * 1.1) * 18;
-    drawWw2Sprite(c, 'bomber', bx1, by1, 470, false, 0.92);
-    drawWw2Sprite(c, 'bomber', 295 + Math.sin(t * 0.8 + 1) * 22, 480 + Math.cos(t * 0.9) * 12, 290, false, 0.68);
+    if (!drawWw2Sprite(c, 'bomber', bx1, by1, 470, false, 0.92)) {
+      drawPropPlaneFallback(c, bx1, by1 - 54, 410, true, 0.92);
+    }
+    const bx2 = 295 + Math.sin(t * 0.8 + 1) * 22;
+    const by2 = 480 + Math.cos(t * 0.9) * 12;
+    if (!drawWw2Sprite(c, 'bomber', bx2, by2, 290, false, 0.68)) {
+      drawPropPlaneFallback(c, bx2, by2 - 36, 260, true, 0.68);
+    }
 
     // Hero Spitfire diving escort in lower-left foreground
     const sx = 355 + u * 80 + Math.sin(t * 2.1) * 24;
@@ -252,7 +387,9 @@ export const WW2_THEATER_SCENES = {
     c.moveTo(-210, -42);
     c.lineTo(-560, -28);
     c.stroke();
-    drawWw2Sprite(c, 'spitfire', 0, 58, 430, false, 1);
+    if (!drawWw2Sprite(c, 'spitfire', 0, 58, 430, false, 1)) {
+      drawPropPlaneFallback(c, 0, -20, 360, false, 1);
+    }
     c.restore();
 
     // Tracer streaks slashing across the sky
@@ -293,14 +430,57 @@ export const WW2_THEATER_SCENES = {
 
     // Carrier in mid-ground
     const bob1 = Math.sin(t * 1.1) * 5;
-    drawWw2Sprite(c, 'carrier', 595, 1085 + bob1, 510, false, 0.9);
+    if (!drawWw2Sprite(c, 'carrier', 595, 1085 + bob1, 510, false, 0.9)) {
+      drawGrounded(c, 595, 1085 + bob1, (g) => {
+        g.strokeStyle = WW2_PALETTE.ink;
+        g.lineWidth = 3.5;
+        g.fillStyle = '#3d4c59';
+        g.beginPath();
+        g.moveTo(-210, 0);
+        g.lineTo(-240, -52);
+        g.lineTo(240, -52);
+        g.lineTo(215, 0);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.fillStyle = '#75634d';
+        g.fillRect(-248, -62, 496, 12);
+        g.fillStyle = '#4c5c69';
+        g.fillRect(65, -138, 54, 78);
+        g.strokeRect(65, -138, 54, 78);
+      });
+    }
     // White carrier wake line
     c.fillStyle = 'rgba(195,214,224,0.34)';
     c.fillRect(140, 1082 + bob1, 560, 8);
 
     // Hero battleship foreground
     const bob2 = Math.sin(t * 0.95 + 1.4) * 7;
-    drawWw2Sprite(c, 'battleship', 445, 1295 + bob2, 680, false, 1);
+    if (!drawWw2Sprite(c, 'battleship', 445, 1295 + bob2, 680, false, 1)) {
+      drawGrounded(c, 445, 1295 + bob2, (g) => {
+        g.strokeStyle = WW2_PALETTE.ink;
+        g.lineWidth = 4;
+        g.fillStyle = '#33404c';
+        g.beginPath();
+        g.moveTo(-290, 0);
+        g.lineTo(-320, -68);
+        g.lineTo(310, -68);
+        g.lineTo(280, 0);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.fillStyle = '#4a5a68';
+        g.fillRect(-130, -148, 220, 80);
+        g.strokeRect(-130, -148, 220, 80);
+        g.fillRect(-45, -230, 86, 84);
+        g.strokeRect(-45, -230, 86, 84);
+        // Main gun turrets & barrels
+        g.fillRect(120, -104, 68, 36);
+        g.fillRect(184, -96, 92, 10);
+        g.fillRect(-215, -104, 68, 36);
+        g.fillRect(-290, -96, 80, 10);
+      });
+    }
 
     // Ocean wave crests
     c.strokeStyle = 'rgba(168,188,199,0.28)';
@@ -316,7 +496,10 @@ export const WW2_THEATER_SCENES = {
 
     // Overhead patrol Spitfire silhouette
     const fx = ((t * 190) % 1360) - 180;
-    drawWw2Sprite(c, 'spitfire', fx, 460 + Math.sin(t * 2) * 12, 230, false, 0.85);
+    const fy = 460 + Math.sin(t * 2) * 12;
+    if (!drawWw2Sprite(c, 'spitfire', fx, fy, 230, false, 0.85)) {
+      drawPropPlaneFallback(c, fx, fy - 24, 195, false, 0.85);
+    }
 
     c.restore();
   },
@@ -355,11 +538,32 @@ export const WW2_THEATER_SCENES = {
 
     // Paratrooper SMG crouching behind cover
     drawGroundShadow(c, 260, 1340, 92, 22, 0.55);
-    drawWw2Sprite(c, 'paratrooper', 260, 1340, 290, false, 1);
+    if (!drawWw2Sprite(c, 'paratrooper', 260, 1340, 290, false, 1)) {
+      drawGrounded(c, 260, 1340, (g) => drawSoldierFallback(g, 240, '#4f5840', true));
+    }
 
     // Tripod heavy MG foreground center-right
     drawGroundShadow(c, 610, 1352, 130, 24, 0.55);
-    drawWw2Sprite(c, 'tripodMg', 610, 1352, 370, false, 1);
+    if (!drawWw2Sprite(c, 'tripodMg', 610, 1352, 370, false, 1)) {
+      drawGrounded(c, 610, 1352, (g) => {
+        g.strokeStyle = WW2_PALETTE.ink;
+        g.lineWidth = 10;
+        g.beginPath();
+        g.moveTo(0, -148);
+        g.lineTo(-96, 0);
+        g.moveTo(0, -148);
+        g.lineTo(18, 0);
+        g.moveTo(0, -148);
+        g.lineTo(96, 0);
+        g.stroke();
+        g.fillStyle = '#2c312e';
+        g.lineWidth = 4;
+        g.fillRect(-54, -174, 148, 30);
+        g.strokeRect(-54, -174, 148, 30);
+        g.fillRect(92, -165, 96, 12);
+        g.strokeRect(92, -165, 96, 12);
+      });
+    }
 
     // Rapid staccato MG muzzle flash + tracer cone
     const burst = Math.sin(t * 42) > 0.15;

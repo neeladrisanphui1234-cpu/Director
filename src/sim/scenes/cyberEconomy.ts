@@ -10,6 +10,8 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
   SCENE_W,
   backdrop,
   drawAmbientMotes,
+  drawImpactBloom,
+  drawRimStroke,
   glowAt,
   resolveAttackerDefender,
   roadBand,
@@ -373,16 +375,19 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
     c.restore();
   },
   CYBER_OPS_WALL(s) {
-    const { c, t, u, b, r } = s;
+    const { c, t, u } = s;
     const breach = clamp01((u - 0.36) * 2.8);
     const alertPulse = 0.5 + 0.5 * Math.sin(t * 12);
-    const screenColor = breach > 0.35 ? '#ff3a3a' : '#35b4ff';
+    const cyan = '#2CE8F5';
+    const crimson = '#E23E3E';
+    const amber = '#F5C542';
+    const screenColor = breach > 0.35 ? crimson : cyan;
 
-    // Dark subterranean cyber bunker
+    // Dark-military subterranean cyber bunker (#0D131A -> #26323F)
     const roomG = c.createLinearGradient(0, 0, 0, SCENE_H);
-    roomG.addColorStop(0, '#05080f');
-    roomG.addColorStop(0.55, '#0b1220');
-    roomG.addColorStop(1, '#04070c');
+    roomG.addColorStop(0, '#0D131A');
+    roomG.addColorStop(0.55, '#19232E');
+    roomG.addColorStop(1, '#0D131A');
     c.fillStyle = roomG;
     c.fillRect(0, 0, SCENE_W, SCENE_H);
 
@@ -398,11 +403,14 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
       h: number,
       seed: number
     ) => {
-      poly(c, pts, '#081826', 4.5);
+      poly(c, pts, '#111A24', 4.5);
       c.save();
+      c.strokeStyle = 'rgba(195, 212, 230, 0.36)';
+      c.lineWidth = 2;
       c.beginPath();
       pts.forEach(([px, py], idx) => (idx ? c.lineTo(px, py) : c.moveTo(px, py)));
       c.closePath();
+      c.stroke();
       c.clip();
 
       // Scrolling hex / packet stream lines
@@ -413,17 +421,17 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
       for (let i = 0; i < rows; i++) {
         const yy = yMin + 34 + i * 27;
         const isRed = breach > 0.2 && ((i + seed + scroll) % 3 === 0 || breach > 0.75);
-        c.fillStyle = isRed ? withAlpha(r.tracer, 0.9) : withAlpha(b.tracer, 0.78);
+        c.fillStyle = isRed ? withAlpha(crimson, 0.9) : withAlpha(cyan, 0.8);
         const txt = hexChunks[(i + scroll + seed) % hexChunks.length];
         c.fillText(txt, xMin + 14, yy);
         // Mini packet bar
         const bw = 24 + ((i * 29 + scroll * 13 + seed * 7) % 68);
-        c.fillStyle = isRed ? 'rgba(255,60,60,0.35)' : 'rgba(60,185,255,0.28)';
+        c.fillStyle = isRed ? 'rgba(226, 62, 62, 0.35)' : 'rgba(44, 232, 245, 0.28)';
         c.fillRect(xMin + 14, yy + 4, bw, 4);
       }
 
       // Waveform at bottom of wing panel
-      c.strokeStyle = breach > 0.4 ? r.tracer : b.tracer;
+      c.strokeStyle = breach > 0.4 ? crimson : amber;
       c.lineWidth = 2.5;
       c.beginPath();
       for (let k = 0; k < w; k += 8) {
@@ -440,15 +448,18 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
     // Right angled curved panel
     drawCurvedWing([[788, 444], [1024, 412], [1024, 916], [788, 876]], 794, 434, 224, 456, 4);
 
-    // Wide central theater network screen
-    rrect(c, 308, 442, 464, 436, 8, '#071726', 5);
+    // Wide central theater network screen with steel rim bezel
+    rrect(c, 308, 442, 464, 436, 8, '#0D151F', 5);
+    c.strokeStyle = 'rgba(195, 212, 230, 0.42)';
+    c.lineWidth = 2;
+    c.strokeRect(310, 444, 460, 432);
     c.save();
     c.beginPath();
     c.roundRect(312, 446, 456, 428, 6);
     c.clip();
 
     // World network grid lines
-    c.strokeStyle = 'rgba(70,165,240,0.16)';
+    c.strokeStyle = 'rgba(44, 232, 245, 0.14)';
     c.lineWidth = 1.5;
     for (let x = 340; x < 760; x += 48) {
       c.beginPath();
@@ -464,12 +475,12 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
     }
 
     // Stylized continental landmasses on world network map
-    c.fillStyle = 'rgba(42,95,138,0.34)';
-    poly(c, [[334, 535], [442, 515], [472, 608], [412, 720], [352, 675]], 'rgba(42,95,138,0.36)', 1.5);
-    poly(c, [[496, 512], [652, 504], [734, 578], [712, 692], [588, 704], [520, 622]], 'rgba(42,95,138,0.36)', 1.5);
-    poly(c, [[648, 738], [736, 734], [748, 812], [662, 818]], 'rgba(42,95,138,0.36)', 1.5);
+    c.fillStyle = 'rgba(38, 50, 63, 0.72)';
+    poly(c, [[334, 535], [442, 515], [472, 608], [412, 720], [352, 675]], 'rgba(195, 212, 230, 0.3)', 1.5);
+    poly(c, [[496, 512], [652, 504], [734, 578], [712, 692], [588, 704], [520, 622]], 'rgba(195, 212, 230, 0.3)', 1.5);
+    poly(c, [[648, 738], [736, 734], [748, 812], [662, 818]], 'rgba(195, 212, 230, 0.3)', 1.5);
 
-    // World network nodes & curved arcs flipping from Blue (b) to breached Red (r)
+    // World network nodes & curved arcs flipping from Cyan to breached Crimson
     const nodes: Array<[number, number]> = [
       [388, 572], [430, 646], [534, 560], [608, 605], [684, 562], [692, 770], [568, 668],
     ];
@@ -480,7 +491,7 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
       const [x1, y1] = nodes[aIdx];
       const [x2, y2] = nodes[bIdx];
       const breachedArc = breach > idx / links.length;
-      const col = breachedArc ? r.tracer : b.tracer;
+      const col = breachedArc ? crimson : cyan;
       c.strokeStyle = withAlpha(col, 0.85);
       c.lineWidth = breachedArc ? 3.2 : 2.2;
       c.beginPath();
@@ -491,7 +502,7 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
       const pf = (t * 0.9 + idx * 0.17) % 1;
       const qx = (1 - pf) * (1 - pf) * x1 + 2 * (1 - pf) * pf * ((x1 + x2) / 2) + pf * pf * x2;
       const qy = (1 - pf) * (1 - pf) * y1 + 2 * (1 - pf) * pf * (Math.min(y1, y2) - 42) + pf * pf * y2;
-      c.fillStyle = '#ffffff';
+      c.fillStyle = breachedArc ? amber : '#ffffff';
       c.beginPath();
       c.arc(qx, qy, 3.8, 0, Math.PI * 2);
       c.fill();
@@ -967,22 +978,23 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
     }
   },
   CYBER_GRID_BREACH(s) {
-    const { c, t, u, b, r, stylePreset } = s;
+    const { c, t, u, stylePreset } = s;
     const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
     const isFlir = stylePreset === 'FLIR_RECON';
 
-    // Dark war-room tactical cyber grid backdrop
+    // Dark-military war-room tactical cyber grid backdrop (#0D131A -> #26323F)
     const bgG = c.createLinearGradient(0, 0, 0, SCENE_H);
-    bgG.addColorStop(0, isNeon ? '#09021c' : '#050a14');
-    bgG.addColorStop(0.5, isNeon ? '#11042e' : '#0b1424');
-    bgG.addColorStop(1, '#04070d');
+    bgG.addColorStop(0, isNeon ? '#09021c' : '#0D131A');
+    bgG.addColorStop(0.5, isNeon ? '#11042e' : '#1E2A36');
+    bgG.addColorStop(1, '#0D131A');
     c.fillStyle = bgG;
     c.fillRect(0, 0, SCENE_W, SCENE_H);
 
-    // Crisp tactical coordinate grid
-    c.strokeStyle = isFlir ? 'rgba(255,176,32,0.08)' : 'rgba(56, 189, 248, 0.08)';
+    // Drifting tactical coordinate grid
+    const gridDrift = (t * 16) % 72;
+    c.strokeStyle = isFlir ? 'rgba(255,176,32,0.08)' : 'rgba(44, 232, 245, 0.08)';
     c.lineWidth = 1.5;
-    for (let gx = 0; gx <= SCENE_W; gx += 72) {
+    for (let gx = -72 + gridDrift; gx <= SCENE_W + 72; gx += 72) {
       c.beginPath();
       c.moveTo(gx, 0);
       c.lineTo(gx, SCENE_H);
@@ -995,13 +1007,14 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
       c.stroke();
     }
 
-    // Subtle dark tactical landmass polygon inside central map canvas (y = 380..1210)
+    // Dark-military tactical landmass polygon with directional steel/cyan rim inside central map canvas
     poly(
       c,
       [[180, 520], [380, 410], [690, 390], [890, 540], [920, 860], [760, 1140], [420, 1190], [210, 960]],
-      'rgba(15, 28, 48, 0.72)',
+      '#131E29',
       3,
     );
+    drawRimStroke(c, [[180, 520], [380, 410], [690, 390], [890, 540]], 'rgba(44, 232, 245, 0.45)', 1.8);
 
     const nodes = [
       { x: 260, y: 560, hitAt: 0.08 },
@@ -1029,8 +1042,8 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
       [6, 7, 0.86],
     ];
 
-    const blueFiber = isFlir ? '#fbbf24' : b.primary || '#38bdf8';
-    const redBreach = isNeon ? '#ff2a85' : '#ef4444';
+    const blueFiber = isFlir ? '#F5C542' : '#2CE8F5';
+    const redBreach = isNeon ? '#ff2a85' : '#E23E3E';
 
     // Glowing fiber routes pulsing between cities + racing red breach packets
     for (let li = 0; li < links.length; li++) {
@@ -1051,7 +1064,7 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
       const flowP = (t * 0.95 + li * 0.23) % 1;
       const fx = na.x + (nb.x - na.x) * flowP;
       const fy = na.y + (nb.y - na.y) * flowP;
-      c.fillStyle = breached ? '#f59e0b' : '#7dd3fc';
+      c.fillStyle = breached ? '#F5C542' : '#2CE8F5';
       c.beginPath();
       c.arc(fx, fy, 4, 0, Math.PI * 2);
       c.fill();
@@ -1072,17 +1085,20 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
       }
     }
 
-    // Power/telecom city nodes + cascading failure sparks, amber-to-crimson rings & hexagonal firewall shatter
+    // Power/telecom city nodes + cascading failure impact blooms, amber-to-crimson rings & firewall shatter
     for (let ni = 0; ni < nodes.length; ni++) {
       const nd = nodes[ni];
       const hitDelta = u - nd.hitAt;
       const isHit = hitDelta >= 0;
-      const nodeCol = !isHit ? blueFiber : hitDelta < 0.12 ? '#f59e0b' : redBreach;
+      const nodeCol = !isHit ? blueFiber : hitDelta < 0.12 ? '#F5C542' : redBreach;
 
       if (isHit) {
+        if (hitDelta < 0.26) {
+          drawImpactBloom(c, nd.x, nd.y, 72, redBreach, hitDelta / 0.26);
+        }
         // Amber-to-crimson alert ring
         const ringP = (t * 1.4 + ni * 0.2) % 1;
-        c.strokeStyle = withAlpha(hitDelta < 0.15 ? '#f59e0b' : redBreach, 0.72 * (1 - ringP));
+        c.strokeStyle = withAlpha(hitDelta < 0.15 ? '#F5C542' : redBreach, 0.72 * (1 - ringP));
         c.lineWidth = 3.5;
         c.beginPath();
         c.arc(nd.x, nd.y, 20 + ringP * 58, 0, Math.PI * 2);
@@ -1096,7 +1112,7 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
             const dist = 24 + shP * 56;
             const sx = nd.x + Math.cos(ang) * dist;
             const sy = nd.y + Math.sin(ang) * dist;
-            c.strokeStyle = withAlpha('#fde047', 1 - shP);
+            c.strokeStyle = withAlpha('#F5C542', 1 - shP);
             c.lineWidth = 3.5;
             c.beginPath();
             c.moveTo(sx - Math.sin(ang) * 12, sy + Math.cos(ang) * 12);
@@ -1108,7 +1124,7 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
             const sAng = (sp * Math.PI) / 4 + ni;
             const r1 = 18 + shP * 24;
             const r2 = r1 + 18 * (1 - shP);
-            c.strokeStyle = '#fb923c';
+            c.strokeStyle = '#F5C542';
             c.lineWidth = 2.5;
             c.beginPath();
             c.moveTo(nd.x + Math.cos(sAng) * r1, nd.y + Math.sin(sAng) * r1);
@@ -1150,27 +1166,33 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
   },
   STOCK_MARKET_CRASH_BOARD(s) {
     const { c, t, u } = s;
-    // Stark financial trading exchange dark floor & crimson ticker display (clear of y=0.15 & y=0.67 safe zones)
+    const crimson = '#E23E3E';
+    const cyan = '#2CE8F5';
+    const amber = '#F5C542';
+    // Dark-military financial exchange dark floor (#0D131A -> #26323F) & crimson ticker display
     const bgG = c.createLinearGradient(0, 0, 0, SCENE_H);
-    bgG.addColorStop(0, '#070910');
-    bgG.addColorStop(0.55, '#120810');
-    bgG.addColorStop(1, '#05060a');
+    bgG.addColorStop(0, '#0D131A');
+    bgG.addColorStop(0.55, '#1D2733');
+    bgG.addColorStop(1, '#0D131A');
     c.fillStyle = bgG;
     c.fillRect(0, 0, SCENE_W, SCENE_H);
 
     // Pulsing circuit-breaker alert glow around frame as crash deepens
     const alertIntensity = clamp01((u - 0.35) * 1.6) * (0.45 + 0.55 * Math.sin(t * 7.5));
     if (alertIntensity > 0.05) {
-      glowAt(c, CX, 760, 560, '#ef4444', 0.18 * alertIntensity);
+      glowAt(c, CX, 760, 560, crimson, 0.18 * alertIntensity);
     }
-    // Master trading exchange display frame strictly in y = 390..1130
-    rrect(c, 58, 390, SCENE_W - 116, 740, 14, '#0c1018', 5);
-    c.strokeStyle = `rgba(239, 68, 68, ${(0.38 + 0.48 * alertIntensity).toFixed(2)})`;
+    // Master trading exchange display frame strictly in y = 390..1130 with steel rim
+    rrect(c, 58, 390, SCENE_W - 116, 740, 14, '#111922', 5);
+    c.strokeStyle = 'rgba(195, 212, 230, 0.42)';
+    c.lineWidth = 2.5;
+    c.strokeRect(62, 394, SCENE_W - 124, 732);
+    c.strokeStyle = `rgba(226, 62, 62, ${(0.38 + 0.48 * alertIntensity).toFixed(2)})`;
     c.lineWidth = 3 + alertIntensity * 2.5;
     c.strokeRect(72, 404, SCENE_W - 144, 712);
     // Subtle rolling telemetry scanline sweep
     const scanY = 408 + ((t * 140) % 700);
-    c.fillStyle = 'rgba(248, 113, 113, 0.07)';
+    c.fillStyle = 'rgba(226, 62, 62, 0.08)';
     c.fillRect(74, scanY, SCENE_W - 148, 18);
 
     // Financial grid lines
@@ -1196,11 +1218,11 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
     for (let i = 0; i < bars; i++) {
       const bx = 128 + i * 74;
       const stepDrop = i < 3 ? 520 + i * 28 : 580 + (i - 2) * 44;
-      const cy = Math.min(1040, stepDrop);
+      const cy = Math.min(1020, stepDrop);
       pts.push([bx + 18, cy]);
       if (i < activeBars) {
         const isGreen = i === 1;
-        const barCol = isGreen ? '#22c55e' : '#ef4444';
+        const barCol = isGreen ? cyan : crimson;
         const hBar = isGreen ? 36 : 48 + (i % 3) * 28;
         c.strokeStyle = barCol;
         c.lineWidth = 3.5;
@@ -1212,9 +1234,9 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
       }
     }
 
-    // Jagged glowing crimson crash index line + plunging down-arrow tip
+    // Jagged glowing crimson crash index line + continuously pulsing down-arrow tip
     if (activeBars >= 2) {
-      c.strokeStyle = '#fca5a5';
+      c.strokeStyle = amber;
       c.lineWidth = 7;
       c.beginPath();
       for (let i = 0; i < activeBars; i++) {
@@ -1224,9 +1246,26 @@ export function createCyberEconomyDrawers(h: Record<string, any>): Record<string
       }
       c.stroke();
       const [lx, ly] = pts[activeBars - 1];
-      glowAt(c, lx, ly - 10, 68, '#ef4444', 0.72);
-      poly(c, [[lx - 22, ly - 24], [lx + 24, ly - 8], [lx - 6, ly + 22]], '#ef4444', 3);
+      const pulseBounce = Math.sin(t * 7) * 4;
+      glowAt(c, lx, ly - 10 + pulseBounce, 68, crimson, 0.72);
+      ring(c, lx, ly - 10, 20 + ((t * 48) % 36), crimson, 0.65, 2.5);
+      poly(c, [[lx - 22, ly - 24 + pulseBounce], [lx + 24, ly - 8 + pulseBounce], [lx - 6, ly + 22 + pulseBounce]], crimson, 3);
     }
+
+    // Continuous scrolling bottom market ticker strip inside exchange board
+    c.save();
+    c.beginPath();
+    c.rect(76, 1068, SCENE_W - 152, 42);
+    c.clip();
+    c.fillStyle = '#0D131A';
+    c.fillRect(76, 1068, SCENE_W - 152, 42);
+    c.fillStyle = crimson;
+    c.font = '700 20px "JetBrains Mono", monospace';
+    c.textAlign = 'left';
+    const tickerMsg = 'IDX -14.8%  ▼  BRENT +22.4%  ▲  VOLATILITY HALT  ▼  BONDS -9.2%  ▼  FX FREEZE  ▼  ';
+    const tickerOff = (t * 145) % 920;
+    c.fillText(tickerMsg + tickerMsg, 84 - tickerOff, 1096);
+    c.restore();
 
     // Flashing red circuit-breaker alert bars along top inside board frame (y = 420..465)
     if (Math.sin(t * 9) > -0.2) {

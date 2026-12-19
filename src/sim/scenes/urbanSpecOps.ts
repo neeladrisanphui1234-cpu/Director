@@ -26,7 +26,11 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
   drawCelShadedShape,
   drawContactShadow,
   drawForegroundSilhouette,
+  drawGroundedShadow,
+  drawImpactBloom,
+  drawLayeredHorizon,
   drawMountedFlag,
+  drawRimStroke,
   drawTacticalBallisticMap2D,
   drawWavingFlag,
   dust,
@@ -227,7 +231,7 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     c.save();
     borderBase(s);
 
-    // Blue & Red patrol squads with exact tracked muzzle positions
+    // Blue & Red patrol squads with grounded contact shadows & exact tracked muzzle positions
     const bluePos: Array<[number, number]> = [];
     const redPos: Array<[number, number]> = [];
     for (let i = 0; i < 4; i++) {
@@ -237,6 +241,8 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
       const ry = 1260 - (i % 2) * 14;
       bluePos.push([bx, by]);
       redPos.push([rx, ry]);
+      drawGroundedShadow(c, bx, by + 4, 52, 0.56);
+      drawGroundedShadow(c, rx, ry + 4, 52, 0.56);
       soldier(s, b, bx, by, 1.12, i, 'rifle', false, { stance: 'fire' });
       soldier(s, r, rx, ry, 1.12, i, 'rifle', true, { stance: 'fire' });
     }
@@ -272,7 +278,7 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
         const bk = (t * 2.4 + i * 0.23 + shot * 0.5) % 1;
         const txB = bMx + bk * (rMx - bMx);
         const tyB = bMy + bk * (rMy - bMy) + Math.sin(i * 3) * 14 * bk;
-        c.strokeStyle = withAlpha(b.tracer, 0.95 * (1 - bk * 0.4));
+        c.strokeStyle = withAlpha('#2CE8F5', 0.92 * (1 - bk * 0.4));
         c.lineWidth = 4;
         c.beginPath();
         c.moveTo(txB - 38, tyB);
@@ -282,7 +288,7 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
         const rk = (t * 2.5 + i * 0.29 + shot * 0.5 + 0.25) % 1;
         const txR = rMx - rk * (rMx - bMx);
         const tyR = rMy + rk * (bMy - rMy) - Math.sin(i * 2.5) * 14 * rk;
-        c.strokeStyle = withAlpha(r.tracer, 0.95 * (1 - rk * 0.4));
+        c.strokeStyle = withAlpha('#E23E3E', 0.92 * (1 - rk * 0.4));
         c.lineWidth = 4;
         c.beginPath();
         c.moveTo(txR + 38, tyR);
@@ -291,8 +297,12 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
       }
     }
 
-    // Center ricochet sparks & impact dust puffs
-    sparks(c, CX, 1185, t, 14, '#ffe08a', 95);
+    // Center ricochet sparks, impact bloom & dust puffs
+    const sparkCycle = (t * 1.45) % 1;
+    if (sparkCycle < 0.42) {
+      drawImpactBloom(c, CX, 1185, 78, '#F5C542', sparkCycle / 0.42);
+    }
+    sparks(c, CX, 1185, t, 14, '#F5C542', 95);
     c.restore();
   },
   RESERVIST_MOBILIZATION(s) {
@@ -1770,20 +1780,21 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
   },
   VICTORY_OR_STALEMATE_MAP(s) {
     const { c, t, u, b, r } = s;
-    // Illuminated digital strategic theater table
+    // Illuminated dark-military strategic theater table (#0D131A -> #26323F)
     const bg = c.createRadialGradient(CX, 860, 100, CX, 860, 820);
-    bg.addColorStop(0, '#13243b');
-    bg.addColorStop(1, '#08101c');
+    bg.addColorStop(0, '#26323F');
+    bg.addColorStop(1, '#0D131A');
     c.fillStyle = bg;
     c.fillRect(0, 0, SCENE_W, SCENE_H);
 
-    // Subtle tactical lat/lon grid across sea backdrop
-    c.strokeStyle = 'rgba(120,190,255,0.12)';
+    // Subtle tactical lat/lon grid with slow drift across sea backdrop
+    const gridShift = (t * 12) % 96;
+    c.strokeStyle = 'rgba(44, 232, 245, 0.11)';
     c.lineWidth = 1.5;
     for (let i = 0; i <= 10; i++) {
       c.beginPath();
-      c.moveTo(60 + i * 96, 360);
-      c.lineTo(60 + i * 96, 1340);
+      c.moveTo(60 + ((i * 96 + gridShift) % 960), 360);
+      c.lineTo(60 + ((i * 96 + gridShift) % 960), 1340);
       c.moveTo(60, 360 + i * 98);
       c.lineTo(1020, 360 + i * 98);
       c.stroke();
@@ -1816,16 +1827,16 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     c.fill();
     c.restore();
 
-    // Clipped Blue vs Red territory control fills + contour lines
+    // Clipped Blue (#2CE8F5) vs Red (#E23E3E) territory control fills + contour lines
     c.save();
     drawCoast();
     c.clip();
-    c.fillStyle = withAlpha(b.primary, 0.56);
+    c.fillStyle = 'rgba(44, 232, 245, 0.34)';
     c.fillRect(0, 420, split, 860);
-    c.fillStyle = withAlpha(r.primary, 0.56);
+    c.fillStyle = 'rgba(226, 62, 62, 0.36)';
     c.fillRect(split, 420, SCENE_W - split, 860);
     // Topographic ridge elevation rings
-    c.strokeStyle = 'rgba(255,255,255,0.16)';
+    c.strokeStyle = 'rgba(205, 220, 236, 0.22)';
     c.lineWidth = 2;
     for (const [mx, my, rad] of [[320, 740, 120], [740, 780, 130], [540, 960, 150]] as const) {
       c.beginPath();
@@ -1834,10 +1845,10 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     }
     c.restore();
 
-    // Crisp illuminated coastline outline
+    // Crisp steel rim coastline outline
     drawCoast();
-    c.strokeStyle = '#d8e9ff';
-    c.lineWidth = 4.5;
+    c.strokeStyle = 'rgba(205, 220, 236, 0.65)';
+    c.lineWidth = 4;
     c.stroke();
 
     // Animated shifting contested frontline with battle flash nodes
@@ -2415,20 +2426,23 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     const { c, t, u, b } = s;
     warBase(s);
 
-    // Towering illuminated strategic DEFCON status board on command wall
+    // Towering dark-military steel-rim DEFCON status board on command wall (#0D131A-#26323F)
     const bx = 175;
     const by = 385;
     const bw = 730;
     const bh = 665;
     contactShadow(c, CX, by + bh + 18, 360, 22, 0.55);
-    rrect(c, bx - 16, by - 16, bw + 32, bh + 32, 12, '#0d131d', 5);
-    rrect(c, bx, by, bw, bh, 8, '#141c2b', 4);
+    rrect(c, bx - 16, by - 16, bw + 32, bh + 32, 12, '#0D131A', 5);
+    rrect(c, bx, by, bw, bh, 8, '#17212C', 4);
+    c.strokeStyle = 'rgba(195, 212, 230, 0.42)';
+    c.lineWidth = 2;
+    c.strokeRect(bx + 2, by + 2, bw - 4, bh - 4);
 
-    // Rotating crimson alarm beacons above board once escalated (u > 0.45)
+    // Rotating crimson/amber alarm beacons above board once escalated (u > 0.45)
     const alertOn = u > 0.45 && Math.sin(t * 14) > 0;
     for (const lx of [bx + 68, bx + bw - 68]) {
-      glowAt(c, lx, by - 26, alertOn ? 140 : 45, alertOn ? '#ff3333' : '#f59e0b', alertOn ? 0.68 : 0.2);
-      rrect(c, lx - 18, by - 40, 36, 24, 5, alertOn ? '#ff4444' : '#78350f', 3);
+      glowAt(c, lx, by - 26, alertOn ? 140 : 45, alertOn ? '#E23E3E' : '#F5C542', alertOn ? 0.68 : 0.22);
+      rrect(c, lx - 18, by - 40, 36, 24, 5, alertOn ? '#E23E3E' : '#78350f', 3);
     }
 
     c.fillStyle = '#e2e8f0';
@@ -2437,11 +2451,11 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     c.fillText('STRATEGIC COMMAND READINESS', CX, by + 48);
 
     const levels = [
-      { n: 5, tag: 'FADE OUT // NORMAL', col: '#38bdf8', trigger: 0 },
-      { n: 4, tag: 'DOUBLE TAKE // WATCH', col: '#22c55e', trigger: 0.14 },
-      { n: 3, tag: 'ROUND HOUSE // 15M', col: '#eab308', trigger: 0.3 },
-      { n: 2, tag: 'FAST PACE // 6H READY', col: '#f97316', trigger: 0.48 },
-      { n: 1, tag: 'COCKED PISTOL // MAX FORCE', col: '#ef4444', trigger: 0.66 },
+      { n: 5, tag: 'FADE OUT // NORMAL', col: '#2CE8F5', trigger: 0 },
+      { n: 4, tag: 'DOUBLE TAKE // WATCH', col: '#2CE8F5', trigger: 0.14 },
+      { n: 3, tag: 'ROUND HOUSE // 15M', col: '#F5C542', trigger: 0.3 },
+      { n: 2, tag: 'FAST PACE // 6H READY', col: '#F5C542', trigger: 0.48 },
+      { n: 1, tag: 'COCKED PISTOL // MAX FORCE', col: '#E23E3E', trigger: 0.66 },
     ];
 
     const activeIdx = levels.reduce((acc, lv, idx) => (u >= lv.trigger ? idx : acc), 0);
@@ -2791,16 +2805,19 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
   },
   AIS_TRANSPONDER_DARK(s) {
     const { c, t, u, r } = s;
+    const cyan = '#2CE8F5';
+    const crimson = '#E23E3E';
+    const amber = '#F5C542';
     backdrop(s, 0.32);
-    // Deep dark maritime radar & sea chart backdrop
+    // Deep dark-military maritime radar & sea chart backdrop (#0D131A -> #26323F)
     const bg = c.createRadialGradient(CX, 790, 90, CX, 790, 740);
-    bg.addColorStop(0, '#092738');
-    bg.addColorStop(1, '#030b14');
+    bg.addColorStop(0, '#1D2936');
+    bg.addColorStop(1, '#0D131A');
     c.fillStyle = bg;
     c.fillRect(0, 0, SCENE_W, SCENE_H);
 
     // Sea horizon & real moving tanker silhouette in lower mid-frame
-    sea(s, 1110, '#072235', '#020810', 8);
+    sea(s, 1110, '#13212E', '#080D14', 8);
     const tankerX = lerp(310, 740, u);
     const tankerY = 1135;
     c.save();
@@ -2819,20 +2836,20 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     c.stroke();
     c.restore();
 
-    // Concentric Maritime AIS Radar Scope centered over upper mid-frame
+    // Concentric Maritime AIS Radar Scope with steel rim bezel
     const rx = CX;
     const ry = 670;
     const rr = 340;
-    c.fillStyle = 'rgba(4,20,30,0.86)';
+    c.fillStyle = 'rgba(13, 19, 26, 0.9)';
     c.beginPath();
     c.arc(rx, ry, rr, 0, Math.PI * 2);
     c.fill();
-    c.strokeStyle = '#0ea5e9';
-    c.lineWidth = 4;
+    c.strokeStyle = 'rgba(195, 212, 230, 0.48)';
+    c.lineWidth = 5;
     c.stroke();
 
     for (const ringR of [95, 190, 285]) {
-      ring(c, rx, ry, ringR, '#38bdf8', 0.25, 2);
+      ring(c, rx, ry, ringR, cyan, 0.28, 2);
     }
     // Sweeping radar cone
     const sweepAng = t * 1.75;
@@ -2840,15 +2857,15 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     c.translate(rx, ry);
     c.rotate(sweepAng);
     const swG = c.createRadialGradient(0, 0, 10, 0, 0, rr);
-    swG.addColorStop(0, 'rgba(34,197,94,0.34)');
-    swG.addColorStop(1, 'rgba(34,197,94,0)');
+    swG.addColorStop(0, 'rgba(44, 232, 245, 0.34)');
+    swG.addColorStop(1, 'rgba(44, 232, 245, 0)');
     c.fillStyle = swG;
     c.beginPath();
     c.moveTo(0, 0);
     c.arc(0, 0, rr, -0.42, 0);
     c.closePath();
     c.fill();
-    c.strokeStyle = '#4ade80';
+    c.strokeStyle = cyan;
     c.lineWidth = 3;
     c.beginPath();
     c.moveTo(0, 0);
@@ -2860,7 +2877,7 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     const blipX = lerp(rx - 150, rx + 135, u);
     const blipY = lerp(ry + 80, ry - 45, u);
     const aisActive = u < 0.45;
-    c.strokeStyle = aisActive ? '#4ade80' : 'rgba(148,163,184,0.5)';
+    c.strokeStyle = aisActive ? cyan : 'rgba(195, 212, 230, 0.45)';
     c.lineWidth = 3.5;
     c.setLineDash([10, 10]);
     c.beginPath();
@@ -2870,8 +2887,8 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     c.setLineDash([]);
 
     if (aisActive) {
-      glowAt(c, blipX, blipY, 44, '#22c55e', 0.72);
-      c.fillStyle = '#4ade80';
+      glowAt(c, blipX, blipY, 44, cyan, 0.72);
+      c.fillStyle = cyan;
       c.beginPath();
       c.arc(blipX, blipY, 11, 0, Math.PI * 2);
       c.fill();
@@ -2879,12 +2896,12 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
       c.fillText('AIS: ON // TANKER 419', blipX - 80, blipY - 26);
     } else {
       const blink = Math.sin(t * 14) > 0;
-      c.strokeStyle = blink ? '#ef4444' : '#94a3b8';
+      c.strokeStyle = blink ? crimson : amber;
       c.lineWidth = 3;
       c.beginPath();
       c.arc(blipX, blipY, 13, 0, Math.PI * 2);
       c.stroke();
-      c.fillStyle = '#ef4444';
+      c.fillStyle = crimson;
       c.font = '800 24px "JetBrains Mono", monospace';
       c.textAlign = 'center';
       c.fillText('TRANSPONDER OFF // DARK FLEET', rx, ry + rr + 48);
@@ -2892,20 +2909,24 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     }
   },
   SWIFT_BANK_CUTOFF(s) {
-    const { c, t, u, b, r } = s;
+    const { c, t, u } = s;
+    const cyan = '#2CE8F5';
+    const crimson = '#E23E3E';
+    const amber = '#F5C542';
     const bg = c.createRadialGradient(CX, 790, 90, CX, 790, 760);
-    bg.addColorStop(0, '#0d1b2e');
-    bg.addColorStop(1, '#040812');
+    bg.addColorStop(0, '#202B37');
+    bg.addColorStop(1, '#0D131A');
     c.fillStyle = bg;
     c.fillRect(0, 0, SCENE_W, SCENE_H);
 
-    // Subtle global financial grid lines
-    c.strokeStyle = 'rgba(56,189,248,0.09)';
+    // Subtle global financial grid lines with continuous drift
+    const gridOff = (t * 14) % 96;
+    c.strokeStyle = 'rgba(44, 232, 245, 0.08)';
     c.lineWidth = 1.5;
     for (let i = 0; i <= 10; i++) {
       c.beginPath();
-      c.moveTo(60 + i * 96, 260);
-      c.lineTo(60 + i * 96, 1340);
+      c.moveTo(60 + ((i * 96 + gridOff) % 960), 260);
+      c.lineTo(60 + ((i * 96 + gridOff) % 960), 1340);
       c.moveTo(60, 260 + i * 108);
       c.lineTo(1020, 260 + i * 108);
       c.stroke();
@@ -2928,7 +2949,7 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
       const midX = (hubX + nx) / 2;
       const midY = (hubY + ny) / 2;
       if (!cutoff) {
-        c.strokeStyle = 'rgba(56,189,248,0.55)';
+        c.strokeStyle = withAlpha(cyan, 0.55);
         c.lineWidth = 4;
         c.beginPath();
         c.moveTo(hubX, hubY);
@@ -2936,13 +2957,13 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
         c.stroke();
         // Moving transfer pulse dots
         const p = (t * 0.9 + idx * 0.18) % 1;
-        c.fillStyle = '#38bdf8';
+        c.fillStyle = cyan;
         c.beginPath();
         c.arc(lerp(hubX, nx, p), lerp(hubY, ny, p), 7, 0, Math.PI * 2);
         c.fill();
       } else {
         // Severed link halves with electric spark gap
-        c.strokeStyle = 'rgba(239,68,68,0.68)';
+        c.strokeStyle = withAlpha(crimson, 0.72);
         c.lineWidth = 4;
         c.beginPath();
         c.moveTo(hubX, hubY);
@@ -2951,28 +2972,27 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
         c.lineTo(lerp(nx, midX, 0.78), lerp(ny, midY, 0.78));
         c.stroke();
         if (u < 0.75) {
-          sparks(c, midX, midY, t + idx, 5, '#fca5a5', 45);
+          sparks(c, midX, midY, t + idx, 5, amber, 45);
         }
       }
 
-      // Outer banking nodes
-      const isLeft = nx < CX;
-      rrect(c, nx - 64, ny - 42, 128, 84, 12, '#0f172a', 4);
-      c.strokeStyle = cutoff ? '#ef4444' : isLeft ? b.highlight : r.highlight;
-      c.lineWidth = 3.5;
+      // Outer banking nodes with steel rim bezel
+      rrect(c, nx - 64, ny - 42, 128, 84, 12, '#131C26', 4);
+      c.strokeStyle = cutoff ? crimson : idx % 2 === 0 ? cyan : 'rgba(195, 212, 230, 0.55)';
+      c.lineWidth = 3;
       c.strokeRect(nx - 64, ny - 42, 128, 84);
-      c.fillStyle = cutoff ? '#fca5a5' : '#e2e8f0';
+      c.fillStyle = cutoff ? crimson : '#e2e8f0';
       c.font = '800 22px "JetBrains Mono", monospace';
       c.textAlign = 'center';
       c.fillText(cutoff ? 'SEVERED' : `NODE 0${idx + 1}`, nx, ny + 8);
     });
 
     // Central clearing bank vault hub
-    glowAt(c, hubX, hubY, 175, cutoff ? '#ef4444' : '#38bdf8', 0.35);
+    glowAt(c, hubX, hubY, 175, cutoff ? crimson : cyan, 0.35);
     c.beginPath();
     c.arc(hubX, hubY, 108, 0, Math.PI * 2);
-    fs(c, '#0f172a', 5);
-    c.strokeStyle = cutoff ? '#ef4444' : '#38bdf8';
+    fs(c, '#131C26', 5);
+    c.strokeStyle = cutoff ? crimson : cyan;
     c.lineWidth = 5;
     c.stroke();
     c.fillStyle = '#f8fafc';
@@ -2980,14 +3000,14 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     c.textAlign = 'center';
     c.fillText('SWIFT', hubX, hubY + 4);
     c.font = '700 18px "JetBrains Mono", monospace';
-    c.fillStyle = cutoff ? '#f87171' : '#7dd3fc';
+    c.fillStyle = cutoff ? amber : cyan;
     c.fillText(cutoff ? 'CLEARING BLOCKED' : 'CLEARING ACTIVE', hubX, hubY + 34);
 
     if (cutoff) {
       const pulse = Math.sin(t * 10) > -0.3;
       if (pulse) {
-        rrect(c, 220, 1175, 640, 92, 10, 'rgba(127,29,29,0.92)', 4);
-        c.strokeStyle = '#ef4444';
+        rrect(c, 220, 1175, 640, 92, 10, 'rgba(127, 29, 29, 0.92)', 4);
+        c.strokeStyle = crimson;
         c.lineWidth = 4;
         c.strokeRect(220, 1175, 640, 92);
         c.fillStyle = '#fecaca';
@@ -4357,43 +4377,44 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     });
   },
   COVERT_OPS_WAR_ROOM(s) {
-    const { c, t, b, r } = s;
+    const { c, t, b } = s;
     warBase(s);
-    // Back-wall tactical radar & telemetry screens
-    rrect(c, 150, 350, 780, 320, 10, '#07111e', 5);
-    c.strokeStyle = 'rgba(56,189,248,0.35)';
+    // Back-wall tactical radar & telemetry screens with crisp directional rim highlights
+    rrect(c, 150, 350, 780, 320, 10, '#08121E', 5);
+    drawRimStroke(c, [[156, 352], [924, 352]], 'rgba(44, 232, 245, 0.55)', 1.8);
+    c.strokeStyle = 'rgba(44, 232, 245, 0.35)';
     c.lineWidth = 2;
     c.strokeRect(168, 368, 744, 284);
-    // Live radar ring + sweep on wall display
+    // Live radar ring + sweep on wall display (#2CE8F5 friendly/tech)
     const rCx = 360;
     const rCy = 510;
     for (const rad of [46, 86, 122]) {
-      c.strokeStyle = 'rgba(56,189,248,0.28)';
+      c.strokeStyle = 'rgba(44, 232, 245, 0.28)';
       c.lineWidth = 1.6;
       c.beginPath();
       c.arc(rCx, rCy, rad, 0, Math.PI * 2);
       c.stroke();
     }
     const swAng = t * 2.1;
-    c.strokeStyle = '#38bdf8';
+    c.strokeStyle = '#2CE8F5';
     c.lineWidth = 3;
     c.beginPath();
     c.moveTo(rCx, rCy);
     c.lineTo(rCx + Math.cos(swAng) * 122, rCy + Math.sin(swAng) * 122);
     c.stroke();
-    // Pulsing target blips
-    for (const [bx, by, col] of [[rCx + 52, rCy - 40, r.primary], [rCx - 64, rCy + 34, b.primary], [rCx + 24, rCy + 64, '#fbbf24']] as const) {
+    // Pulsing target blips (disciplined cyan / crimson / amber)
+    for (const [bx, by, col] of [[rCx + 52, rCy - 40, '#E23E3E'], [rCx - 64, rCy + 34, '#2CE8F5'], [rCx + 24, rCy + 64, '#F5C542']] as const) {
       c.fillStyle = col;
       c.beginPath();
       c.arc(bx, by, 6 + Math.sin(t * 7) * 2, 0, Math.PI * 2);
       c.fill();
     }
-    // Right monitor bars
+    // Right monitor telemetry bars
     for (let row = 0; row < 5; row++) {
       const bw = 140 + Math.sin(t * 2 + row * 1.4) * 55;
-      c.fillStyle = row % 2 === 0 ? b.primary : r.primary;
+      c.fillStyle = row % 2 === 0 ? '#2CE8F5' : row === 1 ? '#F5C542' : '#E23E3E';
       c.fillRect(545, 405 + row * 44, bw, 18);
-      c.fillStyle = 'rgba(248,250,252,0.2)';
+      c.fillStyle = 'rgba(208, 224, 240, 0.2)';
       c.fillRect(545, 428 + row * 44, 260, 4);
     }
     // Flanking command officers stand BEHIND the situation table rim (proper 2.5D depth)
@@ -4409,6 +4430,7 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
       frontArmTarget: [28 + Math.sin(t * 2.0) * 6, -22 + Math.sin(t * 2.4) * 8],
       backArmTarget: [-10, -8],
       headTilt: 0.08 + Math.sin(t * 1.7) * 0.04,
+      rimColor: 'rgba(44, 232, 245, 0.45)',
     });
     articulatedPerson25D(s, {
       x: 790,
@@ -4423,15 +4445,18 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
       frontArmTarget: [26 + Math.cos(t * 2.2) * 7, -20 + Math.cos(t * 2.6) * 7],
       backArmTarget: [-12, -10],
       headTilt: 0.07 + Math.cos(t * 1.5) * 0.04,
+      rimColor: 'rgba(44, 232, 245, 0.45)',
     });
-    // Foreground situation table with illuminated holographic theater line & animated scan arc
-    rrect(c, 160, 1180, 760, 190, 14, '#1b2434', 4.5);
-    c.fillStyle = 'rgba(56,189,248,0.24)';
+    // Grounded contact shadow beneath situation table + crisp rim highlight
+    drawGroundedShadow(c, CX, 1372, 820, 0.68);
+    rrect(c, 160, 1180, 760, 190, 14, '#141E2C', 4.5);
+    drawRimStroke(c, [[168, 1181], [912, 1181]], 'rgba(44, 232, 245, 0.62)', 2);
+    c.fillStyle = 'rgba(44, 232, 245, 0.22)';
     c.fillRect(210, 1210, 660, 110);
-    glowAt(c, CX, 1210, 235 + Math.sin(t * 3.1) * 18, '#38bdf8', 0.28);
-    // Animated holographic missile arc over war-room table
+    glowAt(c, CX, 1210, 235 + Math.sin(t * 3.1) * 18, '#2CE8F5', 0.26);
+    // Animated holographic missile arc over war-room table (#E23E3E threat arc)
     c.save();
-    c.strokeStyle = 'rgba(248, 113, 113, 0.85)';
+    c.strokeStyle = 'rgba(226, 62, 62, 0.88)';
     c.lineWidth = 3;
     c.setLineDash([10, 8]);
     c.lineDashOffset = -t * 42;
@@ -4443,7 +4468,7 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     const holoU = (t * 0.45) % 1;
     const hx = (1 - holoU) * (1 - holoU) * 270 + 2 * (1 - holoU) * holoU * CX + holoU * holoU * 810;
     const hy = (1 - holoU) * (1 - holoU) * 1208 + 2 * (1 - holoU) * holoU * 1085 + holoU * holoU * 1208;
-    glowAt(c, hx, hy, 22, '#f87171', 0.9);
+    glowAt(c, hx, hy, 22, '#F5C542', 0.9);
     c.restore();
   },
   TROOP_MARCH_MOBILIZATION(s) {
@@ -4641,9 +4666,9 @@ export function createUrbanSpecOpsDrawers(h: Record<string, any>): Record<string
     const { c, t, u } = s;
     const bandH = 640;
     const panels = [
-      { y0: 0, label: 'TOKYO', status: 'ALERT LEVEL 4', skyTop: '#161b33', skyBot: '#3a2d4c', accent: '#f5c542', seed: 1.1, dir: 1 },
-      { y0: bandH, label: 'PYONGYANG', status: 'LAUNCH READY', skyTop: '#0d1321', skyBot: '#291722', accent: '#ef4444', seed: 2.7, dir: -1 },
-      { y0: bandH * 2, label: 'SEOUL', status: 'DEFCON HEIGHTENED', skyTop: '#0b1829', skyBot: '#1d3557', accent: '#38bdf8', seed: 4.3, dir: 1 },
+      { y0: 0, label: 'TOKYO', status: 'ALERT LEVEL 4', skyTop: '#0D131A', skyBot: '#26323F', accent: '#F5C542', seed: 1.1, dir: 1 },
+      { y0: bandH, label: 'PYONGYANG', status: 'LAUNCH READY', skyTop: '#0D131A', skyBot: '#2B1920', accent: '#E23E3E', seed: 2.7, dir: -1 },
+      { y0: bandH * 2, label: 'SEOUL', status: 'DEFCON HEIGHTENED', skyTop: '#0D131A', skyBot: '#1B2C3A', accent: '#2CE8F5', seed: 4.3, dir: 1 },
     ];
 
     for (let i = 0; i < panels.length; i++) {

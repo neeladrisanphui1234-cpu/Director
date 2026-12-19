@@ -22,9 +22,12 @@ export function createAirOrbitalDrawers(h: Record<string, any>): Record<string, 
   drawCelShadedShape,
   drawContactShadow,
   drawForegroundSilhouette,
+  drawGroundedShadow,
+  drawLayeredHorizon,
   drawMlrsRig,
   drawMlrsRocket,
   drawMountedFlag,
+  drawRimStroke,
   dust,
   ease,
   explosionLightSpill25D,
@@ -231,11 +234,23 @@ export function createAirOrbitalDrawers(h: Record<string, any>): Record<string, 
       s.p.light === 'day' || s.p.light === 'dawn'
         ? { ...s, p: { ...s.p, light: 'dusk' } }
         : s;
-    backdrop(darkSky, 0.72);
+    drawLayeredHorizon(c, 1340, SCENE_W, SCENE_H, t, {
+      skyTop: '#060B14',
+      skyMid: '#121E32',
+      horizonGlow: '#2C3D54',
+      groundTop: '#141D28',
+      groundBottom: '#070B12',
+      ridgeFar: '#162232',
+      ridgeMid: '#0F1824',
+      accentColor: '#F5C542',
+      accentAlpha: 0.14,
+      ridgeAmplitude: 120,
+      seed: 9.1,
+    });
     // Deep dusk/night cloud deck below & rich amber horizon rim glow
     clouds(darkSky, 1180, 6, 0.16);
-    glowAt(c, 860, 1280, 520, '#f97316', 0.24);
-    glowAt(c, 840, 340, 360, '#fb923c', 0.18);
+    glowAt(c, 860, 1280, 520, '#F5C542', 0.18);
+    glowAt(c, 840, 340, 360, '#2CE8F5', 0.12);
 
     // 5-ship friendly tactical wedge — ALL 5 fighters belong to faction `b` (never enemy `r` leading!)
     const offsets = [0, -1, 1, -2, 2];
@@ -247,8 +262,8 @@ export function createAirOrbitalDrawers(h: Record<string, any>): Record<string, 
 
       // Twin wingtip condensation trails & afterburner exhaust vapor ribbons
       const trailG = c.createLinearGradient(x - 65, y, x - 560, y);
-      trailG.addColorStop(0, 'rgba(226,240,255,0.62)');
-      trailG.addColorStop(1, 'rgba(226,240,255,0)');
+      trailG.addColorStop(0, 'rgba(208, 224, 240, 0.58)');
+      trailG.addColorStop(1, 'rgba(208, 224, 240, 0)');
       c.strokeStyle = trailG;
       c.lineWidth = 4.5;
       c.beginPath();
@@ -259,10 +274,18 @@ export function createAirOrbitalDrawers(h: Record<string, any>): Record<string, 
       c.stroke();
 
       // Twin afterburner exhaust bloom popping cleanly against dark dusk atmosphere
-      glowAt(c, x - 92, y + 4, 68, '#ff9f43', 0.72);
-      glowAt(c, x - 86, y + 4, 34, '#38bdf8', 0.85);
+      glowAt(c, x - 92, y + 4, 68, '#F5C542', 0.68);
+      glowAt(c, x - 86, y + 4, 34, '#2CE8F5', 0.85);
 
-      jet(darkSky, b, x, y, 0.96 - Math.abs(o) * 0.04, false, 0.95);
+      const scaleF = 0.96 - Math.abs(o) * 0.04;
+      jet(darkSky, b, x, y, scaleF, false, 0.95);
+      // Crisp 1.5px directional cyan rim highlight along fuselage spine
+      drawRimStroke(
+        c,
+        [[x - 58 * scaleF, y - 10 * scaleF], [x + 12 * scaleF, y - 14 * scaleF], [x + 68 * scaleF, y - 3 * scaleF]],
+        'rgba(44, 232, 245, 0.62)',
+        1.5,
+      );
     }
   },
   HELO_ASSAULT_WAVE(s) {
@@ -391,37 +414,86 @@ export function createAirOrbitalDrawers(h: Record<string, any>): Record<string, 
   },
   RADAR_BORDER_WALL(s) {
     const { c, t, b, r } = s;
-    backdrop(s, 0.62);
-    clouds(s, 360, 4, 0.15);
-    mountains(s, 1245, '#36404f', 320, 4.6, true);
-    ground(s, 1245, 0.02);
+    drawLayeredHorizon(c, 1245, SCENE_W, SCENE_H, t, {
+      skyTop: '#060B14',
+      skyMid: '#0F1B2C',
+      horizonGlow: '#22364C',
+      groundTop: '#16202C',
+      groundBottom: '#080D14',
+      ridgeFar: '#162232',
+      ridgeMid: '#0E1722',
+      accentColor: '#2CE8F5',
+      accentAlpha: 0.09,
+      ridgeAmplitude: 240,
+      seed: 4.6,
+    });
+    clouds(s, 360, 4, 0.14);
+    // Subtle drifting background radar grid
+    const gridShift = (t * 22) % 64;
+    c.strokeStyle = 'rgba(44, 232, 245, 0.06)';
+    c.lineWidth = 1.5;
+    for (let gx = -64 + gridShift; gx < SCENE_W + 64; gx += 64) {
+      c.beginPath();
+      c.moveTo(gx, 0);
+      c.lineTo(gx, 1245);
+      c.stroke();
+    }
     for (let i = 0; i < 4; i++) {
       const x = 170 + i * 246;
       const y = 980 + (i % 2) * 38;
-      const col = i < 2 ? b : r;
-      // Reinforced radar pylon tower with cross-bracing
-      rrect(c, x - 22, y, 44, 240, 5, '#343c4a', 3.5);
-      c.fillStyle = 'rgba(255,255,255,0.16)';
+      const isBlue = i < 2;
+      const sweepHex = isBlue ? '#2CE8F5' : '#E23E3E';
+      const dishAngle = Math.sin(t * 2.2 + i) * 0.72;
+      // Grounded contact shadow beneath radar pylon tower base
+      drawGroundedShadow(c, x, y + 242, 92, 0.6);
+      // Reinforced dark-military steel radar pylon tower
+      rrect(c, x - 24, y, 48, 240, 5, '#16202B', 3.5);
+      drawRimStroke(c, [[x - 22, y + 1], [x + 22, y + 1]], 'rgba(208, 224, 240, 0.52)', 1.5);
+      c.strokeStyle = 'rgba(195, 212, 230, 0.34)';
+      c.lineWidth = 2;
+      c.strokeRect(x - 22, y + 2, 44, 236);
+      c.fillStyle = withAlpha(sweepHex, 0.22);
       c.fillRect(x - 16, y + 6, 8, 228);
-      // Rotating radar dish assembly
+
+      // Directional rotating radar sweep cone & dish assembly
       c.save();
       c.translate(x, y - 10);
-      c.rotate(Math.sin(t * 2.2 + i) * 0.72);
+      c.rotate(dishAngle);
+      const coneG = c.createRadialGradient(0, -30, 10, 0, -30, 290);
+      coneG.addColorStop(0, withAlpha(sweepHex, 0.36));
+      coneG.addColorStop(1, withAlpha(sweepHex, 0));
+      c.fillStyle = coneG;
+      c.beginPath();
+      c.moveTo(0, -30);
+      c.arc(0, -30, 290, -Math.PI * 0.62, -Math.PI * 0.38);
+      c.closePath();
+      c.fill();
+
       c.beginPath();
       c.ellipse(0, -30, 16, 62, 0, 0, Math.PI * 2);
-      fs(c, col.armorHighlight, 3.5);
-      // Feed horn spike
+      fs(c, '#26323F', 3.5);
+      c.strokeStyle = sweepHex;
+      c.lineWidth = 2.5;
+      c.stroke();
+      // Feed horn spike + amber lock tip
       c.strokeStyle = INK;
       c.lineWidth = 4;
       c.beginPath();
       c.moveTo(0, -30);
       c.lineTo(28, -30);
       c.stroke();
+      c.fillStyle = '#F5C542';
+      c.beginPath();
+      c.arc(28, -30, 4.5, 0, Math.PI * 2);
+      c.fill();
       c.restore();
+
       // Pulsing radar acquisition rings & glow
-      glowAt(c, x, y - 40, 58, col.tracer, 0.25);
-      ring(c, x, y - 40, 48 + ((t * 85 + i * 42) % 170), col.tracer, 0.58, 3);
+      glowAt(c, x, y - 40, 58, sweepHex, 0.25);
+      ring(c, x, y - 40, 48 + ((t * 85 + i * 42) % 170), sweepHex, 0.58, 3);
     }
+    drawGroundedShadow(c, 92, 1258, 48, 0.5);
+    drawGroundedShadow(c, 988, 1258, 48, 0.5);
     drawMountedFlag(c, b, 92, 1255, 52, t, { mount: 'pole', staffHeight: 205, side: 'blue' });
     drawMountedFlag(c, r, 988, 1255, 52, t, { mount: 'pole', staffHeight: 205, flip: true, side: 'red' });
   },
@@ -1335,42 +1407,84 @@ export function createAirOrbitalDrawers(h: Record<string, any>): Record<string, 
     ring(c, tgtX, tgtY, 18 + ((t * 42) % 36), '#ef4444', 0.65, 2.5);
   },
   RADAR_JAMMING_BLACKOUT(s) {
-    const { c, t, u, b, r } = s;
+    const { c, t, u } = s;
     warBase(s);
-    // Large glowing tactical air-defense radar screen inside center command wall (y = 420..1120)
-    rrect(c, 130, 420, 820, 690, 12, '#050b14', 5);
+    // Dark-military steel-rimmed air-defense radar screen inside center command wall (y = 420..1110)
+    rrect(c, 130, 420, 820, 690, 12, '#0D131A', 5);
+    c.strokeStyle = 'rgba(195, 212, 230, 0.42)';
+    c.lineWidth = 2.5;
+    c.strokeRect(134, 424, 812, 682);
+
     const rcx = CX;
     const rcy = 765;
     const rad = 285;
+    const cyan = '#2CE8F5';
+    const crimson = '#E23E3E';
+    const amber = '#F5C542';
 
-    // Concentric crisp cyan radar rings
+    // Range bezel dial background
+    const dialG = c.createRadialGradient(rcx, rcy, 12, rcx, rcy, rad);
+    dialG.addColorStop(0, '#16222E');
+    dialG.addColorStop(1, '#0B1118');
+    c.fillStyle = dialG;
+    c.beginPath();
+    c.arc(rcx, rcy, rad, 0, Math.PI * 2);
+    c.fill();
+
+    // Azimuth crosshairs & degree ticks
+    c.strokeStyle = 'rgba(195, 212, 230, 0.16)';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(rcx - rad, rcy);
+    c.lineTo(rcx + rad, rcy);
+    c.moveTo(rcx, rcy - rad);
+    c.lineTo(rcx, rcy + rad);
+    c.stroke();
+
+    for (let deg = 0; deg < 360; deg += 15) {
+      const a = (deg * Math.PI) / 180;
+      const innerR = deg % 45 === 0 ? rad - 14 : rad - 7;
+      c.strokeStyle = deg % 90 === 0 ? 'rgba(245, 197, 66, 0.45)' : 'rgba(195, 212, 230, 0.25)';
+      c.beginPath();
+      c.moveTo(rcx + Math.cos(a) * innerR, rcy + Math.sin(a) * innerR);
+      c.lineTo(rcx + Math.cos(a) * rad, rcy + Math.sin(a) * rad);
+      c.stroke();
+    }
+
+    // Concentric crisp cyan/crimson radar rings
     for (let ri = 1; ri <= 4; ri++) {
-      c.strokeStyle = u > 0.62 ? 'rgba(239, 68, 68, 0.35)' : 'rgba(56, 189, 248, 0.32)';
+      c.strokeStyle = u > 0.62 ? 'rgba(226, 62, 62, 0.42)' : 'rgba(44, 232, 245, 0.36)';
       c.lineWidth = 2;
       c.beginPath();
       c.arc(rcx, rcy, (rad / 4) * ri, 0, Math.PI * 2);
       c.stroke();
     }
 
-    // Sweeping radar wedge before EW jamming overwhelms display
+    // Sweeping radar wedge before & during EW jamming
     const sweepA = t * 2.6;
     const wedge = c.createRadialGradient(rcx, rcy, 12, rcx, rcy, rad);
-    wedge.addColorStop(0, withAlpha(b.tracer, 0.42));
-    wedge.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    wedge.addColorStop(0, withAlpha(u > 0.62 ? amber : cyan, 0.42));
+    wedge.addColorStop(1, 'rgba(44, 232, 245, 0)');
     c.fillStyle = wedge;
     c.beginPath();
     c.moveTo(rcx, rcy);
     c.arc(rcx, rcy, rad, sweepA - 0.55, sweepA);
     c.closePath();
     c.fill();
+    c.strokeStyle = u > 0.62 ? amber : cyan;
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.moveTo(rcx, rcy);
+    c.lineTo(rcx + Math.cos(sweepA) * rad, rcy + Math.sin(sweepA) * rad);
+    c.stroke();
 
-    // Jagged red/magenta EW jamming noise arcs & blackout static blocks growing with u
+    // Jagged crimson EW jamming noise arcs & blackout static blocks growing with u
     const jamStrength = clamp01((u - 0.12) * 1.15);
     if (jamStrength > 0) {
       for (let wi = 0; wi < 4; wi++) {
         const rp = (t * 1.8 + wi * 0.25) % 1;
-        c.strokeStyle = withAlpha(r.primary, (1 - rp) * jamStrength * 0.85);
-        c.lineWidth = 4;
+        c.strokeStyle = withAlpha(wi % 2 === 0 ? crimson : amber, (1 - rp) * jamStrength * 0.85);
+        c.lineWidth = 3.5;
         c.beginPath();
         for (let a = 0; a <= 40; a++) {
           const ang = (a / 40) * Math.PI * 2;
@@ -1389,10 +1503,16 @@ export function createAirOrbitalDrawers(h: Record<string, any>): Record<string, 
       for (let bi = 0; bi < blockCount; bi++) {
         const bx = 165 + ((bi * 173 + Math.floor(t * 18) * 53) % 720);
         const by = 460 + ((bi * 97 + Math.floor(t * 12) * 31) % 580);
-        c.fillStyle = bi % 3 === 0 ? 'rgba(239, 68, 68, 0.55)' : 'rgba(12, 18, 30, 0.9)';
+        c.fillStyle = bi % 3 === 0 ? 'rgba(226, 62, 62, 0.55)' : 'rgba(13, 19, 26, 0.92)';
         c.fillRect(bx, by, 44 + (bi % 3) * 28, 16);
       }
     }
+
+    // Status corner pip badge inside bezel
+    c.fillStyle = u > 0.62 ? crimson : cyan;
+    c.font = '700 20px "JetBrains Mono", monospace';
+    c.textAlign = 'left';
+    c.fillText(u > 0.62 ? 'EW JAMMING // SIGNAL LOST' : 'RADAR LOCK // ACTIVE SWEEP', 162, 462);
   },
   AIRPORT_EVACUATION_CHAOS(s) {
     const { c, t, u, b } = s;

@@ -121,10 +121,123 @@ import {
 import { SoundEngine, resolveSceneSfxTier, type AudioPresetId } from '../audio/SoundEngine';
 import { Check, Copy, Download, FileJson, Grid, RotateCw, X } from 'lucide-react';
 import {
+  CONTINUOUS_CAMPAIGNS,
+  STUDIO_SEQUENCE_TEMPLATES,
+  getContinuousCampaignSpec,
+  isContinuousCampaignSceneId,
+  scheduleContinuousCampaignAudio,
+  type StudioSequenceTemplate,
+} from '../sim/continuousCampaigns';
+import type { ContinuousCampaignId } from '../sim/KargilLevel';
+import {
   BeatTimelineScrubber,
   type BeatTimelineScrubberHandle,
 } from './BeatTimelineScrubber';
+import {
+  KargilDebugToolbar,
+  type KargilDebugToolbarHandle,
+  type KargilPlaybackSpeed,
+} from './KargilDebugToolbar';
 import { MiniFlagSvg } from './MiniFlagSvg';
+import { ACTION_REGISTRY, type CameraKeyframe } from '../sim/dioramaRegistry';
+import { DioramaBeatCanvas, type DioramaBeatCanvasHandle } from './DioramaBeatCanvas';
+
+const TRIDENT_3D_DEMO_JSON = JSON.stringify(
+  {
+    title: '3D TRIDENT DEMO',
+    theaterLabel: 'NAVAL CHOKEPOINT · 3D DIORAMA',
+    flags: ['INDIA', 'PAKISTAN'],
+    aspectRatio: '9:16',
+    beats: [
+      {
+        actionPreset: 'NAVAL_MISSILE_STRIKE',
+        durationSec: 4.0,
+        world: { terrain: 'ocean', backdrop: 'open_sea' },
+        camera: { mode: 'low_angle' },
+        voText: 'Fast attack craft clears open water with sea-skimming anti-ship launch.',
+      },
+      {
+        actionPreset: 'CIWS_INTERCEPT',
+        durationSec: 4.0,
+        world: { terrain: 'ocean', backdrop: 'harbor_cranes' },
+        camera: { mode: 'orbit' },
+        voText: 'Harbor escort tracks inbound seeker and engages rotary CIWS defense.',
+      },
+      {
+        actionPreset: 'NAVAL_MISSILE_STRIKE',
+        durationSec: 4.5,
+        world: { terrain: 'ocean', backdrop: 'fuel_tanks', fireMode: false },
+        camera: { mode: 'chase' },
+        voText: 'Terminal strike impacts coastal fuel depot and ignites storage tanks.',
+      },
+    ],
+  },
+  null,
+  2,
+);
+
+const FPV_SPLINE_TEST_JSON = JSON.stringify(
+  {
+    title: 'FPV DRONE PASS TEST',
+    theaterLabel: 'COASTAL DEPOT · FPV SPLINE',
+    flags: ['INDIA', 'PAKISTAN'],
+    aspectRatio: '9:16',
+    beats: [
+      {
+        id: 'drone_pass',
+        actionPreset: 'NAVAL_MISSILE_STRIKE',
+        durationSec: 6.0,
+        world: { terrain: 'ocean', backdrop: 'fuel_tanks', fireMode: false },
+        camera: {
+          mode: 'spline',
+          keyframes: [
+            { t: 0.0, pos: [-19.5, 3.2, 11.2], target: [-9.0, 1.4, 3.5], fov: 54, roll: -4, ease: 'smooth' },
+            { t: 1.4, pos: [-11.8, 3.8, 7.6], target: [-6.5, 2.4, -3.0], fov: 58, roll: -11, ease: 'smooth' },
+            { t: 2.8, pos: [-0.8, 6.6, -7.8], target: [-5.4, 3.8, -19.5], fov: 62, roll: 14, ease: 'smooth' },
+            { t: 3.9, pos: [8.6, 4.8, -15.6], target: [-4.6, 4.2, -25.2], fov: 52, roll: 10, ease: 'smooth' },
+            { t: 5.0, pos: [12.5, 8.8, -8.2], target: [-3.5, 3.6, -24.0], fov: 46, roll: -5, ease: 'smooth' },
+            { t: 6.0, pos: [6.8, 16.5, 6.5], target: [-4.2, 2.8, -16.5], fov: 42, roll: 0, ease: 'smooth' },
+          ],
+        },
+        voText: 'One-take FPV pass tracks launch behind the missile boat, curves over the sea-skimmer, banks past fuel tanks, and pulls up post-impact.',
+      },
+    ],
+  },
+  null,
+  2,
+);
+
+const ACTION_PRESET_CATALOG_FALLBACK: Record<string, SceneId> = {
+  NAVAL_MISSILE_STRIKE: 'TANKER_BLOCKADE_HALT',
+  CIWS_INTERCEPT: 'CIWS_SPIN_UP',
+  AIR_DOGFIGHT_PASS: 'DOGFIGHT_FLARES',
+  GROUND_TANK_DUEL: 'TANK_DUEL_DESERT',
+  AIR_TO_GROUND_STRIKE: 'SEAD_RADAR_LOCK',
+  HELI_RAID_DEPLOY: 'BLACKHAWK_FAST_ROPE',
+  ORBITAL_ASAT_INTERCEPT: 'ASAT_ORBIT_ALIGN',
+};
+
+function resolveActionPresetCatalogSceneId(actionPreset: string): SceneId {
+  return ACTION_PRESET_CATALOG_FALLBACK[actionPreset] ?? 'CIWS_SPIN_UP';
+}
+
+function resolveActiveBeatAtTime(
+  shotsList: ShotCue[],
+  t: number,
+  pacingId: PacingPresetId,
+): { index: number; shot: ShotCue | null; startTime: number } {
+  if (!shotsList.length) return { index: 0, shot: null, startTime: 0 };
+  let cursor = 0;
+  for (let i = 0; i < shotsList.length; i++) {
+    const dur = resolveShotDuration(shotsList[i], pacingId);
+    if (t < cursor + dur || i === shotsList.length - 1) {
+      return { index: i, shot: shotsList[i], startTime: cursor };
+    }
+    cursor += dur;
+  }
+  const lastIdx = shotsList.length - 1;
+  return { index: lastIdx, shot: shotsList[lastIdx], startTime: Math.max(0, cursor) };
+}
 
 interface ProductionTabProps {
   open: boolean;
@@ -138,6 +251,7 @@ interface ProductionTabProps {
   onDownloadAllClips?: () => void;
   vaultClipCount?: number;
   initialManifestText?: string | null;
+  initialSceneRequest?: { sceneId: SceneId; nonce: number } | null;
   scenarioId?: ScenarioId;
 }
 
@@ -448,10 +562,13 @@ export function ProductionTab({
   onDownloadAllClips,
   vaultClipCount = 0,
   initialManifestText,
+  initialSceneRequest,
   scenarioId,
 }: ProductionTabProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const dioramaCanvasRef = useRef<DioramaBeatCanvasHandle>(null);
   const timelineScrubberRef = useRef<BeatTimelineScrubberHandle>(null);
+  const kargilToolbarRef = useRef<KargilDebugToolbarHandle>(null);
 
   // Mobile-first 3-step studio navigation
   const [activeTab, setActiveTab] = useState<StudioTabId>('build');
@@ -513,8 +630,15 @@ export function ProductionTab({
   }, []);
 
   const [shots, setShots] = useState<ShotCue[]>([]);
+  const [activeBeatCursor, setActiveBeatCursor] = useState<{ index: number; startTime: number }>({
+    index: 0,
+    startTime: 0,
+  });
   const [mode, setMode] = useState<'scene' | 'sequence'>('scene');
   const [playing, setPlaying] = useState(true);
+  const [playbackSpeed, setPlaybackSpeed] = useState<KargilPlaybackSpeed>(1);
+  const playbackSpeedRef = useRef<KargilPlaybackSpeed>(playbackSpeed);
+  playbackSpeedRef.current = playbackSpeed;
   const [topic, setTopic] = useState('');
   const [pastedScript, setPastedScript] = useState('');
   const [missingSceneIds, setMissingSceneIds] = useState<string[]>([]);
@@ -889,6 +1013,18 @@ export function ProductionTab({
     [mode, pacedShots, pacing, singleSceneDuration],
   );
 
+  const activeDioramaInfo = useMemo(() => {
+    if (mode !== 'sequence' || !pacedShots.length) return null;
+    const clampedIdx = Math.max(0, Math.min(pacedShots.length - 1, activeBeatCursor.index));
+    const shot = pacedShots[clampedIdx];
+    if (!shot?.actionPreset) return null;
+    return {
+      index: clampedIdx,
+      startTime: activeBeatCursor.startTime,
+      shot,
+    };
+  }, [mode, pacedShots, activeBeatCursor]);
+
   const allCatalogScenes = useMemo(() => {
     void catalogVersion;
     return getAllCatalogScenes();
@@ -1031,13 +1167,26 @@ export function ProductionTab({
       }
       const sDef = getSceneById(sceneId);
       const dur = resolvePacedDuration(sDef.durationSec, pacingRef.current);
-      const cycleKey = `${sceneId}:${pacingRef.current}`;
+      const cycleKey = isContinuousCampaignSceneId(sDef.id)
+        ? `${sceneId}:${playbackSpeedRef.current}`
+        : `${sceneId}:${pacingRef.current}`;
       if (singleSfxCycleRef.current !== cycleKey) {
         singleSfxCycleRef.current = cycleKey;
         sound.stopAllSfx();
         sound.setMuted(false);
         sound.setNoVoSfxBoost(true);
         const remainingDur = Math.max(0.4, dur - t);
+        if (isContinuousCampaignSceneId(sDef.id)) {
+          scheduleContinuousCampaignAudio(
+            sDef.id,
+            sound,
+            actx.currentTime + 0.01,
+            remainingDur,
+            t,
+            playbackSpeedRef.current,
+          );
+          return;
+        }
         const inferredSingleSfx = isNewspaperSceneId(sDef.id)
           ? 'breaking_news'
           : isChartSceneId(sDef.id)
@@ -1070,18 +1219,28 @@ export function ProductionTab({
     if (!canvas || !ctx) return;
     const t = timeRef.current;
     if (mode === 'sequence' && pacedShots.length) {
-      renderShotList(
-        ctx,
-        pacedShots,
-        t,
-        themesRef.current,
-        pacingRef.current,
-        voxStyleRef.current,
-        activeScenarioRef.current,
-        burnInCaptions,
-        eraRef.current,
-        aspectRatioRef.current,
+      const cur = resolveActiveBeatAtTime(pacedShots, t, pacingRef.current);
+      setActiveBeatCursor((prev) =>
+        prev.index === cur.index && Math.abs(prev.startTime - cur.startTime) < 0.001
+          ? prev
+          : { index: cur.index, startTime: cur.startTime },
       );
+      if (cur.shot?.actionPreset) {
+        dioramaCanvasRef.current?.renderAt(t, cur.shot, cur.index, cur.startTime);
+      } else {
+        renderShotList(
+          ctx,
+          pacedShots,
+          t,
+          themesRef.current,
+          pacingRef.current,
+          voxStyleRef.current,
+          activeScenarioRef.current,
+          burnInCaptions,
+          eraRef.current,
+          aspectRatioRef.current,
+        );
+      }
       syncPreviewVo(t);
     } else {
       renderProductionScene(ctx, sceneId, t, themesRef.current, {
@@ -1103,7 +1262,9 @@ export function ProductionTab({
       });
       syncSingleSceneSfx(t);
     }
-    timelineScrubberRef.current?.syncPlayhead(Math.min(total, t));
+    const playheadSec = Math.min(total, t);
+    timelineScrubberRef.current?.syncPlayhead(playheadSec);
+    kargilToolbarRef.current?.syncPlayhead(playheadSec);
   }, [burnInCaptions, mode, pacedShots, sceneId, syncPreviewVo, syncSingleSceneSfx, total]);
 
   useEffect(() => {
@@ -1128,7 +1289,11 @@ export function ProductionTab({
       if (!exportingRef.current && !auditRunningRef.current) {
         if (playingRef.current) {
           const prev = timeRef.current;
-          const next = (prev + dt) % Math.max(0.5, total);
+          const speedMult =
+            mode === 'scene' && isContinuousCampaignSceneId(sceneId)
+              ? playbackSpeedRef.current
+              : 1;
+          const next = (prev + dt * speedMult) % Math.max(0.5, total);
           if (next < prev) {
             stopPreviewVo(false);
           }
@@ -1140,7 +1305,7 @@ export function ProductionTab({
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [open, total, drawFrame, stopPreviewVo]);
+  }, [open, mode, sceneId, total, drawFrame, stopPreviewVo]);
 
   const handleSelectTheater = (id: ProductionTheaterId) => {
     manifestTheaterLockedRef.current = false;
@@ -1419,6 +1584,20 @@ export function ProductionTab({
               mapSpec?: MapSpec;
               newspaperSpec?: NewspaperSpec;
               chartSpec?: ChartSpec;
+              actionPreset?: string;
+              world?: { terrain?: string; backdrop?: string; fireMode?: boolean };
+              camoA?: string;
+              camoB?: string;
+              flagA?: string;
+              flagB?: string;
+              camera?: {
+                mode?: string;
+                pos?: [number, number, number];
+                target?: [number, number, number];
+                fov?: number;
+                keyframes?: CameraKeyframe[];
+              };
+              seed?: number;
             }>;
           };
 
@@ -1639,8 +1818,17 @@ export function ProductionTab({
                 ? sanitizeSceneSpecForEra(beat.sceneSpec, beatEra)
                 : beat.sceneSpec;
 
+            const rawActionPreset =
+              typeof beat.actionPreset === 'string'
+                ? beat.actionPreset.trim().toUpperCase().replace(/[\s-]+/g, '_')
+                : '';
+            const matchedActionEntry = rawActionPreset ? ACTION_REGISTRY[rawActionPreset] : undefined;
+            const resolvedInputSceneId =
+              beat.sceneId ??
+              (matchedActionEntry ? resolveActionPresetCatalogSceneId(matchedActionEntry.id) : undefined);
+
             const resolved = resolveOrComposeBeatScene({
-              sceneId: beat.sceneId,
+              sceneId: resolvedInputSceneId,
               narration: narrationText,
               sceneSpec: guardedBeatSpec,
               mapSpec: beat.mapSpec,
@@ -1710,6 +1898,18 @@ export function ProductionTab({
               newspaperSpec: autoNewspaperSpec,
               chartSpec: autoChartSpec,
               voText: narrationText,
+              ...(matchedActionEntry
+                ? {
+                    actionPreset: matchedActionEntry.id,
+                    world: beat.world,
+                    camoA: beat.camoA,
+                    camoB: beat.camoB,
+                    flagA: beat.flagA,
+                    flagB: beat.flagB,
+                    camera: beat.camera,
+                    seed: beat.seed,
+                  }
+                : {}),
             });
           }
 
@@ -1847,6 +2047,7 @@ export function ProductionTab({
       setMissingSceneIds(missingList);
       setValidationNotes(guardrailNotes);
       setShots(newShots);
+      setActiveBeatCursor({ index: 0, startTime: 0 });
       setMode('sequence');
       unlockPreviewSound(nextSilent);
       setPlaying(true);
@@ -1869,6 +2070,16 @@ export function ProductionTab({
   const handleLoadPastedScript = () => {
     lastAutoJsonRef.current = pastedScript.trim();
     loadTimelineFromText(pastedScript);
+  };
+  const handleLoadTridentDemo = () => {
+    lastAutoJsonRef.current = TRIDENT_3D_DEMO_JSON.trim();
+    setPastedScript(TRIDENT_3D_DEMO_JSON);
+    loadTimelineFromText(TRIDENT_3D_DEMO_JSON);
+  };
+  const handleLoadFpvSplineTest = () => {
+    lastAutoJsonRef.current = FPV_SPLINE_TEST_JSON.trim();
+    setPastedScript(FPV_SPLINE_TEST_JSON);
+    loadTimelineFromText(FPV_SPLINE_TEST_JSON);
   };
 
   // Live-update persistent preview when valid JSON manifest is edited/pasted (silent while mid-typing)
@@ -1898,6 +2109,62 @@ export function ProductionTab({
     setPastedScript(initialManifestText);
     loadTimelineFromText(initialManifestText);
   }, [initialManifestText, loadTimelineFromText]);
+
+  const appliedSceneReqNonceRef = useRef<number>(-1);
+  useEffect(() => {
+    if (!open || !initialSceneRequest) return;
+    if (appliedSceneReqNonceRef.current === initialSceneRequest.nonce) return;
+    appliedSceneReqNonceRef.current = initialSceneRequest.nonce;
+    stopPreviewVo(true);
+    setMode('scene');
+    setSceneId(initialSceneRequest.sceneId);
+    setTheaterId('ladakh');
+    const continuousSpec = getContinuousCampaignSpec(initialSceneRequest.sceneId);
+    if (continuousSpec) {
+      applyThemesUpdate({
+        blue: countryToFactionTheme(continuousSpec.defaultBlueIso),
+        red: countryToFactionTheme(continuousSpec.defaultRedIso),
+      });
+    }
+    timeRef.current = 0;
+    singleSfxCycleRef.current = '';
+    setPlaying(true);
+  }, [open, initialSceneRequest, stopPreviewVo, applyThemesUpdate]);
+
+  const handleOpenContinuousCampaign = useCallback(
+    (campaignId: ContinuousCampaignId) => {
+      const spec = CONTINUOUS_CAMPAIGNS[campaignId];
+      stopPreviewVo(true);
+      setMode('scene');
+      setSceneId(campaignId);
+      setTheaterId('ladakh');
+      applyThemesUpdate({
+        blue: countryToFactionTheme(spec.defaultBlueIso),
+        red: countryToFactionTheme(spec.defaultRedIso),
+      });
+      timeRef.current = 0;
+      singleSfxCycleRef.current = '';
+      setPlaying(true);
+      setStatus(`Loaded ${spec.title} Continuous Level (${spec.durationSec.toFixed(1)}s)`);
+    },
+    [stopPreviewVo, applyThemesUpdate],
+  );
+
+  const handleApplyCampaignTemplate = useCallback(
+    (template: StudioSequenceTemplate) => {
+      lastAutoJsonRef.current = template.manifestJson.trim();
+      setPastedScript(template.manifestJson);
+      loadTimelineFromText(template.manifestJson);
+    },
+    [loadTimelineFromText],
+  );
+
+  const handleChangeAspectRatio = useCallback((nextRatio: AspectRatioMode) => {
+    aspectRatioRef.current = nextRatio;
+    setAspectRatio(nextRatio);
+    voxStyleRef.current = { ...voxStyleRef.current, aspectRatio: nextRatio };
+    setVoxStyle((prev) => ({ ...prev, aspectRatio: nextRatio }));
+  }, []);
 
   const togglePlayPreview = () => {
     const next = !playing;
@@ -2477,9 +2744,13 @@ export function ProductionTab({
         </div>
       </nav>
 
-      {/* Main Responsive Workspace: Persistent Large Live Preview (Sticky on Mobile, 460-480px Column on Desktop) */}
+      {/* Main Responsive Workspace: Persistent Large Live Preview (Sticky on Mobile, 460-580px Column on Desktop) */}
       <div className="min-h-0 flex-1 overflow-y-auto lg:flex lg:overflow-hidden">
-        <aside className="sticky top-0 z-20 shrink-0 border-b border-white/10 bg-[#080d18]/95 px-3 py-2 backdrop-blur-md lg:static lg:flex lg:w-[456px] xl:w-[480px] lg:flex-col lg:items-center lg:gap-3 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:bg-[#070b14] lg:p-4">
+        <aside
+          className={`sticky top-0 z-20 shrink-0 border-b border-white/10 bg-[#080d18]/95 px-3 py-2 backdrop-blur-md lg:static lg:flex lg:flex-col lg:items-center lg:gap-3 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:bg-[#070b14] lg:p-4 ${
+            aspectRatio === '16:9' ? 'lg:w-[540px] xl:w-[580px]' : 'lg:w-[456px] xl:w-[480px]'
+          }`}
+        >
           <div className={`flex w-full items-center gap-3 lg:flex-col lg:gap-2.5 ${aspectRatio === '16:9' ? 'flex-col' : 'flex-row'}`}>
             <div className="relative inline-flex shrink-0 items-center justify-center">
               <canvas
@@ -2488,13 +2759,23 @@ export function ProductionTab({
                 height={canvasDims.height}
                 className={
                   aspectRatio === '16:9'
-                    ? 'aspect-video w-full max-w-[310px] shrink-0 rounded-xl border border-white/15 bg-black shadow-2xl lg:max-w-[448px]'
+                    ? 'aspect-video w-full max-w-[360px] shrink-0 rounded-xl border border-white/15 bg-black shadow-2xl lg:max-w-[540px]'
                     : 'aspect-[9/16] h-[22vh] min-h-[144px] max-h-[192px] w-auto shrink-0 rounded-xl border border-white/15 bg-black shadow-2xl lg:h-auto lg:max-h-[min(590px,calc(100vh-250px))] lg:w-auto lg:max-w-full'
                 }
               />
+              {activeDioramaInfo && (
+                <DioramaBeatCanvas
+                  ref={dioramaCanvasRef}
+                  beat={activeDioramaInfo.shot}
+                  beatIndex={activeDioramaInfo.index}
+                  beatStartTime={activeDioramaInfo.startTime}
+                  globalTimeRef={timeRef}
+                  className="absolute inset-0 z-10 h-full w-full overflow-hidden rounded-xl border border-amber-400/40 bg-[#071019]"
+                />
+              )}
               {showSafeZone && (
                 <div
-                  className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl font-mono select-none"
+                  className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-xl font-mono select-none"
                   aria-hidden="true"
                 >
                   {/* A/B Poll Safe Area (y = 0.28 .. 0.58) */}
@@ -2559,25 +2840,57 @@ export function ProductionTab({
                 </button>
               </div>
 
-              <BeatTimelineScrubber
-                ref={timelineScrubberRef}
-                shots={mode === 'sequence' && pacedShots.length ? pacedShots : singleSceneShotList}
-                pacing={pacing}
-                totalDuration={total}
-                stageTitle={stageTitle}
-                disabled={exporting}
-                canEditBeats={mode === 'sequence' && pacedShots.length > 0}
-                onScrubStart={() => {
-                  setPlaying(false);
-                  stopPreviewVo();
-                }}
-                onScrubTime={(nextTime) => {
-                  timeRef.current = Math.min(Math.max(0, total - 1 / 60), Math.max(0, nextTime));
-                  drawFrame();
-                }}
-                onResizeBeat={handleResizeTimelineBeat}
-                onFitBeatToVo={handleFitBeatToVo}
-              />
+              {mode === 'scene' && isContinuousCampaignSceneId(sceneId) ? (
+                <KargilDebugToolbar
+                  ref={kargilToolbarRef}
+                  campaignId={sceneId}
+                  playing={playing}
+                  speed={playbackSpeed}
+                  aspectRatio={aspectRatio}
+                  disabled={exporting}
+                  exporting={exporting}
+                  onTogglePlay={togglePlayPreview}
+                  onChangeSpeed={(nextSpeed) => {
+                    playbackSpeedRef.current = nextSpeed;
+                    setPlaybackSpeed(nextSpeed);
+                    singleSfxCycleRef.current = '';
+                  }}
+                  onChangeAspectRatio={handleChangeAspectRatio}
+                  onScrubStart={() => {
+                    setPlaying(false);
+                    stopPreviewVo();
+                  }}
+                  onSeek={(nextTime) => {
+                    const maxDur = getContinuousCampaignSpec(sceneId)?.durationSec ?? 45.5;
+                    const clamped = Math.min(Math.max(0, maxDur), Math.max(0, nextTime));
+                    timeRef.current = clamped;
+                    singleSfxCycleRef.current = '';
+                    previewSoundRef.current?.stopAllSfx();
+                    drawFrame();
+                  }}
+                  onExportMp4={() => void exportMp4()}
+                />
+              ) : (
+                <BeatTimelineScrubber
+                  ref={timelineScrubberRef}
+                  shots={mode === 'sequence' && pacedShots.length ? pacedShots : singleSceneShotList}
+                  pacing={pacing}
+                  totalDuration={total}
+                  stageTitle={stageTitle}
+                  disabled={exporting}
+                  canEditBeats={mode === 'sequence' && pacedShots.length > 0}
+                  onScrubStart={() => {
+                    setPlaying(false);
+                    stopPreviewVo();
+                  }}
+                  onScrubTime={(nextTime) => {
+                    timeRef.current = Math.min(Math.max(0, total - 1 / 60), Math.max(0, nextTime));
+                    drawFrame();
+                  }}
+                  onResizeBeat={handleResizeTimelineBeat}
+                  onFitBeatToVo={handleFitBeatToVo}
+                />
+              )}
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -2662,6 +2975,83 @@ export function ProductionTab({
             {/* STEP 1: PASTE JSON / PICK SCENES */}
             {activeTab === 'build' && (
               <div className="space-y-4">
+                {/* One-Click Campaign Templates (Continuous Levels + Documentary Storyboards) */}
+                <section className="space-y-3 rounded-xl border border-amber-400/30 bg-amber-950/15 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-semibold text-amber-200">
+                        One-Click Campaign Templates
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        Launch an unbroken continuous battle level or pre-built multi-beat documentary storyboard
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Continuous Side-Scrolling Levels */}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {(Object.values(CONTINUOUS_CAMPAIGNS)).map((camp) => {
+                      const isActive = mode === 'scene' && sceneId === camp.id;
+                      return (
+                        <div
+                          key={camp.id}
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
+                            isActive
+                              ? 'border-amber-400/70 bg-amber-500/15'
+                              : 'border-white/10 bg-black/35'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-amber-100">
+                              {camp.title} · {camp.durationSec.toFixed(1)}s
+                            </div>
+                            <div className="truncate text-[10px] text-slate-400">
+                              {camp.subtitle}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={exporting}
+                            onClick={() => handleOpenContinuousCampaign(camp.id)}
+                            className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-md px-2.5 text-[11px] font-semibold transition ${
+                              isActive
+                                ? 'bg-amber-400 text-slate-950'
+                                : 'border border-amber-400/45 bg-amber-500/20 text-amber-100 hover:bg-amber-500/35'
+                            } disabled:opacity-40`}
+                          >
+                            {isActive ? 'Active' : 'Launch'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Multi-Beat Documentary Storyboard Templates */}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {STUDIO_SEQUENCE_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        disabled={exporting}
+                        onClick={() => handleApplyCampaignTemplate(tpl)}
+                        className="group flex flex-col justify-between gap-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-left transition hover:border-sky-400/45 hover:bg-sky-950/25 disabled:opacity-40"
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="truncate text-[11px] font-semibold text-slate-100 group-hover:text-sky-200">
+                            {tpl.title}
+                          </span>
+                          <span className="shrink-0 font-mono text-[10px] text-sky-300 tabular-nums">
+                            {tpl.tag}
+                          </span>
+                        </div>
+                        <span className="line-clamp-1 text-[10px] text-slate-400">
+                          {tpl.summary}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
                 {/* Screenplay / JSON Manifest Paste */}
                 <section className="space-y-2.5 rounded-xl border border-sky-500/30 bg-sky-950/15 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2736,7 +3126,7 @@ export function ProductionTab({
                     className="h-24 w-full rounded-xl border border-white/15 bg-black/45 p-3 font-mono text-xs text-white placeholder:text-slate-400 outline-none focus:border-sky-400"
                   />
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={handleLoadPastedScript}
@@ -2744,6 +3134,24 @@ export function ProductionTab({
                       className="min-h-[44px] flex-1 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-40"
                     >
                       Load &amp; Preview Timeline
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLoadTridentDemo}
+                      disabled={exporting}
+                      className="min-h-[44px] shrink-0 rounded-xl border border-amber-400/50 bg-amber-500/20 px-3.5 text-xs font-semibold text-amber-100 transition hover:bg-amber-500/30 disabled:opacity-40"
+                      title="Populate 3-beat 3D Trident Diorama demo JSON and preview timeline"
+                    >
+                      Load 3D Trident Demo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLoadFpvSplineTest}
+                      disabled={exporting}
+                      className="min-h-[44px] shrink-0 rounded-xl border border-sky-400/50 bg-sky-500/20 px-3.5 text-xs font-semibold text-sky-100 transition hover:bg-sky-500/30 disabled:opacity-40"
+                      title="Populate 6s FPV drone_pass spline camera keyframe test beat"
+                    >
+                      Load FPV Spline Test
                     </button>
                   </div>
 

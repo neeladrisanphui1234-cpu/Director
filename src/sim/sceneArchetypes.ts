@@ -87,9 +87,6 @@ import { createArmorDrawers } from './scenes/armor';
 import { createUrbanSpecOpsDrawers } from './scenes/urbanSpecOps';
 import { createCyberEconomyDrawers } from './scenes/cyberEconomy';
 import { createAftermathDrawers } from './scenes/aftermath';
-import { createExpansion200Drawers } from './scenes/expansion200Cinematic';
-import { createExpansion150Drawers } from './scenes/expansion150';
-import { createVoxMapDrawers } from './scenes/voxMaps';
 
 export { STAGE_GROUND_Y, drawGrounded };
 
@@ -1299,10 +1296,10 @@ function caption(s: S) {
   if (!hasTitle && !hasSub) return;
 
   const x = 64;
-  const w = 840; // stays <= 904px so right-side Like/Comment/Share buttons stay clear
+  const w = 856; // stays <= 920px so right-side Like/Comment/Share buttons stay clear
   const h = hasSub ? 140 : 104;
   const isBottom = s.captionPos === 'bottom';
-  const y = isBottom ? (hasSub ? 1380 : 1410) : Math.round(SCENE_H * 0.15);
+  const y = isBottom ? (hasSub ? 1280 : 1300) : Math.round(SCENE_H * 0.15);
   c.save();
   c.fillStyle = 'rgba(5, 8, 14, 0.66)';
   c.beginPath();
@@ -2534,14 +2531,14 @@ function getTankMuzzleWorldPos(
   };
 }
 
-function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false, gun = 0, flag = true, recoil = 0, moving = true) {
+function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip = false, gun = 0, flag = true, recoil = 0) {
   const { c, t, stylePreset, era } = s;
   const th = styleTheme(s, rawTh);
   const hw = resolveCountryHardware(rawTh);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
   const vibe = isNeon ? Math.sin(t * 2.2 + x * 0.04) * 1.8 : Math.sin(t * 2.4 + x * 0.04) * 1.0;
-  const wheelAng = moving ? t * 8.5 : 0;
+  const wheelAng = t * 8.5;
 
   // Historical Era: WWI Mark V Rhomboid Tank (heavy rocking mud crawl + slower cleats + sponson fire)
   if (era === 'WWI') {
@@ -2567,7 +2564,7 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
     ];
     poly(c, treadPts, '#1e242c', 4 * styleLwScale());
     // Slower heavy track cleats rolling around perimeter
-    const cleOff = moving ? (t * 16) % 18 : 0;
+    const cleOff = (t * 16) % 18;
     c.strokeStyle = '#64748b';
     c.lineWidth = 2.4;
     for (let tx = -56 + cleOff; tx <= 66; tx += 18) {
@@ -2619,7 +2616,7 @@ function tank(s: S, rawTh: FactionTheme, x: number, y: number, k: number, flip =
   // Historical Era: WWII Tank (Sherman/T-34 rounded cast turret or Tiger boxy mantlet + muzzle-brake recoil fire)
   if (era === 'WWII') {
     const isHeavyBoxy = hw.key === 'RUSSIA' || hw.key === 'CHINA';
-    const ww2WheelAng = moving ? t * 5.8 : 0;
+    const ww2WheelAng = t * 5.8;
     const shotCyc = (t * 0.56 + Math.abs(x) * 0.0027) % 1;
     const gunRecoil = shotCyc < 0.22 ? -13 * (1 - shotCyc / 0.22) : 0;
     const hullPitch = shotCyc < 0.22 ? -0.024 * (1 - shotCyc / 0.22) : 0;
@@ -3448,9 +3445,9 @@ export type SoldierStance =
 /** Global human-to-vehicle/architecture scale lock (1.0x standing soldier ≈ 108px tall). */
 export const SCALE_LOCK = {
   soldierPx: 108,
-  tankRatioH: 1.38, // Modern MBT (~2.48m) ≈ 1.38x soldier (1.8m)
-  ifvRatioH: 1.62,  // IFV / 8x8 (~2.92m) ≈ 1.62x soldier (1.8m)
-  doorRatioH: 1.22, // Standard breach door (~2.2m) ≈ 1.22x soldier (1.8m) — was 2.6x castle-gate bug
+  tankRatioH: 1.45, // Tank ≈ 1.45x soldier height, 4.0x length
+  ifvRatioH: 1.85,  // IFV / 8x8 SAM launcher ≈ 1.85x soldier height, 4.8x length
+  doorRatioH: 2.6,  // Breach door / checkpoint booth ≈ 2.6x soldier height
   tankRefPx: 104,
   ifvRefPx: 114,
   truckRefPx: 125,
@@ -6231,7 +6228,7 @@ function armor(s: S) {
         const gunAng = -0.08 + (i % 2) * 0.04;
         angledShadow25D(c, tx, ty + 24, 54, 9, 18, 0.44);
         dust(c, tx - 45, ty + 16, 0.55, 4);
-        tank(s, r, tx, ty, 0.5, false, gunAng, i === 0, rec, false);
+        tank(s, r, tx, ty, 0.5, false, gunAng, i === 0, rec);
         if (cycleAge < 0.14) {
           const mPos = getTankMuzzleWorldPos(s, r, tx, ty, 0.5, false, gunAng, rec);
           muzzleFlash(c, mPos.x, mPos.y, mPos.angle, 0.48, t, '#ff9c38');
@@ -6273,7 +6270,7 @@ function armor(s: S) {
         const sx = 635 + i * 76;
         const sy = 1188 + (i % 2) * 14;
         angledShadow25D(c, sx, sy + 28, 22, 6, 14, 0.45);
-        soldier(s, b, sx, sy, 0.62, i * 1.1, i === 1 ? 'flag' : 'rifle', true, { stance: 'fire' });
+        soldier(s, b, sx, sy, 0.84, i * 1.1, i === 1 ? 'flag' : 'rifle', true, { stance: 'fire' });
       }
 
       // Layer (d) 1.3x driving diagonal alpine blizzard snow streaks
@@ -10792,14 +10789,13 @@ function truck(
   cargo: 'gun' | 'fuel' | 'missile' | 'troops' | 'tank',
   ang = 0.4,
   flag = true,
-  moving = true,
 ) {
   const { c, t, stylePreset } = s;
   const th = styleTheme(s, rawTh);
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
   const vibe = Math.sin(t * 2.4 + x * 0.04) * 1.0;
-  const wheelA = moving ? t * 9.5 : 0;
+  const wheelA = t * 9.5;
   c.save();
   c.translate(x, y);
   c.scale(flip ? -k : k, k);
@@ -11193,11 +11189,11 @@ function getIfvMuzzleWorldPos(
   };
 }
 
-function ifv(s: S, th: FactionTheme, x: number, y: number, k: number, flip = false, flag = true, gun = 0, recoil = 0, moving = true) {
+function ifv(s: S, th: FactionTheme, x: number, y: number, k: number, flip = false, flag = true, gun = 0, recoil = 0) {
   const { c, t, stylePreset, era } = s;
   const themed = styleTheme(s, th);
   const vibe = Math.sin(t * 2.6 + x * 0.05) * 1.0;
-  const wheelA = moving ? t * 10 : 0;
+  const wheelA = t * 10;
   const isNeon = stylePreset === 'BLOOD_DRAGON_NEON';
   const isFlir = stylePreset === 'FLIR_RECON';
   const ifvRig = era === 'MODERN' && !isNeon && !isFlir ? getIfvRigImages() : null;
@@ -11839,9 +11835,6 @@ const PASS3: Record<string, (s: S) => void> = {
   ...createUrbanSpecOpsDrawers(PASS3_HELPERS),
   ...createCyberEconomyDrawers(PASS3_HELPERS),
   ...createAftermathDrawers(PASS3_HELPERS),
-  ...createExpansion200Drawers(PASS3_HELPERS),
-  ...createExpansion150Drawers(PASS3_HELPERS),
-  ...createVoxMapDrawers(PASS3_HELPERS),
 };
 
 function marchBase(s: S, horizon: number) {

@@ -96,10 +96,54 @@ export const ORBITAL_SUBSEA_SCENES = {
 
     // Hero kinetic rod satellite platform upper center
     const bob = Math.sin(t * 1.2) * 10;
-    drawOrbSprite(c, 'kineticRodPlatform', 455, 595 + bob, 520, false, 1);
+    if (!drawOrbSprite(c, 'kineticRodPlatform', 455, 595 + bob, 520, false, 1)) {
+      c.save();
+      c.translate(455, 595 + bob);
+      c.strokeStyle = '#09101a';
+      c.lineWidth = 4;
+      // Solar wing panels
+      c.fillStyle = '#1d4e89';
+      c.fillRect(-250, -34, 175, 68);
+      c.strokeRect(-250, -34, 175, 68);
+      c.fillRect(75, -34, 175, 68);
+      c.strokeRect(75, -34, 175, 68);
+      c.strokeStyle = 'rgba(147,197,253,0.45)';
+      c.lineWidth = 2;
+      for (let gx = -215; gx < -75; gx += 35) {
+        c.beginPath();
+        c.moveTo(gx, -34);
+        c.lineTo(gx, 34);
+        c.moveTo(-gx, -34);
+        c.lineTo(-gx, 34);
+        c.stroke();
+      }
+      // Central tungsten weapons bus
+      c.fillStyle = '#94a3b8';
+      c.strokeStyle = '#09101a';
+      c.lineWidth = 4;
+      c.fillRect(-75, -52, 150, 104);
+      c.strokeRect(-75, -52, 150, 104);
+      c.fillStyle = '#d97706';
+      c.fillRect(-52, -32, 104, 64);
+      c.restore();
+    }
 
     // Radome bunker target beacon on Earth curve
-    drawOrbSprite(c, 'radomeBunker', 645, 1295, 210, false, 0.92);
+    if (!drawOrbSprite(c, 'radomeBunker', 645, 1295, 210, false, 0.92)) {
+      c.save();
+      c.translate(645, 1295);
+      c.fillStyle = '#cbd5e1';
+      c.strokeStyle = '#09101a';
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.arc(0, 0, 44, Math.PI, 0);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      c.fillStyle = '#475569';
+      c.fillRect(-58, 0, 116, 20);
+      c.restore();
+    }
 
     // Red orbital targeting ring around radome
     const pr = 78 + (Math.sin(t * 4) * 0.5 + 0.5) * 18;
@@ -130,7 +174,26 @@ export const ORBITAL_SUBSEA_SCENES = {
     c.lineTo(660, 1380);
     c.closePath();
     c.fill();
-    drawOrbSprite(c, 'spySatellite', 410, sy, 520, false, 1);
+    if (!drawOrbSprite(c, 'spySatellite', 410, sy, 520, false, 1)) {
+      c.save();
+      c.translate(410, sy);
+      c.rotate(-0.18);
+      c.fillStyle = '#1e3a8a';
+      c.strokeStyle = '#09101a';
+      c.lineWidth = 4;
+      c.fillRect(-240, -28, 170, 56);
+      c.strokeRect(-240, -28, 170, 56);
+      c.fillRect(70, -28, 170, 56);
+      c.strokeRect(70, -28, 170, 56);
+      c.fillStyle = '#cbd5e1';
+      c.fillRect(-70, -48, 140, 96);
+      c.strokeRect(-70, -48, 140, 96);
+      c.fillStyle = '#f59e0b';
+      c.beginPath();
+      c.arc(0, 52, 26, 0, Math.PI);
+      c.fill();
+      c.restore();
+    }
 
     // Hypersonic ASAT interceptor closing rapidly from right
     const prog = (t * 0.65) % 1;
@@ -147,7 +210,22 @@ export const ORBITAL_SUBSEA_SCENES = {
     c.lineTo(210, 10);
     c.closePath();
     c.fill();
-    drawOrbSprite(c, 'asatInterceptor', 0, 0, 420, true, 1);
+    if (!drawOrbSprite(c, 'asatInterceptor', 0, 0, 420, true, 1)) {
+      c.fillStyle = '#e2e8f0';
+      c.strokeStyle = '#09101a';
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.moveTo(-180, 0);
+      c.lineTo(-90, -22);
+      c.lineTo(210, -16);
+      c.lineTo(210, 16);
+      c.lineTo(-90, 22);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      c.fillStyle = '#ef4444';
+      c.fillRect(-95, -18, 24, 36);
+    }
     c.restore();
 
     c.restore();
@@ -201,11 +279,45 @@ export const ORBITAL_SUBSEA_SCENES = {
     // Autonomous UUV patrol drone gliding overhead
     const ux = 260 + Math.sin(t * 0.9) * 85;
     const uy = 670 + Math.cos(t * 1.4) * 20;
-    drawOrbSprite(c, 'uuvDrone', ux, uy, 410, true, 0.9);
+    if (!drawOrbSprite(c, 'uuvDrone', ux, uy, 410, true, 0.9)) {
+      c.save();
+      c.translate(ux, uy);
+      c.fillStyle = '#1e293b';
+      c.strokeStyle = '#04080e';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.ellipse(0, 0, 165, 36, 0, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      c.fillStyle = '#38bdf8';
+      c.beginPath();
+      c.arc(-115, -4, 9, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
 
     // Heavy cable-cutter ROV positioned right above the fiber line
     const rovY = 1075 + Math.sin(t * 1.8) * 10;
-    drawOrbSprite(c, 'cableCutterRov', 555, rovY, 510, false, 1);
+    if (!drawOrbSprite(c, 'cableCutterRov', 555, rovY, 510, false, 1)) {
+      c.save();
+      c.translate(555, rovY);
+      c.fillStyle = '#eab308';
+      c.strokeStyle = '#090d14';
+      c.lineWidth = 4.5;
+      c.beginPath();
+      c.roundRect(-145, -72, 290, 96, 16);
+      c.fill();
+      c.stroke();
+      c.fillStyle = '#334155';
+      c.fillRect(-130, 18, 260, 42);
+      c.strokeStyle = '#94a3b8';
+      c.lineWidth = 8;
+      c.beginPath();
+      c.moveTo(-75, 52);
+      c.lineTo(-125, 118);
+      c.stroke();
+      c.restore();
+    }
 
     // Sparks at claw contact point
     const sp = (t * 3.5) % 1;
@@ -256,11 +368,37 @@ export const ORBITAL_SUBSEA_SCENES = {
     }
 
     // Precision EUV lithography machine towering on left-center
-    drawOrbSprite(c, 'euvLithography', 425, 1085, 620, false, 1);
+    if (!drawOrbSprite(c, 'euvLithography', 425, 1085, 620, false, 1)) {
+      c.save();
+      c.fillStyle = '#cbd5e1';
+      c.strokeStyle = '#0f172a';
+      c.lineWidth = 4.5;
+      c.beginPath();
+      c.roundRect(145, 760, 490, 455, 12);
+      c.fill();
+      c.stroke();
+      c.fillStyle = '#334155';
+      c.fillRect(190, 825, 220, 290);
+      c.fillStyle = '#60a5fa';
+      c.fillRect(450, 845, 130, 22);
+      c.fillStyle = '#475569';
+      c.fillRect(450, 895, 130, 220);
+      c.restore();
+    }
 
     // Robotic silicon wafer gantry arm descending smoothly on right
     const armY = 580 + Math.sin(t * 1.4) * 24;
-    drawOrbSprite(c, 'waferGantry', 690, armY, 430, false, 0.96);
+    if (!drawOrbSprite(c, 'waferGantry', 690, armY, 430, false, 0.96)) {
+      c.save();
+      c.fillStyle = '#94a3b8';
+      c.strokeStyle = '#0f172a';
+      c.lineWidth = 4;
+      c.fillRect(590, 0, 96, armY + 110);
+      c.strokeRect(590, 0, 96, armY + 110);
+      c.fillStyle = '#1e293b';
+      c.fillRect(560, armY + 70, 156, 48);
+      c.restore();
+    }
 
     // Ultraviolet lithography beam pulsing onto wafer plane
     const pulse = 0.65 + 0.35 * Math.sin(t * 12);

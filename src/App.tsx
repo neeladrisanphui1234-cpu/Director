@@ -14,6 +14,7 @@ import {
   Flame,
   Globe,
   Layers,
+  Orbit,
   Pause,
   Plane,
   Play,
@@ -38,6 +39,8 @@ import {
   triggerTelemetryDownload,
 } from './capture/ClipRecorder';
 import { ClipVaultDrawer } from './components/ClipVaultDrawer';
+import { DioramaPreviewShell, type PreviewShellTab } from './components/DioramaPreviewShell';
+import { OceanInterceptStage } from './components/OceanInterceptStage';
 import { ProductionTab } from './components/ProductionTab';
 import { FactionColorPicker } from './components/FactionColorPicker';
 import { MiniFlagSvg } from './components/MiniFlagSvg';
@@ -209,6 +212,21 @@ export default function App() {
   const [clips, setClips] = useState<CapturedClip[]>([]);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [productionOpen, setProductionOpen] = useState(() => Boolean(loadInitialManifestFromUrl()));
+  const [oceanStageOpen, setOceanStageOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('oceanStage') === '1';
+  });
+  const [dioramaShellTab, setDioramaShellTab] = useState<PreviewShellTab | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('actionViewer') === '1' || params.get('diorama') === '1') return 'action';
+    if (params.get('seaAssets') === '1') return 'sea';
+    if (params.get('airAssets') === '1') return 'air';
+    if (params.get('groundAssets') === '1') return 'ground';
+    if (params.get('spaceAssets') === '1') return 'space';
+    if (params.get('worldAssets') === '1') return 'world';
+    return null;
+  });
   const [productionSceneRequest, setProductionSceneRequest] = useState<{
     sceneId: SceneId;
     nonce: number;
@@ -1066,6 +1084,59 @@ export default function App() {
                   );
                 })}
               </div>
+
+              {/* Unmissable Mobile-First 3D Diorama Quick-Launch Strip */}
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setDioramaShellTab('action')}
+                  className="h-7 px-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+                  title="Open 2D-in-3D Action Choreography Studio"
+                >
+                  <Clapperboard className="w-3.5 h-3.5" />
+                  <span>Action</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDioramaShellTab('sea')}
+                  className="h-7 px-2.5 rounded-full bg-black/60 hover:bg-black/85 border border-slate-700/70 text-teal-200 text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Anchor className="w-3 h-3" />
+                  <span>Sea</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDioramaShellTab('air')}
+                  className="h-7 px-2.5 rounded-full bg-black/60 hover:bg-black/85 border border-slate-700/70 text-sky-200 text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plane className="w-3 h-3" />
+                  <span>Air</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDioramaShellTab('ground')}
+                  className="h-7 px-2.5 rounded-full bg-black/60 hover:bg-black/85 border border-slate-700/70 text-emerald-200 text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Shield className="w-3 h-3" />
+                  <span>Ground</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDioramaShellTab('space')}
+                  className="h-7 px-2.5 rounded-full bg-black/60 hover:bg-black/85 border border-slate-700/70 text-cyan-200 text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Orbit className="w-3 h-3" />
+                  <span>Space</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDioramaShellTab('world')}
+                  className="h-7 px-2.5 rounded-full bg-black/60 hover:bg-black/85 border border-slate-700/70 text-amber-200 text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Globe className="w-3 h-3" />
+                  <span>World</span>
+                </button>
+              </div>
             </div>
           </header>
         )}
@@ -1654,6 +1725,24 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setOceanStageOpen(true)}
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-cyan-500/90 hover:bg-cyan-400 text-slate-950 text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Open standalone 9:16 2D-in-3D OceanInterceptStage"
+              >
+                <Anchor className="w-3.5 h-3.5" />
+                <span>Ocean 3D</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDioramaShellTab('action')}
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Open unified 3D Diorama Action & Asset Registry Studio"
+              >
+                <Clapperboard className="w-3.5 h-3.5" />
+                <span>Action Studio</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setProductionOpen(true)}
                 className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-100 text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -1689,6 +1778,21 @@ export default function App() {
         onDeleteClip={handleDeleteClip}
         onClearAll={handleClearAllClips}
       />
+
+      {oceanStageOpen && (
+        <div className="fixed inset-0 z-50 bg-[#071019]">
+          <OceanInterceptStage onClose={() => setOceanStageOpen(false)} />
+        </div>
+      )}
+
+      {dioramaShellTab && (
+        <div className="fixed inset-0 z-50 bg-[#071019]">
+          <DioramaPreviewShell
+            initialTab={dioramaShellTab}
+            onClose={() => setDioramaShellTab(null)}
+          />
+        </div>
+      )}
     </main>
   );
 }
