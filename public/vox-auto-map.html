@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VOX_AUTO_MAP — Multi-Country Map Stage Studio</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #071019;
+      color: #e6eef5;
+    }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    .stage-frame {
+      aspect-ratio: 9 / 16;
+      max-height: 78vh;
+      width: 100%;
+      max-width: 420px;
+      background: radial-gradient(circle at 50% 35%, #163748 0%, #0b1926 70%, #061019 100%);
+      box-shadow: 0 24px 60px rgba(0,0,0,0.65), inset 0 0 0 1px rgba(148,184,210,0.16);
+    }
+    input[type="range"] { accent-color: #f5b041; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #264155; border-radius: 999px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+  </style>
+</head>
+<body class="min-h-screen">
+  <div class="max-w-6xl mx-auto px-4 py-5 md:py-7">
+    <header class="flex flex-wrap items-center justify-between gap-3 mb-5">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-400 font-extrabold text-sm">VX</div>
+        <div>
+          <h1 class="text-lg md:text-xl font-bold tracking-tight text-white leading-tight">VOX_AUTO_MAP Studio</h1>
+          <p class="text-xs text-slate-400">Multi-country JSON-driven 9:16 map stage · Real Natural Earth 50m geometry</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="presetCactus3" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-400/40 hover:bg-amber-500/30 transition">IN → MV → LK (3-Way)</button>
+        <button id="presetHormuz" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition">IR → OM (Hormuz)</button>
+        <button id="presetTaiwan" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition">CN → TW (Strait)</button>
+      </div>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <!-- Left: 9:16 Preview -->
+      <section class="lg:col-span-5 flex flex-col items-center">
+        <div class="stage-frame relative rounded-2xl overflow-hidden">
+          <canvas id="mapCanvas" width="540" height="960" class="w-full h-full block"></canvas>
+
+          <div id="loadingOverlay" class="absolute inset-0 bg-[#071019]/90 flex flex-col items-center justify-center gap-3 z-20">
+            <div class="w-8 h-8 border-2 border-amber-400/30 border-t-amber-400 rounded-full animate-spin"></div>
+            <p class="text-xs text-slate-300 font-medium">Loading world-atlas 50m geometry…</p>
+          </div>
+
+          <div id="errorOverlay" class="hidden absolute inset-0 bg-[#071019]/95 p-6 flex flex-col items-center justify-center text-center gap-3 z-30">
+            <p class="text-sm font-semibold text-red-300">Could not load world-atlas CDN data.</p>
+            <p id="errorText" class="text-xs text-slate-400"></p>
+            <button id="retryBtn" class="px-4 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400">Retry</button>
+          </div>
+        </div>
+
+        <div class="w-full max-w-[420px] mt-3 bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col gap-2">
+          <div class="flex items-center gap-2.5">
+            <button id="playPauseBtn" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold min-w-[72px] transition">Pause</button>
+            <button id="replayBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition">↺</button>
+            <input id="timeScrubber" type="range" min="0" max="4.0" step="0.01" value="0" class="flex-1 cursor-pointer" />
+            <span id="timeReadout" class="mono text-[11px] text-amber-300 w-12 text-right">0.00s</span>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-400">
+            <span>Deterministic <span class="mono text-slate-300">f(t)</span> preview</span>
+            <label class="flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="safeZoneToggle" type="checkbox" checked class="accent-amber-400" />
+              <span>HUD / caption safe zones</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Multi-Country Controls + JSON -->
+      <section class="lg:col-span-7 flex flex-col gap-4">
+        <div class="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 md:p-5">
+          <div class="flex items-center justify-between gap-2 mb-3.5">
+            <div>
+              <h2 class="text-sm font-bold text-white">Focus Countries & Route Chain</h2>
+              <p class="text-[11px] text-slate-400">Add 1 to 6 countries — legs animate sequentially in order.</p>
+            </div>
+            <button id="addCountryBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-400/30 text-xs font-bold transition">+ Add Country</button>
+          </div>
+
+          <div id="countryList" class="flex flex-col gap-2.5"></div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mt-4 pt-4 border-t border-slate-800/80">
+            <div>
+              <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Route Chain</label>
+              <label class="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 cursor-pointer text-sm">
+                <input id="routeToggle" type="checkbox" checked class="accent-amber-400" />
+                <span>Draw legs</span>
+              </label>
+            </div>
+            <div>
+              <label for="durationInput" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Duration (sec)</label>
+              <input id="durationInput" type="number" min="1.5" max="12" step="0.1" value="4.0" class="w-full rounded-lg bg-slate-950 border border-slate-700 text-sm text-white px-3 py-2 focus:outline-none focus:border-amber-400" />
+            </div>
+            <div>
+              <label for="cameraMode" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Camera Move</label>
+              <select id="cameraMode" class="w-full rounded-lg bg-slate-950 border border-slate-700 text-sm text-white px-3 py-2 focus:outline-none focus:border-amber-400">
+                <option value="dolly_zoom">Smooth Dolly Zoom</option>
+                <option value="subtle_drift">Subtle Tactical Drift</option>
+                <option value="locked">Locked Overhead Frame</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mt-3.5">
+            <label for="hudBannerInput" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Top Banner Text</label>
+            <input id="hudBannerInput" type="text" value="OPERATION CACTUS · 1988" maxlength="48" class="w-full rounded-lg bg-slate-950 border border-slate-700 text-sm text-white px-3 py-2 focus:outline-none focus:border-amber-400" />
+          </div>
+
+          <div id="beaconNotice" class="hidden mt-3 text-xs bg-amber-500/10 border border-amber-400/30 text-amber-200 rounded-lg px-3 py-2">
+            Micro-state beacon active: small island country (&lt; 18px) automatically gets a pulsing target ring and label.
+          </div>
+        </div>
+
+        <div class="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 md:p-5">
+          <div class="flex items-center justify-between gap-2 mb-2.5">
+            <div>
+              <h2 class="text-sm font-bold text-white">Director JSON Output</h2>
+              <p class="text-[11px] text-slate-400">Multi-country schema for <span class="mono text-slate-300">VOX_AUTO_MAP</span></p>
+            </div>
+            <button id="copyJsonBtn" class="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition">Copy JSON</button>
+          </div>
+          <pre id="jsonOutput" class="mono text-[12px] leading-relaxed bg-[#060f17] border border-slate-800 rounded-xl p-3.5 text-sky-200 overflow-x-auto max-h-72"></pre>
+          <p id="copyToast" class="text-[11px] text-emerald-400 mt-2 h-4 opacity-0 transition-opacity">Copied JSON to clipboard.</p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const WORLD_ATLAS_URL = 'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json';
+    const PALETTE = ['#f5b041', '#e74c3c', '#38bdf8', '#22c55e', '#a78bfa', '#fb7185'];
+
+    // Tool-verified coordinates (lon, lat)
+    const VERIFIED_COORDS = {
+      '356': [78.02, 27.18], // Agra, India
+      '462': [73.51, 4.17],  // Malé, Maldives
+      '364': [56.50, 26.60], // Hormuz, Iran
+      '512': [56.25, 26.14], // Oman side, Hormuz
+      '156': [116.40, 39.91],// Beijing, China
+      '158': [121.53, 25.05] // Taipei, Taiwan
+    };
+
+    const PRESETS = {
+      cactus3: {
+        items: [
+          { id: '356', color: '#f5b041', customCoords: [78.02, 27.18], label: 'AGRA' },
+          { id: '462', color: '#e74c3c', customCoords: [73.51, 4.17], label: 'MALÉ' },
+          { id: '144', color: '#38bdf8', customCoords: null, label: 'SRI LANKA' }
+        ],
+        banner: 'OPERATION CACTUS · 1988',
+        duration: 4.0
+      },
+      hormuz: {
+        items: [
+          { id: '364', color: '#e74c3c', customCoords: [56.50, 26.60], label: 'IRAN' },
+          { id: '512', color: '#38bdf8', customCoords: [56.25, 26.14], label: 'OMAN' }
+        ],
+        banner: 'STRAIT OF HORMUZ',
+        duration: 3.5
+      },
+      taiwan: {
+        items: [
+          { id: '156', color: '#e74c3c', customCoords: [116.40, 39.91], label: 'CHINA' },
+          { id: '158', color: '#38bdf8', customCoords: [121.53, 25.05], label: 'TAIWAN' }
+        ],
+        banner: 'FIRST ISLAND CHAIN',
+        duration: 3.5
+      }
+    };
+
+    const state = {
+      countries: [],
+      sortedCountries: [],
+      byId: new Map(),
+      focus: [], // [{ id, color, customCoords, label }]
+      drawRoute: true,
+      banner: 'OPERATION CACTUS · 1988',
+      camera: 'dolly_zoom',
+      duration: 4.0,
+      safeZones: true,
+      timeSec: 0,
+      playing: true,
+      lastFrameTs: null,
+      rafId: null,
+      basePaths: [],
+      graticulePath: null,
+      anchors: [], // [{ x, y, color, name, label, needsBeacon }]
+      anyBeacon: false
+    };
+
+    const canvas = document.getElementById('mapCanvas');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const el = {
+      loading: document.getElementById('loadingOverlay'),
+      error: document.getElementById('errorOverlay'),
+      errorText: document.getElementById('errorText'),
+      retryBtn: document.getElementById('retryBtn'),
+      countryList: document.getElementById('countryList'),
+      addCountryBtn: document.getElementById('addCountryBtn'),
+      routeToggle: document.getElementById('routeToggle'),
+      durationInput: document.getElementById('durationInput'),
+      hudBannerInput: document.getElementById('hudBannerInput'),
+      cameraMode: document.getElementById('cameraMode'),
+      safeZoneToggle: document.getElementById('safeZoneToggle'),
+      playPauseBtn: document.getElementById('playPauseBtn'),
+      replayBtn: document.getElementById('replayBtn'),
+      timeScrubber: document.getElementById('timeScrubber'),
+      timeReadout: document.getElementById('timeReadout'),
+      beaconNotice: document.getElementById('beaconNotice'),
+      jsonOutput: document.getElementById('jsonOutput'),
+      copyJsonBtn: document.getElementById('copyJsonBtn'),
+      copyToast: document.getElementById('copyToast')
+    };
+
+    function haversineKm(a, b) {
+      const toRad = Math.PI / 180;
+      const dLat = (b[1] - a[1]) * toRad;
+      const dLon = (b[0] - a[0]) * toRad;
+      const lat1 = a[1] * toRad;
+      const lat2 = b[1] * toRad;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+      return Math.round(2 * 6371 * Math.asin(Math.sqrt(h)));
+    }
+
+    function getAnchorLonLat(item) {
+      if (item.customCoords) return item.customCoords;
+      const feat = state.byId.get(item.id);
+      if (feat) {
+        const c = d3.geoCentroid(feat);
+        if (Number.isFinite(c[0]) && Number.isFinite(c[1])) {
+          return [Number(c[0].toFixed(2)), Number(c[1].toFixed(2))];
+        }
+      }
+      return [0, 0];
+    }
+
+    function buildJsonPayload() {
+      const focusCountries = state.focus.map(item => ({
+        id: item.id,
+        name: state.byId.get(item.id)?.properties?.name || item.id,
+        color: item.color
+      }));
+
+      const payload = {
+        sceneId: 'VOX_AUTO_MAP',
+        hudBanner: state.banner.trim(),
+        focusCountries,
+        camera: state.camera,
+        durationSec: Number(state.duration.toFixed(1))
+      };
+
+      if (state.drawRoute && state.focus.length >= 2) {
+        const routes = [];
+        for (let i = 0; i < state.focus.length - 1; i++) {
+          const from = getAnchorLonLat(state.focus[i]);
+          const to = getAnchorLonLat(state.focus[i + 1]);
+          routes.push({
+            from,
+            to,
+            label: `${haversineKm(from, to).toLocaleString()} KM`,
+            color: state.focus[i].color,
+            style: 'dashed_arc'
+          });
+        }
+        payload.routes = routes;
+      }
+      return payload;
+    }
+
+    function refreshJson() {
+      el.jsonOutput.textContent = JSON.stringify(buildJsonPayload(), null, 2);
+    }
+
+    function renderCountryRows() {
+      el.countryList.innerHTML = '';
+      state.focus.forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2 bg-slate-950/90 border border-slate-800 rounded-xl p-2';
+
+        const badge = document.createElement('span');
+        badge.className = 'mono text-[11px] font-bold px-2 py-1 rounded bg-slate-900 text-slate-300 border border-slate-700 w-7 text-center shrink-0';
+        badge.textContent = String(idx + 1);
+
+        const sel = document.createElement('select');
+        sel.className = 'flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white px-2.5 py-1.5 focus:outline-none focus:border-amber-400';
+        for (const c of state.sortedCountries) {
+          const opt = document.createElement('option');
+          opt.value = String(c.id);
+          opt.textContent = c.properties?.name || `Country ${c.id}`;
+          if (String(c.id) === item.id) opt.selected = true;
+          sel.appendChild(opt);
+        }
+        sel.addEventListener('change', (e) => {
+          item.id = e.target.value;
+          item.customCoords = VERIFIED_COORDS[item.id] || null;
+          item.label = (state.byId.get(item.id)?.properties?.name || '').toUpperCase();
+          state.timeSec = 0;
+          recomputeProjection();
+        });
+
+        const col = document.createElement('input');
+        col.type = 'color';
+        col.value = item.color;
+        col.className = 'w-8 h-8 rounded bg-transparent border-0 cursor-pointer shrink-0';
+        col.addEventListener('input', (e) => {
+          item.color = e.target.value;
+          recomputeProjection();
+        });
+
+        const rm = document.createElement('button');
+        rm.textContent = '×';
+        rm.title = 'Remove country';
+        rm.disabled = state.focus.length <= 1;
+        rm.className = 'w-8 h-8 rounded-lg text-slate-400 hover:text-red-300 hover:bg-red-500/10 disabled:opacity-30 disabled:pointer-events-none font-bold text-base shrink-0 transition';
+        rm.addEventListener('click', () => {
+          if (state.focus.length <= 1) return;
+          state.focus.splice(idx, 1);
+          renderCountryRows();
+          recomputeProjection();
+        });
+
+        row.appendChild(badge);
+        row.appendChild(sel);
+        row.appendChild(col);
+        row.appendChild(rm);
+        el.countryList.appendChild(row);
+      });
+
+      el.addCountryBtn.disabled = state.focus.length >= 6;
+      el.addCountryBtn.classList.toggle('opacity-40', state.focus.length >= 6);
+    }
+
+    function recomputeProjection() {
+      if (!state.countries.length || !state.focus.length) return;
+
+      const targetFeatures = [];
+      const coords = [];
+      const seenIds = new Set();
+
+      for (const item of state.focus) {
+        const feat = state.byId.get(item.id);
+        if (feat && !seenIds.has(item.id)) {
+          targetFeatures.push(feat);
+          seenIds.add(item.id);
+        }
+        coords.push(getAnchorLonLat(item));
+      }
+      targetFeatures.push({
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'MultiPoint', coordinates: coords }
+      });
+
+      const padX = 52;
+      const padTop = 185;
+      const padBottom = 230;
+      const proj = d3.geoMercator().fitExtent(
+        [[padX, padTop], [W - padX, H - padBottom]],
+        { type: 'FeatureCollection', features: targetFeatures }
+      );
+      if (proj.scale() > 2600) {
+        const c = proj.invert([W / 2, (padTop + (H - padBottom)) / 2]);
+        proj.scale(2600).center(c).translate([W / 2, (padTop + (H - padBottom)) / 2]);
+      }
+
+      const svgPathGen = d3.geoPath(proj);
+      state.basePaths = state.countries.map(f => ({
+        id: String(f.id),
+        path: new Path2D(svgPathGen(f) || '')
+      }));
+      state.graticulePath = new Path2D(svgPathGen(d3.geoGraticule().step([10, 10])()) || '');
+
+      let anyBeacon = false;
+      state.anchors = state.focus.map((item, i) => {
+        const feat = state.byId.get(item.id);
+        const pt = proj(coords[i]) || [W / 2, H / 2];
+        let needsBeacon = false;
+        if (feat) {
+          const b = svgPathGen.bounds(feat);
+          if (!Number.isFinite(b[0][0]) || (b[1][0] - b[0][0] < 18) || (b[1][1] - b[0][1] < 18)) {
+            needsBeacon = true;
+            anyBeacon = true;
+          }
+        }
+        return {
+          id: item.id,
+          x: pt[0],
+          y: pt[1],
+          color: item.color,
+          name: (feat?.properties?.name || '').toUpperCase(),
+          label: item.label || (feat?.properties?.name || '').toUpperCase(),
+          needsBeacon
+        };
+      });
+
+      state.anyBeacon = anyBeacon;
+      el.beaconNotice.classList.toggle('hidden', !anyBeacon);
+      refreshJson();
+    }
+
+    function easeOutCubic(x) {
+      return 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+    }
+
+    function drawBeacon(x, y, color, t, label) {
+      const pulse = (t * 0.9) % 1;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, 7 + pulse * 24, 0, Math.PI * 2);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = (1 - pulse) * 0.85;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = '#071019';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      if (label) {
+        ctx.font = '700 10px Inter, sans-serif';
+        const tw = ctx.measureText(label).width;
+        const bx = x + 11;
+        const by = y - 10;
+        ctx.fillStyle = 'rgba(7, 16, 25, 0.90)';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(bx, by - 8, tw + 10, 16, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(label, bx + 5, by + 3.2);
+      }
+      ctx.restore();
+    }
+
+    function renderFrame(t) {
+      ctx.clearRect(0, 0, W, H);
+      const bg = ctx.createRadialGradient(W * 0.5, H * 0.36, 40, W * 0.5, H * 0.5, H * 0.72);
+      bg.addColorStop(0, '#16394c');
+      bg.addColorStop(0.6, '#0d2231');
+      bg.addColorStop(1, '#07121c');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      const prog = Math.min(1, Math.max(0, t / Math.max(0.1, state.duration)));
+      const eased = easeOutCubic(prog);
+
+      let camScale = 1, driftX = 0, driftY = 0;
+      if (state.camera === 'dolly_zoom') camScale = 0.76 + 0.24 * eased;
+      else if (state.camera === 'subtle_drift') {
+        camScale = 0.94 + 0.08 * eased;
+        driftX = Math.sin(prog * Math.PI) * 14;
+        driftY = Math.cos(prog * Math.PI) * 8;
+      }
+
+      ctx.save();
+      ctx.translate(W / 2 + driftX, H / 2 + driftY);
+      ctx.scale(camScale, camScale);
+      ctx.translate(-W / 2, -H / 2);
+
+      if (state.graticulePath) {
+        ctx.strokeStyle = 'rgba(56, 128, 160, 0.20)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke(state.graticulePath);
+      }
+
+      const colorMap = new Map(state.focus.map(f => [f.id, f.color]));
+      for (let i = 0; i < state.basePaths.length; i++) {
+        const item = state.basePaths[i];
+        const fill = colorMap.get(item.id);
+        ctx.fillStyle = fill || '#223342';
+        ctx.strokeStyle = fill ? '#f8fafc' : '#0b141c';
+        ctx.lineWidth = fill ? 1.8 : 0.75;
+        ctx.globalAlpha = fill ? 0.94 : 1;
+        ctx.fill(item.path);
+        ctx.stroke(item.path);
+      }
+      ctx.globalAlpha = 1;
+
+      // Draw multi-leg sequential route chain
+      if (state.drawRoute && state.anchors.length >= 2) {
+        const legCount = state.anchors.length - 1;
+        const routeWindow = 0.76; // finish all legs by 76% of duration
+        const legSpan = routeWindow / legCount;
+
+        for (let i = 0; i < legCount; i++) {
+          const a = state.anchors[i];
+          const b = state.anchors[i + 1];
+          const localProg = (prog - i * legSpan) / legSpan;
+          if (localProg <= 0) continue;
+
+          const legEase = easeOutCubic(Math.min(1, localProg));
+          const mx = (a.x + b.x) / 2;
+          const my = (a.y + b.y) / 2;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const side = i % 2 === 0 ? 1 : -1;
+          const curve = Math.min(82, dist * 0.28) * side;
+          const cx = mx - (dy / dist) * curve;
+          const cy = my + (dx / dist) * curve;
+
+          const pt = (u) => {
+            const inv = 1 - u;
+            return [
+              inv * inv * a.x + 2 * inv * u * cx + u * u * b.x,
+              inv * inv * a.y + 2 * inv * u * cy + u * u * b.y
+            ];
+          };
+
+          const steps = 48;
+          const drawSteps = Math.max(2, Math.floor(steps * legEase));
+          ctx.save();
+          ctx.beginPath();
+          for (let s = 0; s <= drawSteps; s++) {
+            const [px, py] = pt(s / steps);
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = 'rgba(255, 224, 150, 0.22)';
+          ctx.lineWidth = 6.5;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+
+          ctx.setLineDash([9, 6]);
+          ctx.strokeStyle = '#fff3cf';
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+          ctx.restore();
+
+          // Tangent-aligned arrowhead
+          const uTip = drawSteps / steps;
+          const [tx, ty] = pt(uTip);
+          const [px, py] = pt(Math.max(0, uTip - 0.04));
+          const ang = Math.atan2(ty - py, tx - px);
+          ctx.save();
+          ctx.translate(tx, ty);
+          ctx.rotate(ang);
+          ctx.fillStyle = a.color;
+          ctx.strokeStyle = '#071019';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(9, 0);
+          ctx.lineTo(-6, -5.5);
+          ctx.lineTo(-3.5, 0);
+          ctx.lineTo(-6, 5.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+
+          // Distance badge on completed legs
+          if (legEase > 0.55) {
+            const cA = getAnchorLonLat(state.focus[i]);
+            const cB = getAnchorLonLat(state.focus[i + 1]);
+            const lbl = `${haversineKm(cA, cB).toLocaleString()} KM`;
+            const [lx, ly] = pt(0.5);
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, (legEase - 0.55) / 0.35);
+            ctx.font = '800 10.5px Inter, sans-serif';
+            const tw = ctx.measureText(lbl).width;
+            ctx.fillStyle = 'rgba(7, 16, 25, 0.92)';
+            ctx.strokeStyle = a.color;
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            ctx.roundRect(lx - (tw + 14) / 2, ly - 11, tw + 14, 22, 999);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#fef3c7';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(lbl, lx, ly + 0.5);
+            ctx.restore();
+          }
+        }
+      }
+
+      // Beacons on top of routes
+      state.anchors.forEach((a, i) => {
+        if (a.needsBeacon || state.drawRoute) {
+          drawBeacon(a.x, a.y, a.color, t + i * 0.25, a.needsBeacon ? a.name : '');
+        }
+      });
+
+      ctx.restore();
+
+      // Top HUD banner
+      const topGrad = ctx.createLinearGradient(0, 0, 0, 120);
+      topGrad.addColorStop(0, 'rgba(6, 15, 23, 0.90)');
+      topGrad.addColorStop(1, 'rgba(6, 15, 23, 0)');
+      ctx.fillStyle = topGrad;
+      ctx.fillRect(0, 0, W, 120);
+
+      if (state.banner.trim()) {
+        ctx.save();
+        ctx.font = '800 14px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f5b041';
+        ctx.fillText(state.banner.trim().toUpperCase(), W / 2, 54);
+        ctx.restore();
+      }
+
+      if (state.safeZones) {
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(20, 130, W - 40, H - 130 - 185);
+        ctx.font = '600 10px Inter, sans-serif';
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.35)';
+        ctx.fillText('HUD / CAPTION SAFE ZONE', 28, 146);
+        ctx.restore();
+      }
+    }
+
+    function tick(now) {
+      if (state.lastFrameTs === null) state.lastFrameTs = now;
+      const dt = (now - state.lastFrameTs) / 1000;
+      state.lastFrameTs = now;
+
+      if (state.playing) {
+        state.timeSec = (state.timeSec + dt) % state.duration;
+        el.timeScrubber.value = state.timeSec.toFixed(2);
+        el.timeReadout.textContent = `${state.timeSec.toFixed(2)}s`;
+      }
+      renderFrame(state.timeSec);
+      state.rafId = requestAnimationFrame(tick);
+    }
+
+    function applyPreset(key) {
+      const p = PRESETS[key];
+      if (!p) return;
+      state.focus = p.items.map(x => ({ ...x }));
+      state.banner = p.banner;
+      state.duration = p.duration;
+      state.timeSec = 0;
+      el.hudBannerInput.value = p.banner;
+      el.durationInput.value = p.duration;
+      el.timeScrubber.max = p.duration;
+      renderCountryRows();
+      recomputeProjection();
+    }
+
+    async function loadWorld() {
+      el.loading.classList.remove('hidden');
+      el.error.classList.add('hidden');
+      try {
+        const res = await fetch(WORLD_ATLAS_URL);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const topo = await res.json();
+        const fc = topojson.feature(topo, topo.objects.countries);
+        state.countries = fc.features.filter(f => f.id && f.properties?.name);
+        state.sortedCountries = [...state.countries].sort((a, b) =>
+          (a.properties?.name || '').localeCompare(b.properties?.name || '')
+        );
+        state.byId = new Map(state.countries.map(f => [String(f.id), f]));
+
+        applyPreset('cactus3');
+        el.loading.classList.add('hidden');
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+        state.lastFrameTs = null;
+        state.rafId = requestAnimationFrame(tick);
+      } catch (err) {
+        el.loading.classList.add('hidden');
+        el.error.classList.remove('hidden');
+        el.errorText.textContent = err.message || 'Network error fetching world-atlas TopoJSON.';
+      }
+    }
+
+    el.addCountryBtn.addEventListener('click', () => {
+      if (state.focus.length >= 6) return;
+      const used = new Set(state.focus.map(f => f.id));
+      const next = state.sortedCountries.find(c => !used.has(String(c.id))) || state.sortedCountries[0];
+      if (!next) return;
+      const id = String(next.id);
+      state.focus.push({
+        id,
+        color: PALETTE[state.focus.length % PALETTE.length],
+        customCoords: VERIFIED_COORDS[id] || null,
+        label: (next.properties?.name || '').toUpperCase()
+      });
+      renderCountryRows();
+      recomputeProjection();
+    });
+
+    el.routeToggle.addEventListener('change', (e) => { state.drawRoute = e.target.checked; recomputeProjection(); });
+    el.hudBannerInput.addEventListener('input', (e) => { state.banner = e.target.value; refreshJson(); });
+    el.durationInput.addEventListener('input', (e) => {
+      const val = Math.min(12, Math.max(1.5, parseFloat(e.target.value) || 4.0));
+      state.duration = val;
+      el.timeScrubber.max = val;
+      if (state.timeSec > val) state.timeSec = 0;
+      refreshJson();
+    });
+    el.cameraMode.addEventListener('change', (e) => { state.camera = e.target.value; refreshJson(); });
+    el.safeZoneToggle.addEventListener('change', (e) => { state.safeZones = e.target.checked; });
+    el.playPauseBtn.addEventListener('click', () => {
+      state.playing = !state.playing;
+      el.playPauseBtn.textContent = state.playing ? 'Pause' : 'Play';
+    });
+    el.replayBtn.addEventListener('click', () => { state.timeSec = 0; state.playing = true; el.playPauseBtn.textContent = 'Pause'; });
+    el.timeScrubber.addEventListener('input', (e) => {
+      state.playing = false;
+      el.playPauseBtn.textContent = 'Play';
+      state.timeSec = parseFloat(e.target.value) || 0;
+      el.timeReadout.textContent = `${state.timeSec.toFixed(2)}s`;
+    });
+    document.getElementById('presetCactus3').addEventListener('click', () => applyPreset('cactus3'));
+    document.getElementById('presetHormuz').addEventListener('click', () => applyPreset('hormuz'));
+    document.getElementById('presetTaiwan').addEventListener('click', () => applyPreset('taiwan'));
+    el.retryBtn.addEventListener('click', loadWorld);
+
+    el.copyJsonBtn.addEventListener('click', async () => {
+      const text = el.jsonOutput.textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      el.copyToast.style.opacity = '1';
+      setTimeout(() => { el.copyToast.style.opacity = '0'; }, 1800);
+    });
+
+    loadWorld();
+  </script>
+</body>
+</html>
