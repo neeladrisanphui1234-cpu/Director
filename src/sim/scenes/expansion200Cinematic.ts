@@ -615,7 +615,7 @@ export function createExpansion200Drawers(h: Record<string, any> = {}): Record<s
         if (glowAt) glowAt(c, jx - 95, jy + 4, 72, "#fbbf24", 0.35 + pulse * 0.2);
         if (missile && seed % 2 === 0) {
           const mk = (t * 0.75) % 1;
-          missile(s, b, jx + 60 + mk * 380, jy + 40 - mk * 120, -0.26, 0.62);
+          missile(c, jx + 60 + mk * 380, jy + 40 - mk * 120, -0.26, 0.62, b.primary, t, true);
         }
       } else if (kind === "orbital_pass") {
         // True dark orbital limb + stars + satellite + arc beam (modeled after orbitalSubsea.ts)
@@ -639,7 +639,7 @@ export function createExpansion200Drawers(h: Record<string, any> = {}): Record<s
         c.stroke();
         const satX = 240 + ((t * 95) % 620);
         const satY = 580 + Math.sin(t * 1.2 + seed) * 32;
-        if (satellite) satellite(s, b, satX, satY, 1.15, false);
+        if (satellite) satellite(s, b, satX, satY, 1.15, Math.sin(t * 0.6) * 0.12);
         if (glowAt) glowAt(c, satX, satY, 110, "#38bdf8", 0.24);
         // Clean amber downlink streak to horizon
         c.strokeStyle = "rgba(245,197,66,0.68)";
@@ -655,14 +655,14 @@ export function createExpansion200Drawers(h: Record<string, any> = {}): Record<s
         if (clouds) clouds(s, 380, 5, 0.14);
         if (mountains) mountains(s, 1180, getGroundColor(s, "#1f2937"), 190, 4.0);
         if (ground) ground(s, 1180, 0.02);
-        if (drawMlrsRig) drawMlrsRig(c, CX - 130, 1210, 1.05, b);
+        if (drawMlrsRig) drawMlrsRig(s, b, CX - 130, 1210, 1.05, -0.62, false, true, false);
         const mk = (t * 0.55) % 1;
         const rx = CX - 60 + mk * 220;
         const ry = 1090 - mk * 620;
-        if (drawMlrsRocket) drawMlrsRocket(c, rx, ry, -1.22, 1.12);
-        else if (missile) missile(s, b, rx, ry, -1.22, 0.95);
+        if (drawMlrsRocket) drawMlrsRocket(s, b, rx, ry, -1.22, 1.12, idx);
+        else if (missile) missile(c, rx, ry, -1.22, 0.95, b.primary, t, true);
         if (glowAt) glowAt(c, CX - 80, 1110, 260, "#ff9933", 0.38 * (1 - mk * 0.45));
-        if (dust) dust(s, CX - 110, 1235, 110 + mk * 120, 0.55);
+        if (dust) dust(c, CX - 110, 1235, 1.0 + mk * 0.9, 8);
       } else if (kind === "artillery_battle") {
         // Real AI Studio armor fire support with muzzle flash, dust & distant impact bloom
         if (backdrop) backdrop(s, 0.62); else drawFallbackSky(c, "#1a1f2e", "#3b2c26", "#111827");
@@ -670,16 +670,16 @@ export function createExpansion200Drawers(h: Record<string, any> = {}): Record<s
         if (mountains) mountains(s, 1140, getGroundColor(s, "#2c2a29"), 200, 3.8);
         if (ground) ground(s, 1140, 0.02);
         if (contactShadow) contactShadow(c, 340, 1230, 175, 28, 0.55);
-        if (tank) tank(s, b, 340, 1205, 1.08, false, false);
         const fire = (t % 1.4) < 0.25;
-        if (fire && muzzleFlash) muzzleFlash(c, 488, 1168, 0, 1.15);
+        if (tank) tank(s, b, 340, 1205, 1.08, false, 0, true, fire ? 0.45 : 0, false);
+        if (fire && muzzleFlash) muzzleFlash(c, 488, 1168, 0, 1.15, t, "#ffbe55");
         if (drawImpactBloom) drawImpactBloom(c, 810, 1080, 42 + pulse * 58, "#ff9933", 0.55);
         if (sparks) sparks(c, 810, 1080, t, 14, "#fbbf24");
         if (soldier) soldier(s, b, 195, 1225, lockedSoldierScale ? lockedSoldierScale(0.72) : 0.72, false);
       } else if (kind === "specops_ground") {
         // Real AI Studio urban/ridge night op with skyline, grounded soldiers & hovering heli
         if (backdrop) backdrop(s, 0.60); else drawFallbackSky(c, "#070c17", "#152238", "#090f1d");
-        if (skyline) skyline(s, 1080, "#0b1424", 260, seed % 7);
+        if (skyline) skyline(s, 1080, 0.28, "#0b1424");
         if (ground) ground(s, 1140, 0.03);
         if (heli) heli(s, b, CX + 90, 670 + Math.sin(t * 2.2) * 14, 0.76, true);
         if (glowAt) glowAt(c, CX + 60, 740, 320, "#f5c542", 0.16);
@@ -689,25 +689,25 @@ export function createExpansion200Drawers(h: Record<string, any> = {}): Record<s
           soldier(s, b, 430, 1235, ss, false);
           soldier(s, b, 610, 1215, ss, true);
         }
-        if (ifv) ifv(s, b, 790, 1190, 0.86, true, false);
+        if (ifv) ifv(s, b, 790, 1190, 0.86, true, true, 0, 0, false);
       } else if (kind === "armor_convoy") {
         // Real AI Studio moving armored convoy on roadBand with grounded contact shadows
         if (backdrop) backdrop(s, 0.62); else drawFallbackSky(c, "#111b2b", "#2a394e", "#0f172a");
         if (clouds) clouds(s, 350, 5, 0.15);
         if (mountains) mountains(s, 1100, getGroundColor(s, "#242c37"), 185, 4.4);
         if (ground) ground(s, 1100, 0.02);
-        if (roadBand) roadBand(c, 1185, 135, "#1f2937");
+        if (roadBand) roadBand(s, 1185, 135);
         const shift = (t * 95) % 420;
-        if (tank) tank(s, b, 260 + shift * 0.4, 1215, 0.92, false, true);
-        if (ifv) ifv(s, b, 520 + shift * 0.4, 1220, 0.84, false, true);
-        if (truck) truck(s, b, 770 + shift * 0.4, 1218, 0.82, false, true);
-        if (dust) dust(s, 190 + shift * 0.4, 1255, 85, 0.36);
+        if (tank) tank(s, b, 260 + shift * 0.4, 1215, 0.92, false, 0, true, 0, true);
+        if (ifv) ifv(s, b, 520 + shift * 0.4, 1220, 0.84, false, true, 0, 0, true);
+        if (truck) truck(s, b, 770 + shift * 0.4, 1218, 0.82, false, "troops", 0.35, true, true);
+        if (dust) dust(c, 190 + shift * 0.4, 1255, 0.9, 6);
       } else if (kind === "dossier_command") {
         // Real AI Studio posterDoc intelligence card over dark atmospheric skyline
         if (backdrop) backdrop(s, 0.56); else drawFallbackSky(c, "#090f1c", "#152033", "#070c16");
-        if (skyline) skyline(s, 1160, "#0b1220", 290, 3);
+        if (skyline) skyline(s, 1160, 0.22, "#0b1220");
         if (posterDoc) {
-          posterDoc(c, CX, 870, 680, 520, meta.id.replace("CIN_", "").replace(/_/g, " "), meta.visualNote, "VERIFIED");
+          posterDoc(c, CX, 870, 680, 520);
         } else if (drawTacticalBallisticMap2D) {
           drawTacticalBallisticMap2D(c, t, u);
         }
@@ -717,14 +717,14 @@ export function createExpansion200Drawers(h: Record<string, any> = {}): Record<s
         if (mountains) mountains(s, 1120, getGroundColor(s, "#172030"), 150, 2.7);
         if (ground) ground(s, 1120, 0.02);
         if (building) {
-          building(c, 220, 740, 210, 400, "#141d2e", "#f5c542");
-          building(c, 455, 620, 250, 520, "#0f172a", "#38bdf8");
-          building(c, 730, 800, 175, 340, "#182236", "#f5c542");
+          building(c, 220, 740, 210, 400, "#141d2e", "#f5c542", 0.32, seed + 1);
+          building(c, 455, 620, 250, 520, "#0f172a", "#38bdf8", 0.38, seed + 2);
+          building(c, 730, 800, 175, 340, "#182236", "#f5c542", 0.28, seed + 3);
         }
         if (glowAt) glowAt(c, CX, 880, 380, idx % 2 === 0 ? "#f5c542" : "#38bdf8", 0.24 + pulse * 0.10);
-        if (drawAmbientMotes) drawAmbientMotes(c, t, 28, "#f8fafc");
+        if (drawAmbientMotes) drawAmbientMotes(c, t, 28, "248,250,252", 340, 1280, 12, -6);
         if (drawInterceptShatter25D && kind === "industrial_monolith" && (t % 2.4) > 1.8) {
-          drawInterceptShatter25D(c, CX + 90, 650, (t % 2.4) - 1.8);
+          drawInterceptShatter25D(c, CX + 90, 650, Math.min(1, ((t % 2.4) - 1.8) / 0.6), -0.4, b.primary || "#f5c542", b.armor || "#475569", 1, seed);
         }
       } else if (kind === "mountain_storm") {
         // Real AI Studio layered Himalayan ridge silhouettes + drifting storm clouds + patrol
@@ -737,21 +737,21 @@ export function createExpansion200Drawers(h: Record<string, any> = {}): Record<s
         if (ground) ground(s, 1180, 0.03);
         if (heli) heli(s, b, 240 + ((t * 78) % 620), 690 + Math.sin(t * 3.1) * 14, 0.56, false);
         if (soldier) soldier(s, b, 420, 1225, lockedSoldierScale ? lockedSoldierScale(0.68) : 0.68, false);
-        if (drawAmbientMotes) drawAmbientMotes(c, t, 40, "#e2e8f0");
+        if (drawAmbientMotes) drawAmbientMotes(c, t, 40, "226,232,240", 260, 1340, 42, 10);
       } else {
         // coldwar_front / monolith_horizon: dramatic skyline + ground + silhouettes + warm amber glow
         if (backdrop) backdrop(s, 0.56); else drawFallbackSky(c, "#0a101d", "#1d283a", "#090e1a");
         if (clouds) clouds(s, 340, 5, 0.15);
         if (glowAt) glowAt(c, CX, 940, 480, "#f5c542", 0.24);
-        if (skyline) skyline(s, 1120, "#0b1220", 310, seed % 9);
+        if (skyline) skyline(s, 1120, 0.25, "#0b1220");
         if (ground) ground(s, 1140, 0.02);
-        if (tank) tank(s, b, CX - 130, 1205, 0.96, false, false);
+        if (tank) tank(s, b, CX - 130, 1205, 0.96, false, 0, true, 0, false);
         if (soldier) {
           const ss = lockedSoldierScale ? lockedSoldierScale(0.74) : 0.74;
           soldier(s, b, CX + 130, 1225, ss, true);
           soldier(s, b, CX + 205, 1230, ss, true);
         }
-        if (drawAmbientMotes) drawAmbientMotes(c, t, 24, "#fde68a");
+        if (drawAmbientMotes) drawAmbientMotes(c, t, 24, "253,230,138", 420, 1260, 10, -8);
       }
 
       // Single clean upper-left title badge (y=290, zero double-stack headers, zero blue gridlines)
