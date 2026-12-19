@@ -27,15 +27,16 @@ jobs:
         with:
           ref: main
 
-      - name: Setup Node & FFmpeg
+      - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
-      - name: Install FFmpeg & Playwright
+      - name: Install FFmpeg, rclone & Playwright
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg
+          sudo apt-get install -y -qq ffmpeg unzip
+          curl -s https://rclone.org/install.sh | sudo bash
           npm ci --prefer-offline || npm install
           npx playwright install --with-deps chromium
 
@@ -61,7 +62,23 @@ jobs:
           done
           ls -lh review_out/
 
-      - name: Upload <5 MB QA previews, contact sheets & reports
+      - name: Upload previews directly to Google Drive _previews
+        env:
+          GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SA_JSON }}
+        run: |
+          printf '%s' "$GDRIVE_SA_JSON" > /tmp/sa.json
+          mkdir -p ~/.config/rclone
+          cat > ~/.config/rclone/rclone.conf << 'EOF'
+          [gdrive]
+          type = drive
+          scope = drive
+          service_account_file = /tmp/sa.json
+          root_folder_id = 1oBhCg10gzfqIGdukQs1hWfVwqyHZ6Uqd
+          EOF
+          rclone copy review_out/ gdrive: --include "*_qa_under5mb.mp4" --include "*_contact_sheet.jpg" --include "*_qa_report.json" --transfers 4
+          rm -f /tmp/sa.json ~/.config/rclone/rclone.conf
+
+      - name: Upload GitHub Actions backup artifacts
         uses: actions/upload-artifact@v4
         with:
           name: qa-short-previews-${{ github.run_number }}
