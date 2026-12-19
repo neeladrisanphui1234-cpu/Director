@@ -14,7 +14,8 @@ export type AirExpKind =
   | 'stealth_bomber'
   | 'stealth_fighter'
   | 'recon_drone'
-  | 'awacs_plane';
+  | 'awacs_plane'
+  | 'fpv_quadcopter';
 
 export interface AirExpResult {
   kind: AirExpKind;
@@ -26,6 +27,7 @@ export interface AirExpResult {
   dishNode?: THREE.Group;
   gimbalNode?: THREE.Group;
   exhaustNodes?: THREE.Mesh[];
+  propNodes?: THREE.Object3D[];
 }
 
 export const disposeAirExpGroup = disposeSeaAssetGroup;
@@ -186,6 +188,11 @@ export function updateAirExpAnimation(
   }
   if (asset.rotorNodes?.tailRotor) {
     asset.rotorNodes.tailRotor.rotation.x = timeSec * 32.0;
+  }
+  if (asset.propNodes) {
+    asset.propNodes.forEach((p, idx) => {
+      p.rotation.y = timeSec * 42.0 * (idx % 2 === 0 ? 1 : -1) + phaseOffset;
+    });
   }
   if (asset.exhaustNodes) {
     asset.exhaustNodes.forEach((cone, idx) => {
@@ -658,3 +665,127 @@ export function createAwacsPlane(
     dishNode,
   };
 }
+
+/**
+ * 5. createFpvQuadcopter(camo, flagColor)
+ * Compact X-frame tactical FPV drone with 4 spinning rotor discs, underslung payload warhead,
+ * and front optical seeker lens (+X strictly forward).
+ */
+export function createFpvQuadcopter(
+  camo: CamoPresetId | CamoPalette = 'night_stealth',
+  flagColor: THREE.ColorRepresentation = '#ef4444',
+): AirExpResult {
+  const mats = createMaterials(camo, flagColor);
+  const group = new THREE.Group();
+
+  // Central carbon/slate fuselage frame + battery pack
+  const body = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(1.06, 0.26, 0.52),
+    mats.deck,
+    mats.inkEdges,
+  );
+  body.position.set(0, 0.08, 0);
+
+  const battery = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(0.68, 0.18, 0.34),
+    mats.hullLight,
+    mats.inkEdges,
+  );
+  battery.position.set(-0.08, 0.29, 0);
+
+  // Rear VTX whip antenna
+  const vtxWhip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, 0.54, 5), mats.deck);
+  vtxWhip.position.set(-0.56, 0.34, 0);
+  vtxWhip.rotation.z = 0.36;
+  group.add(vtxWhip);
+
+  // Front optical seeker camera housing & lens (+X)
+  const camPod = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(0.24, 0.22, 0.24),
+    mats.hull,
+    mats.inkEdges,
+  );
+  camPod.position.set(0.6, 0.1, 0);
+
+  const lensGeo = new THREE.CylinderGeometry(0.078, 0.078, 0.08, 10);
+  lensGeo.rotateZ(Math.PI / 2);
+  const lens = new THREE.Mesh(lensGeo, mats.canopy);
+  lens.position.set(0.74, 0.1, 0);
+  group.add(lens);
+
+  // 4 X-frame arms, motor bells & spinning rotor discs
+  const armGeo = new THREE.BoxGeometry(1.22, 0.07, 0.09);
+  const motorGeo = new THREE.CylinderGeometry(0.11, 0.12, 0.14, 8);
+  const hubGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.08, 6);
+  const bladeGeo = new THREE.BoxGeometry(0.92, 0.018, 0.08);
+  const discMat = new THREE.MeshBasicMaterial({
+    color: 0xdbeafe,
+    transparent: true,
+    opacity: 0.22,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const discGeo = new THREE.RingGeometry(0.1, 0.48, 18);
+  discGeo.rotateX(-Math.PI / 2);
+
+  const armPositions: Array<[number, number, number]> = [
+    [0.74, 0.1, 0.74],
+    [0.74, 0.1, -0.74],
+    [-0.74, 0.1, 0.74],
+    [-0.74, 0.1, -0.74],
+  ];
+  const propNodes: THREE.Object3D[] = [];
+
+  for (const [mx, my, mz] of armPositions) {
+    const arm = addOutlinedMesh(group, armGeo, mats.hull, mats.inkEdges);
+    arm.position.set(mx * 0.52, my - 0.02, mz * 0.52);
+    arm.rotation.y = Math.atan2(-mz, mx);
+
+    const motor = addOutlinedMesh(group, motorGeo, mats.deck, mats.inkEdges);
+    motor.position.set(mx, my + 0.06, mz);
+
+    const rotor = new THREE.Group();
+    rotor.position.set(mx, my + 0.16, mz);
+    const hub = addOutlinedMesh(rotor, hubGeo, mats.accent, mats.inkEdges);
+    hub.position.y = 0.02;
+    const b1 = new THREE.Mesh(bladeGeo, mats.deck);
+    const b2 = new THREE.Mesh(bladeGeo, mats.deck);
+    b2.rotation.y = Math.PI / 2;
+    const disc = new THREE.Mesh(discGeo, discMat);
+    rotor.add(b1, b2, disc);
+    group.add(rotor);
+    propNodes.push(rotor);
+  }
+
+  // Underslung finned payload warhead pointing strictly +X
+  const warheadBodyGeo = new THREE.CylinderGeometry(0.12, 0.11, 0.72, 8);
+  warheadBodyGeo.rotateZ(-Math.PI / 2);
+  const warhead = addOutlinedMesh(group, warheadBodyGeo, mats.hullLight, mats.inkEdges, 24);
+  warhead.position.set(0.08, -0.18, 0);
+
+  const warheadNoseGeo = new THREE.ConeGeometry(0.12, 0.34, 8);
+  warheadNoseGeo.rotateZ(-Math.PI / 2);
+  const warheadNose = addOutlinedMesh(group, warheadNoseGeo, mats.accent, mats.inkEdges, 24);
+  warheadNose.position.set(0.61, -0.18, 0);
+
+  // Subtle front red/green nav LEDs
+  const navGeo = new THREE.SphereGeometry(0.04, 6, 6);
+  const navPort = new THREE.Mesh(navGeo, mats.navRed);
+  navPort.position.set(0.76, 0.06, -0.78);
+  const navStbd = new THREE.Mesh(navGeo, mats.navGreen);
+  navStbd.position.set(0.76, 0.06, 0.78);
+  group.add(navPort, navStbd);
+
+  return {
+    kind: 'fpv_quadcopter',
+    group,
+    noseAnchor: [0.78, 0.08, 0],
+    tailAnchor: [-0.78, 0.08, 0],
+    weaponAnchor: [0.78, -0.18, 0],
+    propNodes,
+  };
+}
+

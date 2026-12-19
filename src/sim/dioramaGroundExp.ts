@@ -12,7 +12,12 @@ export type GroundExpKind =
   | 'ifv_tracked'
   | 'sam_launcher'
   | 'rocket_artillery'
-  | 'air_defense_spaag';
+  | 'air_defense_spaag'
+  | 'supply_convoy_truck'
+  | 'ballistic_missile_tel'
+  | 'bridge_span'
+  | 'power_plant_cooling_tower'
+  | 'airfield_hangar';
 
 export interface GroundExpResult {
   kind: GroundExpKind;
@@ -725,3 +730,608 @@ export function createAirDefenseSpaag(camo: CamoPresetId = 'urban_grey'): Ground
     update,
   };
 }
+
+/**
+ * 5. createSupplyConvoyTruck(camo)
+ * 6x6 military cargo/fuel flatbed truck with canvas canopy ribs, cab windshield glow slit,
+ * wheel arches, spinning wheels in update(t), strictly y = 0 and +X forward.
+ */
+export function createSupplyConvoyTruck(camo: CamoPresetId = 'olive_drab'): GroundExpResult {
+  const mats = createMaterials(camo);
+  const group = new THREE.Group();
+
+  // Chassis ladder rails
+  const frame = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(4.5, 0.24, 1.32),
+    mats.deck,
+    mats.inkEdges,
+  );
+  frame.position.set(-0.08, 0.56, 0);
+
+  // 6 spinning wheels resting flush at y = 0 (radius = 0.38)
+  const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.3, 12);
+  wheelGeo.rotateX(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.33, 6);
+  hubGeo.rotateX(Math.PI / 2);
+  const archGeo = new THREE.BoxGeometry(0.92, 0.16, 0.4);
+  const wheels: THREE.Group[] = [];
+  const axleXs = [1.45, -0.58, -1.58];
+  for (const ax of axleXs) {
+    for (const sz of [-0.76, 0.76]) {
+      const wGroup = new THREE.Group();
+      wGroup.position.set(ax, 0.38, sz);
+      addOutlinedMesh(wGroup, wheelGeo, mats.rubber, mats.inkEdges, 26);
+      addOutlinedMesh(wGroup, hubGeo, mats.hullLight, mats.inkEdges, 26);
+      group.add(wGroup);
+      wheels.push(wGroup);
+
+      const arch = addOutlinedMesh(group, archGeo, mats.deck, mats.inkEdges);
+      arch.position.set(ax, 0.82, sz);
+    }
+  }
+
+  // Forward armored cab (+X) with windshield glow slit, headlights & bumper
+  const cabGeo = createSideExtrude(
+    [
+      [0.62, 0.68],
+      [2.12, 0.68],
+      [2.26, 1.18],
+      [1.82, 1.88],
+      [0.62, 1.88],
+    ],
+    1.56,
+    true,
+  );
+  addOutlinedMesh(group, cabGeo, mats.hull, mats.inkEdges, 22);
+
+  const windshield = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.34, 1.24),
+    mats.headlight,
+  );
+  windshield.position.set(2.04, 1.48, 0);
+  windshield.rotation.z = 0.56;
+  group.add(windshield);
+
+  const bumper = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(0.24, 0.28, 1.72),
+    mats.deck,
+    mats.inkEdges,
+  );
+  bumper.position.set(2.26, 0.62, 0);
+
+  const lampGeo = new THREE.BoxGeometry(0.08, 0.12, 0.18);
+  for (const sz of [-0.56, 0.56]) {
+    const hl = new THREE.Mesh(lampGeo, mats.headlight);
+    hl.position.set(2.28, 0.9, sz);
+    const bl = new THREE.Mesh(lampGeo, mats.brakeLight);
+    bl.position.set(-2.36, 0.72, sz);
+    group.add(hl, bl);
+  }
+
+  // Rear flatbed cargo bay with ribbed arched canvas canopy
+  const bed = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(2.92, 0.24, 1.66),
+    mats.deck,
+    mats.inkEdges,
+  );
+  bed.position.set(-0.9, 0.8, 0);
+
+  const canopyGeo = createSideExtrude(
+    [
+      [-2.32, 0.92],
+      [0.52, 0.92],
+      [0.52, 1.68],
+      [0.24, 2.02],
+      [-2.04, 2.02],
+      [-2.32, 1.68],
+    ],
+    1.58,
+    true,
+  );
+  addOutlinedMesh(group, canopyGeo, mats.hullLight, mats.inkEdges, 22);
+
+  // Exterior structural canopy ribs
+  const ribGeo = new THREE.BoxGeometry(0.1, 1.12, 1.68);
+  for (let r = 0; r < 5; r++) {
+    const rib = addOutlinedMesh(group, ribGeo, mats.deck, mats.inkEdges, 24);
+    rib.position.set(-2.04 + r * 0.58, 1.48, 0);
+  }
+
+  // Side fuel/supply drums
+  const drumGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.52, 8);
+  drumGeo.rotateZ(Math.PI / 2);
+  for (const sz of [-0.88, 0.88]) {
+    const drum = addOutlinedMesh(group, drumGeo, mats.accent, mats.inkEdges, 24);
+    drum.position.set(0.18, 0.62, sz);
+  }
+
+  const weaponAnchor = new THREE.Object3D();
+  weaponAnchor.position.set(2.35, 1.1, 0);
+  group.add(weaponAnchor);
+
+  const update = (t: number) => {
+    for (const w of wheels) {
+      w.rotation.z = -t * 5.2;
+    }
+  };
+  update(0);
+
+  return {
+    kind: 'supply_convoy_truck',
+    group,
+    refs: {},
+    weaponAnchor,
+    forwardAnchor: [2.35, 0.72, 0],
+    aftAnchor: [-2.4, 0.72, 0],
+    groundSlots: [
+      new THREE.Vector3(-3.0, 0, 0.55),
+      new THREE.Vector3(-3.0, 0, -0.55),
+    ],
+    setCamo: (preset) => applyCamoToMats(mats, preset),
+    update,
+  };
+}
+
+/**
+ * 6. createBallisticMissileTel(camo)
+ * Heavy 8x8 mobile transporter-erector-launcher with raising/lowering missile canister tube.
+ * `weaponAnchor` sits at the elevating canister tip. Flush at y = 0, +X strictly forward.
+ */
+export function createBallisticMissileTel(camo: CamoPresetId = 'olive_drab'): GroundExpResult {
+  const mats = createMaterials(camo);
+  const group = new THREE.Group();
+
+  // Heavy 8x8 spine chassis
+  const chassis = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(6.1, 0.34, 1.62),
+    mats.deck,
+    mats.inkEdges,
+  );
+  chassis.position.set(-0.05, 0.68, 0);
+
+  // 8 large off-road tires flush at y = 0 (radius = 0.42)
+  const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.34, 12);
+  wheelGeo.rotateX(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.37, 6);
+  hubGeo.rotateX(Math.PI / 2);
+  for (const ax of [2.15, 0.72, -0.88, -2.28]) {
+    for (const sz of [-0.94, 0.94]) {
+      const wheel = addOutlinedMesh(group, wheelGeo, mats.rubber, mats.inkEdges, 26);
+      wheel.position.set(ax, 0.42, sz);
+      const hub = addOutlinedMesh(group, hubGeo, mats.hullLight, mats.inkEdges, 26);
+      hub.position.set(ax, 0.42, sz);
+    }
+  }
+
+  // Stabilizer outrigger jacks resting flush at y = 0
+  const jackGeo = new THREE.BoxGeometry(0.24, 0.62, 0.24);
+  const padGeo = new THREE.BoxGeometry(0.42, 0.08, 0.42);
+  for (const sz of [-1.18, 1.18]) {
+    const jack = addOutlinedMesh(group, jackGeo, mats.deck, mats.inkEdges);
+    jack.position.set(-2.6, 0.35, sz);
+    const pad = addOutlinedMesh(group, padGeo, mats.accent, mats.inkEdges);
+    pad.position.set(-2.6, 0.04, sz);
+  }
+
+  // Split twin forward armored cabs (+X) framing the missile nose bay
+  const cabGeo = new THREE.BoxGeometry(1.62, 0.98, 0.68);
+  const winGeo = new THREE.BoxGeometry(0.08, 0.26, 0.52);
+  for (const sz of [-0.56, 0.56]) {
+    const cab = addOutlinedMesh(group, cabGeo, mats.hull, mats.inkEdges);
+    cab.position.set(2.22, 1.24, sz);
+    const win = new THREE.Mesh(winGeo, mats.viewport);
+    win.position.set(3.04, 1.38, sz);
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.2), mats.headlight);
+    hl.position.set(3.04, 0.96, sz);
+    group.add(win, hl);
+  }
+
+  const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.18), mats.beacon);
+  beacon.position.set(2.15, 1.8, -0.56);
+  group.add(beacon);
+
+  // Rear hinge trunnion cradle
+  const trunnion = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(0.68, 0.72, 1.18),
+    mats.deck,
+    mats.inkEdges,
+  );
+  trunnion.position.set(-2.35, 1.08, 0);
+
+  // Raising/lowering missile launch canister pivot (`barrel`)
+  const barrel = new THREE.Group();
+  barrel.position.set(-2.35, 1.26, 0);
+  group.add(barrel);
+
+  const tubeGeo = new THREE.CylinderGeometry(0.38, 0.4, 5.1, 10);
+  tubeGeo.rotateZ(-Math.PI / 2);
+  const tube = addOutlinedMesh(barrel, tubeGeo, mats.hullLight, mats.inkEdges, 24);
+  tube.position.set(2.4, 0.26, 0);
+
+  // Ribbed reinforcement bands along canister
+  const bandGeo = new THREE.CylinderGeometry(0.425, 0.425, 0.16, 10);
+  bandGeo.rotateZ(-Math.PI / 2);
+  for (const bx of [0.35, 1.75, 3.15, 4.45]) {
+    const band = addOutlinedMesh(barrel, bandGeo, mats.deck, mats.inkEdges, 24);
+    band.position.set(bx, 0.26, 0);
+  }
+
+  const capGeo = new THREE.ConeGeometry(0.4, 0.56, 10);
+  capGeo.rotateZ(-Math.PI / 2);
+  const cap = addOutlinedMesh(barrel, capGeo, mats.accent, mats.inkEdges, 24);
+  cap.position.set(5.2, 0.26, 0);
+
+  const weaponAnchor = new THREE.Object3D();
+  weaponAnchor.position.set(5.48, 0.26, 0);
+  barrel.add(weaponAnchor);
+
+  const update = (t: number) => {
+    const lift = 0.5 - 0.5 * Math.cos(t * 0.72);
+    barrel.rotation.z = 0.08 + lift * 1.08;
+  };
+  update(0);
+
+  return {
+    kind: 'ballistic_missile_tel',
+    group,
+    refs: { barrel },
+    weaponAnchor,
+    forwardAnchor: [3.15, 0.9, 0],
+    aftAnchor: [-3.2, 0.9, 0],
+    groundSlots: [
+      new THREE.Vector3(-3.8, 0, 0.75),
+      new THREE.Vector3(-3.8, 0, -0.75),
+    ],
+    setCamo: (preset) => applyCamoToMats(mats, preset),
+    update,
+  };
+}
+
+/**
+ * 7. createBridgeSpan(camo)
+ * Concrete/steel truss bridge deck with piers seated flush at y = 0 and polygonOffset lane markings.
+ */
+export function createBridgeSpan(camo: CamoPresetId = 'urban_grey'): GroundExpResult {
+  const mats = createMaterials(camo);
+  const group = new THREE.Group();
+
+  const laneMat = new THREE.MeshStandardMaterial({
+    color: 0xdce4ec,
+    roughness: 0.75,
+    metalness: 0.05,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const asphaltMat = new THREE.MeshStandardMaterial({
+    color: 0x262e36,
+    roughness: 0.92,
+    metalness: 0.04,
+    flatShading: true,
+  });
+
+  // Two heavy concrete piers + footings seated flush at y = 0
+  const footingGeo = new THREE.BoxGeometry(1.45, 0.32, 4.1);
+  const pierGeo = new THREE.BoxGeometry(0.95, 1.82, 3.35);
+  for (const px of [-3.6, 3.6]) {
+    const foot = addOutlinedMesh(group, footingGeo, mats.deck, mats.inkEdges);
+    foot.position.set(px, 0.16, 0);
+    const pier = addOutlinedMesh(group, pierGeo, mats.hullLight, mats.inkEdges);
+    pier.position.set(px, 1.12, 0);
+  }
+
+  // Main concrete road deck + dark asphalt top surface
+  const deckSlab = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(12.2, 0.42, 3.7),
+    mats.hull,
+    mats.inkEdges,
+  );
+  deckSlab.position.set(0, 2.2, 0);
+
+  const asphalt = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(12.16, 0.04, 2.95),
+    asphaltMat,
+    mats.inkEdges,
+    30,
+  );
+  asphalt.position.set(0, 2.43, 0);
+
+  // Dashed center lane lines + side shoulder lines (polygonOffset)
+  const dashGeo = new THREE.BoxGeometry(0.95, 0.014, 0.1);
+  for (let i = -5; i <= 5; i++) {
+    const dash = new THREE.Mesh(dashGeo, laneMat);
+    dash.position.set(i * 1.12, 2.458, 0);
+    group.add(dash);
+  }
+  const edgeLineGeo = new THREE.BoxGeometry(12.0, 0.014, 0.08);
+  for (const sz of [-1.26, 1.26]) {
+    const edge = new THREE.Mesh(edgeLineGeo, laneMat);
+    edge.position.set(0, 2.458, sz);
+    group.add(edge);
+  }
+
+  // Steel Warren truss portals on both flanks
+  const chordGeo = new THREE.BoxGeometry(11.8, 0.16, 0.18);
+  const postGeo = new THREE.BoxGeometry(0.16, 1.56, 0.16);
+  const diagGeo = new THREE.BoxGeometry(0.12, 2.02, 0.12);
+  for (const sz of [-1.72, 1.72]) {
+    const topChord = addOutlinedMesh(group, chordGeo, mats.hullLight, mats.inkEdges);
+    topChord.position.set(0, 3.92, sz);
+    const botChord = addOutlinedMesh(group, chordGeo, mats.deck, mats.inkEdges);
+    botChord.position.set(0, 2.48, sz);
+
+    for (let i = 0; i < 6; i++) {
+      const px = -5.5 + i * 2.2;
+      const post = addOutlinedMesh(group, postGeo, mats.hullLight, mats.inkEdges);
+      post.position.set(px, 3.2, sz);
+      if (i < 5) {
+        const diag = addOutlinedMesh(group, diagGeo, mats.deck, mats.inkEdges);
+        diag.position.set(px + 1.1, 3.2, sz);
+        diag.rotation.z = i % 2 === 0 ? 0.72 : -0.72;
+      }
+    }
+  }
+
+  // Overhead cross-beams tying port & starboard truss chords
+  const tieGeo = new THREE.BoxGeometry(0.18, 0.16, 3.6);
+  for (const tx of [-3.3, -1.1, 1.1, 3.3]) {
+    const tie = addOutlinedMesh(group, tieGeo, mats.hullLight, mats.inkEdges);
+    tie.position.set(tx, 3.92, 0);
+  }
+
+  const weaponAnchor = new THREE.Object3D();
+  weaponAnchor.position.set(0, 2.46, 0);
+  group.add(weaponAnchor);
+
+  return {
+    kind: 'bridge_span',
+    group,
+    refs: {},
+    weaponAnchor,
+    forwardAnchor: [6.1, 2.44, 0],
+    aftAnchor: [-6.1, 2.44, 0],
+    groundSlots: [],
+    setCamo: (preset) => applyCamoToMats(mats, preset),
+    update: () => {},
+  };
+}
+
+/**
+ * 8. createPowerPlantCoolingTower(camo)
+ * Hyperbolic concrete cooling tower pair with turbine hall block and faint rising steam ring.
+ */
+export function createPowerPlantCoolingTower(camo: CamoPresetId = 'urban_grey'): GroundExpResult {
+  const mats = createMaterials(camo);
+  const group = new THREE.Group();
+
+  const concreteMat = new THREE.MeshStandardMaterial({
+    color: 0xaab4be,
+    roughness: 0.9,
+    metalness: 0.04,
+    flatShading: true,
+    side: THREE.DoubleSide,
+  });
+  const steamMatA = new THREE.MeshBasicMaterial({
+    color: 0xe2eef6,
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false,
+  });
+  const steamMatB = steamMatA.clone();
+
+  // Hyperbolic cooling tower Lathe profile seated flush at y = 0
+  const profile: THREE.Vector2[] = [];
+  const height = 4.9;
+  for (let i = 0; i <= 10; i++) {
+    const v = i / 10;
+    const y = v * height;
+    const waist = v - 0.64;
+    const r = 1.02 + waist * waist * 1.48;
+    profile.push(new THREE.Vector2(r, y));
+  }
+  const towerGeo = new THREE.LatheGeometry(profile, 14);
+  const baseRingGeo = new THREE.CylinderGeometry(1.74, 1.78, 0.24, 14);
+
+  const steamRings: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; cx: number }> = [];
+  const steamGeo = new THREE.TorusGeometry(0.95, 0.22, 6, 14);
+  steamGeo.rotateX(Math.PI / 2);
+
+  for (let i = 0; i < 2; i++) {
+    const cx = i === 0 ? -1.95 : 1.95;
+    const tower = addOutlinedMesh(group, towerGeo, concreteMat, mats.inkEdges, 26);
+    tower.position.set(cx, 0, 0.2);
+    const base = addOutlinedMesh(group, baseRingGeo, mats.deck, mats.inkEdges, 26);
+    base.position.set(cx, 0.12, 0.2);
+
+    const sm = i === 0 ? steamMatA : steamMatB;
+    const ring = new THREE.Mesh(steamGeo, sm);
+    ring.userData.excludeFromBounds = true;
+    ring.position.set(cx, height + 0.4, 0.2);
+    group.add(ring);
+    steamRings.push({ mesh: ring, mat: sm, cx });
+  }
+
+  // Turbine hall block & exhaust stack behind towers
+  const hall = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(5.6, 2.05, 2.2),
+    mats.hull,
+    mats.inkEdges,
+  );
+  hall.position.set(0, 1.025, -2.35);
+
+  const winStrip = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.24, 0.08), mats.beacon);
+  winStrip.position.set(0, 1.42, -1.24);
+  group.add(winStrip);
+
+  const stack = addOutlinedMesh(
+    group,
+    new THREE.CylinderGeometry(0.24, 0.38, 5.4, 8),
+    mats.deck,
+    mats.inkEdges,
+  );
+  stack.position.set(3.45, 2.7, -2.3);
+
+  const weaponAnchor = new THREE.Object3D();
+  weaponAnchor.position.set(-1.95, 4.95, 0.2);
+  group.add(weaponAnchor);
+
+  const update = (t: number) => {
+    for (let i = 0; i < steamRings.length; i++) {
+      const sr = steamRings[i];
+      const phase = ((t * 0.28) + i * 0.5) % 1;
+      sr.mesh.position.set(sr.cx - phase * 0.45, height + 0.25 + phase * 2.1, 0.2);
+      sr.mesh.scale.setScalar(0.85 + phase * 0.85);
+      sr.mat.opacity = Math.sin(phase * Math.PI) * 0.36;
+    }
+  };
+  update(0);
+
+  return {
+    kind: 'power_plant_cooling_tower',
+    group,
+    refs: {},
+    weaponAnchor,
+    forwardAnchor: [3.6, 1.2, 0],
+    aftAnchor: [-3.6, 1.2, 0],
+    groundSlots: [],
+    setCamo: (preset) => applyCamoToMats(mats, preset),
+    update,
+  };
+}
+
+/**
+ * 9. createAirfieldHangar(camo)
+ * Arched corrugated hardened aircraft shelter (HAS) with open front bay apron (+X),
+ * polygonOffset taxi lines, and subtle interior amber light slit.
+ */
+export function createAirfieldHangar(camo: CamoPresetId = 'urban_grey'): GroundExpResult {
+  const mats = createMaterials(camo);
+  const group = new THREE.Group();
+
+  const apronMat = new THREE.MeshStandardMaterial({
+    color: 0x363e47,
+    roughness: 0.92,
+    metalness: 0.04,
+    flatShading: true,
+  });
+  const markMat = new THREE.MeshStandardMaterial({
+    color: 0xf5b041,
+    roughness: 0.65,
+    metalness: 0.08,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const interiorMat = new THREE.MeshStandardMaterial({
+    color: 0x10161c,
+    roughness: 0.96,
+    metalness: 0.02,
+    flatShading: true,
+  });
+
+  // Concrete apron slab extending forward (+X), flush at y = 0
+  const apron = addOutlinedMesh(
+    group,
+    new THREE.BoxGeometry(8.8, 0.1, 5.2),
+    apronMat,
+    mats.inkEdges,
+  );
+  apron.position.set(1.2, 0.05, 0);
+
+  // Taxiway centerline + threshold chevrons (polygonOffset)
+  const centerStripe = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.015, 0.14), markMat);
+  centerStripe.position.set(2.9, 0.108, 0);
+  group.add(centerStripe);
+  for (const sz of [-1.85, 1.85]) {
+    const edgeBar = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.015, 0.1), markMat);
+    edgeBar.position.set(3.6, 0.108, sz);
+    group.add(edgeBar);
+  }
+
+  // Hollow semi-cylindrical arched shelter shell
+  const outerR = 2.48;
+  const innerR = 2.08;
+  const archShape = new THREE.Shape();
+  archShape.absarc(0, 0, outerR, 0, Math.PI, false);
+  archShape.lineTo(-innerR, 0);
+  archShape.absarc(0, 0, innerR, Math.PI, 0, true);
+  archShape.closePath();
+
+  const shellGeo = new THREE.ExtrudeGeometry(archShape, {
+    depth: 5.4,
+    bevelEnabled: false,
+    curveSegments: 14,
+  });
+  shellGeo.rotateY(Math.PI / 2);
+  shellGeo.translate(-3.1, 0.1, 0);
+  addOutlinedMesh(group, shellGeo, mats.hull, mats.inkEdges, 22);
+
+  // Corrugated reinforcement ribs over arch exterior
+  const ribShape = new THREE.Shape();
+  ribShape.absarc(0, 0, outerR + 0.12, 0, Math.PI, false);
+  ribShape.lineTo(-outerR + 0.02, 0);
+  ribShape.absarc(0, 0, outerR - 0.02, Math.PI, 0, true);
+  ribShape.closePath();
+  const ribGeo = new THREE.ExtrudeGeometry(ribShape, {
+    depth: 0.24,
+    bevelEnabled: false,
+    curveSegments: 14,
+  });
+  ribGeo.rotateY(Math.PI / 2);
+  for (let i = 0; i < 6; i++) {
+    const rib = addOutlinedMesh(group, ribGeo, mats.hullLight, mats.inkEdges, 22);
+    rib.position.set(-2.95 + i * 1.0, 0.1, 0);
+  }
+
+  // Rear blast wall (-X) + darkened recessed interior backdrop + amber bay light slit
+  const rearWallGeo = new THREE.CylinderGeometry(outerR, outerR, 0.28, 16, 1, false, 0, Math.PI);
+  rearWallGeo.rotateZ(Math.PI / 2);
+  const rearWall = addOutlinedMesh(group, rearWallGeo, mats.deck, mats.inkEdges, 24);
+  rearWall.position.set(-3.12, 0.1, 0);
+
+  const bayBack = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.95, 3.85), interiorMat);
+  bayBack.position.set(-2.72, 1.08, 0);
+  group.add(bayBack);
+
+  const amberSlit = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 2.55), mats.beacon);
+  amberSlit.position.set(-2.55, 1.96, 0);
+  group.add(amberSlit);
+
+  // Flared front concrete portal cheek walls
+  for (const sz of [-2.35, 2.35]) {
+    const cheek = addOutlinedMesh(
+      group,
+      new THREE.BoxGeometry(1.1, 1.55, 0.42),
+      mats.deck,
+      mats.inkEdges,
+    );
+    cheek.position.set(2.2, 0.87, sz);
+  }
+
+  const weaponAnchor = new THREE.Object3D();
+  weaponAnchor.position.set(2.3, 1.25, 0);
+  group.add(weaponAnchor);
+
+  return {
+    kind: 'airfield_hangar',
+    group,
+    refs: {},
+    weaponAnchor,
+    forwardAnchor: [5.2, 0.2, 0],
+    aftAnchor: [-3.2, 0.8, 0],
+    groundSlots: [],
+    setCamo: (preset) => applyCamoToMats(mats, preset),
+    update: () => {},
+  };
+}
+

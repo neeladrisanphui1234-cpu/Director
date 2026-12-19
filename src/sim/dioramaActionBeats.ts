@@ -1313,3 +1313,598 @@ export function buildOrbitalAsatInterceptBeat(ctx: ActionBeatBuildContext): Acti
   };
 }
 
+// ============================================================================
+// SHARED PURE f(t) HELPERS FOR COASTAL / NAVAL EXPANSION BEATS
+// ============================================================================
+
+interface CelSmokeColumn {
+  group: THREE.Group;
+  update: (
+    origin: THREE.Vector3,
+    t: number,
+    tStart: number,
+    cycle?: number,
+    maxRise?: number,
+    driftX?: number,
+  ) => void;
+}
+
+function createCelSmokeColumn(
+  ctx: ActionBeatBuildContext,
+  puffCount = 4,
+  baseRadius = 0.48,
+  seedOffset = 0,
+): CelSmokeColumn {
+  const group = new THREE.Group();
+  group.userData.excludeFromBounds = true;
+  group.visible = false;
+
+  const smokeGeo = new THREE.IcosahedronGeometry(baseRadius, 0);
+  const smokeEdgeGeo = new THREE.EdgesGeometry(smokeGeo, 18);
+  const palette = [0x1c242d, 0x141a21, 0x242e39, 0x19212a];
+
+  const puffs: Array<{
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    lineMat: THREE.LineBasicMaterial;
+  }> = [];
+
+  for (let i = 0; i < puffCount; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: palette[i % palette.length],
+      transparent: true,
+      opacity: 0,
+    });
+    const lineMat = new THREE.LineBasicMaterial({
+      color: DIORAMA_INK_HEX,
+      transparent: true,
+      opacity: 0,
+    });
+    const mesh = new THREE.Mesh(smokeGeo, mat);
+    mesh.userData.excludeFromBounds = true;
+    const edges = new THREE.LineSegments(smokeEdgeGeo, lineMat);
+    edges.userData.excludeFromBounds = true;
+    mesh.add(edges);
+    group.add(mesh);
+    puffs.push({ mesh, mat, lineMat });
+  }
+  ctx.addObject(group);
+
+  return {
+    group,
+    update: (origin, t, tStart, cycle = 2.9, maxRise = 4.6, driftX = -0.65) => {
+      const age = t - tStart;
+      if (age < 0) {
+        group.visible = false;
+        return;
+      }
+      group.visible = true;
+      group.position.copy(origin);
+      const startRamp = smooth01(age / 0.3);
+      for (let i = 0; i < puffs.length; i++) {
+        const phase = (age / cycle + i / puffs.length) % 1;
+        const p = puffs[i];
+        const swell = 0.72 + phase * 1.38;
+        const swayX = Math.sin(phase * Math.PI * 2 + i * 1.6 + seedOffset) * 0.36 + phase * driftX;
+        const swayZ = Math.cos(phase * Math.PI * 2 + i * 1.3 + seedOffset) * 0.28;
+        p.mesh.position.set(swayX, phase * maxRise, swayZ);
+        p.mesh.scale.setScalar(swell);
+        p.mesh.rotation.set(phase * 1.1 + i * 0.7, phase * 0.85 + i * 1.0, i * 0.45);
+        const fadeIn = smooth01(phase / 0.14);
+        const fadeOut = 1 - smooth01((phase - 0.56) / 0.44);
+        const alpha = fadeIn * fadeOut * startRamp;
+        p.mat.opacity = 0.88 * alpha;
+        p.lineMat.opacity = 0.74 * alpha;
+      }
+    },
+  };
+}
+
+// ============================================================================
+// 8. MINEFIELD_STEALTH_PASS
+// ============================================================================
+
+export function buildMinefieldStealthPassBeat(ctx: ActionBeatBuildContext): ActionBeatRuntime {
+  const D = ctx.duration;
+  const seedPhase = ((ctx.seed % 83) / 83) * 0.5;
+
+  const boats = [0, 1, 2].map(() => {
+    const u = ctx.spawnUnit('missile_boat', {
+      camo: ctx.camoA,
+      flagColor: ctx.flagA,
+      iffSide: 'A',
+      scaleOverride: ctx.scaleOverride?.unitA,
+    });
+    ctx.addObject(u.group);
+    return u;
+  });
+
+  // 5 moored horned contact mines positioned safely around the staggered boat channel
+  const mineLayout: Array<{ x: number; z: number; phase: number }> = [
+    { x: -6.2, z: -3.2, phase: 0.0 },
+    { x: -1.4, z: 3.1, phase: 1.2 },
+    { x: 2.1, z: -2.4, phase: 2.4 },
+    { x: 6.4, z: 2.6, phase: 3.6 },
+    { x: -2.8, z: -5.8, phase: 4.7 },
+  ];
+  const mines = mineLayout.map(() => {
+    const m = ctx.spawnUnit('sea_mine', {
+      camo: ctx.camoB,
+      flagColor: ctx.flagB,
+      iffSide: 'B',
+      scaleOverride: ctx.scaleOverride?.unitB,
+    });
+    ctx.addObject(m.group);
+    return m;
+  });
+
+  // Sweeping subtle sonar/radar-ping rings centered on lead boat (zero explosions)
+  const pingColor = colorStringToHex(ctx.flagA, 0x38bdf8);
+  const pingGeo = new THREE.RingGeometry(0.86, 1.0, 48);
+  pingGeo.rotateX(-Math.PI / 2);
+  const pingRings = [0, 1].map(() => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: pingColor,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(pingGeo, mat);
+    mesh.userData.excludeFromBounds = true;
+    mesh.renderOrder = 8;
+    ctx.addObject(mesh);
+    return { mesh, mat };
+  });
+
+  const events: ActionTimelineEvent[] = [
+    { t: 0.24 * D, type: 'lock', label: 'Sonar Contact' },
+  ];
+
+  const evalBoat = (idx: number, ts: number, out: THREE.Vector3) => {
+    const u = ts / D;
+    const laneOffsetX = idx === 0 ? 0 : idx === 1 ? -3.4 : -6.6;
+    const laneOffsetZ = idx === 0 ? 0.0 : idx === 1 ? 1.15 : -1.25;
+    const x = -6.8 + u * 13.6 + laneOffsetX;
+    const weave = Math.sin(u * Math.PI * 1.4 + seedPhase + idx * 0.45) * 0.85;
+    const z = weave + laneOffsetZ;
+    const bobY = Math.sin(ts * 1.35 + idx * 1.4 + seedPhase) * 0.04;
+    return out.set(x, bobY, z);
+  };
+
+  return {
+    events,
+    cameraConfig: {
+      baseAzimuth: 0.46,
+      azimuthSweep: 0.24,
+      elevation: 0.26,
+      impactT: -1,
+      shakeStrength: 0,
+      paddingScale: 0.92,
+    },
+    update: (t, focusPoints) => {
+      focusPoints.length = 0;
+      for (let i = 0; i < boats.length; i++) {
+        evalBoat(i, t, _p0);
+        evalBoat(i, t + 0.06, _p1);
+        orientAlongVelocity(boats[i].group, _p0, _p1);
+        boats[i].animateAt(t, true);
+        if (i === 0) {
+          _p2.copy(_p0);
+        }
+        focusPoints.push(_p0.clone());
+      }
+
+      for (let i = 0; i < mines.length; i++) {
+        const cfg = mineLayout[i];
+        const m = mines[i];
+        m.group.position.set(
+          cfg.x,
+          Math.sin(t * 1.4 + cfg.phase + seedPhase) * 0.09,
+          cfg.z,
+        );
+        m.group.rotation.set(
+          Math.cos(t * 1.05 + cfg.phase) * 0.07,
+          cfg.phase * 0.8,
+          Math.sin(t * 0.9 + cfg.phase) * 0.09,
+        );
+        if (i < 3) focusPoints.push(m.group.position.clone());
+      }
+
+      const pingCycle = 2.0;
+      for (let i = 0; i < pingRings.length; i++) {
+        const phase = ((t / pingCycle) + i * 0.5) % 1;
+        const r = pingRings[i];
+        r.mesh.position.set(_p2.x, 0.08, _p2.z);
+        r.mesh.scale.setScalar(1.2 + phase * 11.5);
+        r.mat.opacity = Math.sin(phase * Math.PI) * 0.34;
+      }
+    },
+  };
+}
+
+// ============================================================================
+// 9. SUB_TORPEDO_STRIKE
+// ============================================================================
+
+export function buildSubTorpedoStrikeBeat(ctx: ActionBeatBuildContext): ActionBeatRuntime {
+  const D = ctx.duration;
+  const seedPhase = ((ctx.seed % 71) / 71) * 0.35;
+  const lockColorB = colorStringToHex(ctx.flagB, 0xef4444);
+
+  const sub = ctx.spawnUnit('submarine', {
+    camo: ctx.camoA,
+    flagColor: ctx.flagA,
+    iffSide: 'A',
+    scaleOverride: ctx.scaleOverride?.unitA,
+  });
+  ctx.addObject(sub.group);
+
+  const tanker = ctx.spawnUnit('oil_tanker', {
+    camo: ctx.camoB,
+    flagColor: ctx.flagB,
+    iffSide: 'B',
+    scaleOverride: ctx.scaleOverride?.unitB,
+  });
+  ctx.addObject(tanker.group);
+
+  // Streamlined glowing-wake torpedo mesh oriented along +X
+  const torpedoGroup = new THREE.Group();
+  const torpBodyGeo = new THREE.CylinderGeometry(0.11, 0.13, 1.35, 8);
+  torpBodyGeo.rotateZ(-Math.PI / 2);
+  const torpBodyMat = new THREE.MeshStandardMaterial({
+    color: 0x26323e,
+    roughness: 0.45,
+    metalness: 0.4,
+    flatShading: true,
+  });
+  const torpEdges = new THREE.LineBasicMaterial({ color: DIORAMA_INK_HEX });
+  const torpBody = new THREE.Mesh(torpBodyGeo, torpBodyMat);
+  torpBody.add(new THREE.LineSegments(new THREE.EdgesGeometry(torpBodyGeo, 20), torpEdges));
+  const torpNoseGeo = new THREE.ConeGeometry(0.11, 0.34, 8);
+  torpNoseGeo.rotateZ(-Math.PI / 2);
+  const torpNoseMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+  const torpNose = new THREE.Mesh(torpNoseGeo, torpNoseMat);
+  torpNose.position.x = 0.84;
+  const torpGlowGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.18, 8);
+  torpGlowGeo.rotateZ(-Math.PI / 2);
+  const torpGlow = new THREE.Mesh(
+    torpGlowGeo,
+    new THREE.MeshBasicMaterial({ color: 0x7dd3fc }),
+  );
+  torpGlow.position.x = -0.68;
+  torpedoGroup.add(torpBody, torpNose, torpGlow);
+  torpedoGroup.visible = false;
+  ctx.addObject(torpedoGroup);
+
+  const wakeTrail = ctx.fx.missileTrail(26);
+  const reticle = ctx.fx.lockReticle();
+  const expWater = ctx.fx.celExplosion();
+  const expWaterTall = ctx.fx.celExplosion();
+  const expFire = ctx.fx.celExplosion();
+  const smokeCol = createCelSmokeColumn(ctx, 4, 0.52, seedPhase);
+
+  const tLock = 0.16 * D;
+  const tLaunch = 0.25 * D;
+  const tImpact = 0.62 * D;
+
+  const events: ActionTimelineEvent[] = [
+    { t: tLock, type: 'lock', label: 'Periscope Lock' },
+    { t: tLaunch, type: 'launch', label: 'Torpedo Away' },
+    { t: tImpact, type: 'impact', label: 'Hull Breach' },
+    { t: tImpact + 0.02, type: 'explosion', label: 'Water Plume' },
+  ];
+
+  const startWorld = new THREE.Vector3();
+  const hitWorld = new THREE.Vector3();
+  const torpPos = new THREE.Vector3();
+  const sampledWake = new Array(27).fill(0).map(() => new THREE.Vector3());
+
+  const evalSub = (ts: number, out: THREE.Vector3) =>
+    out.set(-6.2 + ts * 0.42, -0.34 + Math.sin(ts * 1.1 + seedPhase) * 0.03, 6.2 - ts * 0.16);
+
+  const evalTanker = (ts: number, out: THREE.Vector3) =>
+    out.set(-3.2 + ts * 0.68, Math.sin(ts * 0.85) * 0.04, -7.8 + ts * 0.08);
+
+  return {
+    events,
+    cameraConfig: {
+      baseAzimuth: 0.34,
+      azimuthSweep: 0.18,
+      elevation: 0.26,
+      impactT: tImpact,
+      shakeStrength: 0.62,
+      paddingScale: 0.95,
+    },
+    update: (t, focusPoints) => {
+      evalSub(t, _p0);
+      evalSub(t + 0.05, _p1);
+      orientAlongVelocity(sub.group, _p0, _p1);
+
+      evalTanker(t, _p2);
+      evalTanker(t + 0.05, _p3);
+      const hitAtT = _p2.clone().setY(1.05);
+
+      const damageTilt = t >= tImpact ? smooth01((t - tImpact) / 1.4) : 0;
+      const sinkY = damageTilt * 0.24;
+      _p2.y -= sinkY;
+      _p3.y -= sinkY;
+      orientAlongVelocity(tanker.group, _p2, _p3);
+      if (damageTilt > 0) {
+        tanker.group.rotateX(damageTilt * 0.26);
+        tanker.group.rotateZ(damageTilt * -0.08);
+      }
+
+      // Compute fixed torpedo start/impact points cleanly for deterministic scrubbing
+      evalSub(tLaunch, startWorld);
+      startWorld.x += 2.2;
+      startWorld.y = -0.02;
+      evalTanker(tImpact, hitWorld);
+      hitWorld.y = -0.02;
+
+      for (let i = 0; i < sampledWake.length; i++) {
+        const s = i / (sampledWake.length - 1);
+        sampledWake[i].lerpVectors(startWorld, hitWorld, s);
+        sampledWake[i].y = 0.08;
+      }
+
+      const prog = (t - tLaunch) / (tImpact - tLaunch);
+      if (t >= tLaunch && t <= tImpact) {
+        torpedoGroup.visible = true;
+        torpPos.lerpVectors(startWorld, hitWorld, clamp01(prog));
+        _nextPos.lerpVectors(startWorld, hitWorld, Math.min(1, clamp01(prog) + 0.04));
+        orientAlongVelocity(torpedoGroup, torpPos, _nextPos);
+        wakeTrail.update(sampledWake, prog);
+      } else {
+        torpedoGroup.visible = false;
+        wakeTrail.update(sampledWake, t > tImpact ? 1.0 : 0.0);
+      }
+
+      reticle.update(
+        hitAtT,
+        t,
+        tLock,
+        0.05,
+        tImpact + 0.14,
+        4.6,
+        0xf5b041,
+        lockColorB,
+      );
+
+      _tmpPt.set(hitAtT.x, 0.12, hitAtT.z + 1.4);
+      expWater.update(_tmpPt, t, tImpact, 2.25, 'water');
+      _tmpPt.set(hitAtT.x - 0.5, 1.55, hitAtT.z + 0.9);
+      expWaterTall.update(_tmpPt, t, tImpact + 0.05, 1.95, 'water');
+      _tmpPt.set(hitAtT.x + 0.2, 1.15 - sinkY, hitAtT.z + 0.8);
+      expFire.update(_tmpPt, t, tImpact + 0.06, 1.65, 'fire');
+
+      _tmpPt.set(hitAtT.x, 1.25 - sinkY, hitAtT.z);
+      smokeCol.update(_tmpPt, t, tImpact, 2.8, 4.8, -0.55);
+
+      focusPoints.length = 0;
+      focusPoints.push(_p0.clone(), _p2.clone());
+      if (t >= tLaunch && t <= tImpact) focusPoints.push(torpPos.clone());
+    },
+  };
+}
+
+// ============================================================================
+// 10. HARBOR_OIL_STRIKE
+// ============================================================================
+
+export function buildHarborOilStrikeBeat(ctx: ActionBeatBuildContext): ActionBeatRuntime {
+  const D = ctx.duration;
+  const seedPhase = ((ctx.seed % 61) / 61) * 0.4;
+  const lockColorB = colorStringToHex(ctx.flagB, 0xef4444);
+
+  const missile = ctx.spawnUnit('cruise_missile', {
+    camo: ctx.camoA,
+    flagColor: ctx.flagA,
+    iffSide: 'A',
+    scaleOverride: ctx.scaleOverride?.ordnance,
+  });
+  ctx.addObject(missile.group);
+
+  const jet = ctx.spawnUnit('fighter_jet', {
+    camo: ctx.camoA,
+    flagColor: ctx.flagA,
+    iffSide: 'A',
+    scaleOverride: ctx.scaleOverride?.unitA,
+  });
+  ctx.addObject(jet.group);
+
+  const trail = ctx.fx.missileTrail(30);
+  const reticle = ctx.fx.lockReticle();
+  const expTank1 = ctx.fx.celExplosion();
+  const expTank2 = ctx.fx.celExplosion();
+  const smoke1 = createCelSmokeColumn(ctx, 5, 0.62, seedPhase);
+  const smoke2 = createCelSmokeColumn(ctx, 4, 0.56, seedPhase + 1.4);
+
+  const tLock = 0.14 * D;
+  const tLaunch = 0.2 * D;
+  const tImpact1 = 0.54 * D;
+  const tImpact2 = 0.67 * D;
+
+  const events: ActionTimelineEvent[] = [
+    { t: tLock, type: 'lock', label: 'Terminal Lock' },
+    { t: tLaunch, type: 'launch', label: 'Sea-Skim Inbound' },
+    { t: tImpact1, type: 'impact', label: 'Tank 1 Impact' },
+    { t: tImpact1, type: 'explosion', label: 'Primary Blast' },
+    { t: tImpact1 + 0.04, type: 'fire_start', label: 'Depot Fire' },
+    { t: tImpact2, type: 'explosion', label: 'Tank 2 Cascade' },
+  ];
+
+  const startWorld = new THREE.Vector3(2.8, 1.8, 15.5);
+  const c1 = new THREE.Vector3(0.6, 1.35, 2.0);
+  const c2 = new THREE.Vector3(-2.8, 2.3, -12.5);
+  const tank1Pos = new THREE.Vector3(-4.6, 3.6, -25.5);
+  const tank2Pos = new THREE.Vector3(3.4, 3.8, -24.8);
+  const missilePos = new THREE.Vector3();
+  const sampledCurve = new Array(31).fill(0).map(() => new THREE.Vector3());
+  for (let i = 0; i < sampledCurve.length; i++) {
+    evalCubicBezier(startWorld, c1, c2, tank1Pos, i / (sampledCurve.length - 1), sampledCurve[i]);
+  }
+
+  const evalJet = (ts: number, out: THREE.Vector3) => {
+    const u = clamp01(ts / D);
+    const x = -2.5 + u * 16.5;
+    const y = 3.2 + Math.pow(Math.max(0, u - 0.35), 1.45) * 14.5;
+    const z = 11.5 - u * 28.0;
+    return out.set(x, y, z);
+  };
+
+  return {
+    events,
+    cameraConfig: {
+      baseAzimuth: 0.16,
+      azimuthSweep: 0.12,
+      elevation: 0.22,
+      impactT: tImpact1,
+      shakeStrength: 0.68,
+      paddingScale: 0.9,
+    },
+    update: (t, focusPoints) => {
+      evalJet(t, _p0);
+      evalJet(t + 0.04, _p1);
+      const pullBank = t > 0.35 * D ? -0.45 * smooth01((t - 0.35 * D) / 0.8) : 0;
+      orientAlongVelocity(jet.group, _p0, _p1, pullBank);
+      jet.animateAt(t, true);
+
+      const prog = (t - tLaunch) / (tImpact1 - tLaunch);
+      if (t >= tLaunch && t <= tImpact1) {
+        missile.group.visible = true;
+        evalCubicBezier(startWorld, c1, c2, tank1Pos, prog, missilePos);
+        evalCubicBezier(startWorld, c1, c2, tank1Pos, Math.min(1, prog + 0.025), _nextPos);
+        orientAlongVelocity(missile.group, missilePos, _nextPos);
+        missile.animateAt(t, true);
+        trail.update(sampledCurve, prog);
+      } else {
+        missile.group.visible = false;
+        trail.update(sampledCurve, t > tImpact1 ? 1.0 : 0.0);
+      }
+
+      reticle.update(tank1Pos, t, tLock, 0.06, tImpact1 + 0.12, 4.8, 0xf5b041, lockColorB);
+
+      expTank1.update(tank1Pos, t, tImpact1, 2.75, 'fire');
+      expTank2.update(tank2Pos, t, tImpact2, 2.5, 'fire');
+
+      smoke1.update(tank1Pos, t, tImpact1, 3.0, 6.8, -1.1);
+      smoke2.update(tank2Pos, t, tImpact2, 2.7, 5.9, -0.85);
+
+      if (ctx.backdrop === 'fuel_tanks') {
+        ctx.setWorldFireMode(Boolean(ctx.fireMode) || t >= tImpact1);
+      }
+
+      focusPoints.length = 0;
+      focusPoints.push(tank1Pos.clone(), tank2Pos.clone());
+      if (t >= tLaunch && t <= tImpact1) {
+        focusPoints.push(missilePos.clone());
+      } else {
+        focusPoints.push(_p0.clone());
+      }
+    },
+  };
+}
+
+// ============================================================================
+// 11. FLEET_NIGHT_ESCAPE
+// ============================================================================
+
+export function buildFleetNightEscapeBeat(ctx: ActionBeatBuildContext): ActionBeatRuntime {
+  const D = ctx.duration;
+  const seedPhase = ((ctx.seed % 59) / 59) * 0.45;
+
+  const boats = [0, 1, 2].map(() => {
+    const u = ctx.spawnUnit('missile_boat', {
+      camo: ctx.camoA,
+      flagColor: ctx.flagA,
+      iffSide: 'A',
+      scaleOverride: ctx.scaleOverride?.unitA,
+    });
+    ctx.addObject(u.group);
+    return u;
+  });
+
+  // Extra bright white twin V-wake ribbons behind each escaping boat
+  const wakeMat = new THREE.MeshBasicMaterial({
+    color: 0xe8f7ff,
+    transparent: true,
+    opacity: 0.58,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const armGeo = new THREE.PlaneGeometry(7.2, 0.42);
+  armGeo.rotateX(-Math.PI / 2);
+  armGeo.translate(-3.6, 0, 0);
+
+  const twinWakes = boats.map(() => {
+    const g = new THREE.Group();
+    g.userData.excludeFromBounds = true;
+    const left = new THREE.Mesh(armGeo, wakeMat);
+    left.position.set(-2.5, 0.085, -0.58);
+    left.rotation.y = -0.22;
+    const right = new THREE.Mesh(armGeo, wakeMat);
+    right.position.set(-2.5, 0.085, 0.58);
+    right.rotation.y = 0.22;
+    g.add(left, right);
+    ctx.addObject(g);
+    return g;
+  });
+
+  const smokeBackA = createCelSmokeColumn(ctx, 5, 0.65, seedPhase);
+  const smokeBackB = createCelSmokeColumn(ctx, 4, 0.58, seedPhase + 1.9);
+  const backFireA = new THREE.Vector3(-4.6, 3.8, -25.5);
+  const backFireB = new THREE.Vector3(4.2, 3.6, -25.0);
+
+  const events: ActionTimelineEvent[] = [
+    { t: 0, type: 'fire_start', label: 'Harbor Burning' },
+    { t: 0.2 * D, type: 'launch', label: 'Full Speed Escape' },
+  ];
+
+  const evalEscapeBoat = (idx: number, ts: number, out: THREE.Vector3) => {
+    const u = clamp01(ts / D);
+    const fanX = idx === 0 ? -1.4 : idx === 1 ? -6.2 : 3.8;
+    const spreadX = idx === 0 ? 0.0 : idx === 1 ? -3.8 : 4.2;
+    const startZ = idx === 0 ? -12.2 : idx === 1 ? -13.6 : -14.2;
+    const x = fanX + spreadX * Math.pow(u, 1.15);
+    const z = startZ + u * 24.5;
+    const y = Math.sin(ts * 2.2 + idx * 1.1 + seedPhase) * 0.06;
+    return out.set(x, y, z);
+  };
+
+  return {
+    events,
+    cameraConfig: {
+      baseAzimuth: 0.14,
+      azimuthSweep: 0.14,
+      elevation: 0.2,
+      impactT: -1,
+      shakeStrength: 0,
+      paddingScale: 0.88,
+    },
+    update: (t, focusPoints) => {
+      if (ctx.backdrop === 'fuel_tanks') {
+        ctx.setWorldFireMode(true);
+      }
+
+      focusPoints.length = 0;
+      for (let i = 0; i < boats.length; i++) {
+        evalEscapeBoat(i, t, _p0);
+        evalEscapeBoat(i, t + 0.05, _p1);
+        orientAlongVelocity(boats[i].group, _p0, _p1, (i - 1) * 0.04);
+        boats[i].animateAt(t, true);
+
+        const wGroup = twinWakes[i];
+        orientAlongVelocity(wGroup, _p0, _p1);
+        wGroup.position.y = 0;
+        focusPoints.push(_p0.clone());
+      }
+
+      smokeBackA.update(backFireA, t + 2.2, 0, 3.2, 7.2, -1.2);
+      smokeBackB.update(backFireB, t + 1.1, 0, 2.9, 6.2, -0.9);
+      focusPoints.push(backFireA.clone());
+    },
+  };
+}
+
+

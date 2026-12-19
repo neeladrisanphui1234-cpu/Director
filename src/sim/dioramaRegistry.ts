@@ -63,16 +63,25 @@ import {
   buildAirDogfightPassBeat,
   buildAirToGroundStrikeBeat,
   buildCiwsInterceptBeat,
+  buildFleetNightEscapeBeat,
   buildGroundTankDuelBeat,
+  buildHarborOilStrikeBeat,
   buildHeliRaidDeployBeat,
+  buildMinefieldStealthPassBeat,
   buildNavalMissileStrikeBeat,
   buildOrbitalAsatInterceptBeat,
+  buildSubTorpedoStrikeBeat,
 } from './dioramaActionBeats';
 import {
   createAirDefenseSpaag,
+  createAirfieldHangar,
+  createBallisticMissileTel,
+  createBridgeSpan,
   createIfvTracked,
+  createPowerPlantCoolingTower,
   createRocketArtillery,
   createSamLauncher,
+  createSupplyConvoyTruck,
 } from './dioramaGroundExp';
 import {
   createAircraftCarrier,
@@ -84,6 +93,7 @@ import {
 } from './dioramaSeaExp';
 import {
   createAwacsPlane,
+  createFpvQuadcopter,
   createReconDrone,
   createStealthBomber,
   createStealthFighter,
@@ -969,6 +979,30 @@ export const UNIT_REGISTRY: Record<string, UnitRegistryEntry> = {
       );
     },
   },
+  fpv_quadcopter: {
+    id: 'fpv_quadcopter',
+    name: 'FPV Drone',
+    subtitle: 'X-Frame Quadcopter · Warhead & Seeker Lens',
+    domain: 'air',
+    role: 'ordnance',
+    defaultScale: 1.0,
+    canonicalScale: 0.72,
+    noHumanCrew: true,
+    create(camo = 'night_stealth', options = {}) {
+      const a = createFpvQuadcopter(camo, options.flagColor ?? DEFAULT_IFF_FLAG_A);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.noseAnchor,
+          aftAnchor: a.tailAnchor,
+          weaponAnchor: a.weaponAnchor,
+          animateAt: (t, active = true) => updateAirExpAnimation(a, t, active, 0.8),
+        },
+        options,
+      );
+    },
+  },
 
   // ---- GROUND EXPANSION PACK 1 (4) ----
   ifv_tracked: {
@@ -1070,6 +1104,141 @@ export const UNIT_REGISTRY: Record<string, UnitRegistryEntry> = {
           forwardAnchor: a.forwardAnchor,
           aftAnchor: a.aftAnchor,
           weaponAnchor: [1.8, 1.9, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  supply_convoy_truck: {
+    id: 'supply_convoy_truck',
+    name: 'Supply Truck',
+    subtitle: '6x6 Flatbed · Ribbed Canopy · Spinning Wheels',
+    domain: 'ground',
+    role: 'transport',
+    defaultScale: 1.0,
+    canonicalScale: 1.0,
+    noHumanCrew: true,
+    create(camo = 'olive_drab', options = {}) {
+      const a = createSupplyConvoyTruck(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.forwardAnchor,
+          aftAnchor: a.aftAnchor,
+          weaponAnchor: [2.35, 1.1, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  ballistic_missile_tel: {
+    id: 'ballistic_missile_tel',
+    name: 'Missile TEL',
+    subtitle: '8x8 Heavy Erector-Launcher · Elevating Tube',
+    domain: 'ground',
+    role: 'artillery',
+    defaultScale: 1.0,
+    canonicalScale: 1.06,
+    noHumanCrew: true,
+    create(camo = 'olive_drab', options = {}) {
+      const a = createBallisticMissileTel(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.forwardAnchor,
+          aftAnchor: a.aftAnchor,
+          weaponAnchor: [3.1, 2.2, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  bridge_span: {
+    id: 'bridge_span',
+    name: 'Bridge Span',
+    subtitle: 'Concrete/Steel Truss · Lane Markings',
+    domain: 'ground',
+    role: 'fortification',
+    defaultScale: 1.0,
+    canonicalScale: 1.0,
+    noHumanCrew: true,
+    create(camo = 'urban_grey', options = {}) {
+      const a = createBridgeSpan(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.forwardAnchor,
+          aftAnchor: a.aftAnchor,
+          weaponAnchor: [0, 2.46, 0],
+          weaponAnchorObject: a.weaponAnchor,
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  power_plant_cooling_tower: {
+    id: 'power_plant_cooling_tower',
+    name: 'Cooling Towers',
+    subtitle: 'Hyperbolic Pair · Turbine Hall & Steam Ring',
+    domain: 'ground',
+    role: 'target',
+    defaultScale: 1.0,
+    canonicalScale: 1.0,
+    noHumanCrew: true,
+    create(camo = 'urban_grey', options = {}) {
+      const a = createPowerPlantCoolingTower(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.forwardAnchor,
+          aftAnchor: a.aftAnchor,
+          weaponAnchor: [-1.95, 4.95, 0.2],
+          weaponAnchorObject: a.weaponAnchor,
+          groundRefs: a.refs,
+          animateAt: (t, active = true) => a.update(active ? t : 0),
+          setCamo: a.setCamo,
+        },
+        options,
+      );
+    },
+  },
+  airfield_hangar: {
+    id: 'airfield_hangar',
+    name: 'Aircraft Hangar',
+    subtitle: 'Hardened Arched Shelter · Open Apron',
+    domain: 'ground',
+    role: 'fortification',
+    defaultScale: 1.0,
+    canonicalScale: 1.0,
+    noHumanCrew: true,
+    create(camo = 'urban_grey', options = {}) {
+      const a = createAirfieldHangar(camo);
+      return finalizeUnit(
+        this,
+        {
+          group: a.group,
+          forwardAnchor: a.forwardAnchor,
+          aftAnchor: a.aftAnchor,
+          weaponAnchor: [2.3, 1.25, 0],
           weaponAnchorObject: a.weaponAnchor,
           groundRefs: a.refs,
           animateAt: (t, active = true) => a.update(active ? t : 0),
@@ -1423,6 +1592,10 @@ export type ActionPresetId =
   | 'CIWS_INTERCEPT'
   | 'HELI_RAID_DEPLOY'
   | 'ORBITAL_ASAT_INTERCEPT'
+  | 'MINEFIELD_STEALTH_PASS'
+  | 'SUB_TORPEDO_STRIKE'
+  | 'HARBOR_OIL_STRIKE'
+  | 'FLEET_NIGHT_ESCAPE'
   | (string & {});
 
 export type ActionCameraMode =
@@ -1582,6 +1755,74 @@ export const ACTION_REGISTRY: Record<string, ActionRegistryEntry> = {
       seed: 2026,
     },
     build: buildOrbitalAsatInterceptBeat,
+  },
+  MINEFIELD_STEALTH_PASS: {
+    id: 'MINEFIELD_STEALTH_PASS',
+    shortLabel: 'Minefield Pass',
+    title: 'Minefield Stealth Pass',
+    subtitle: '3 Missile Boats weave silently past bobbing sea mines with sonar pings',
+    defaults: {
+      duration: 4.5,
+      world: { terrain: 'ocean', backdrop: 'open_sea', fireMode: false },
+      camera: { mode: 'low_angle', fov: 36 },
+      camoA: 'night_stealth',
+      camoB: 'naval_slate',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 1971,
+    },
+    build: buildMinefieldStealthPassBeat,
+  },
+  SUB_TORPEDO_STRIKE: {
+    id: 'SUB_TORPEDO_STRIKE',
+    shortLabel: 'Sub Torpedo',
+    title: 'Submarine Torpedo Strike',
+    subtitle: 'Periscope-depth submarine torpedoes oil tanker with tall plume & list',
+    defaults: {
+      duration: 4.5,
+      world: { terrain: 'ocean', backdrop: 'open_sea', fireMode: false },
+      camera: { mode: 'auto', fov: 36 },
+      camoA: 'night_stealth',
+      camoB: 'naval_slate',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 1971,
+    },
+    build: buildSubTorpedoStrikeBeat,
+  },
+  HARBOR_OIL_STRIKE: {
+    id: 'HARBOR_OIL_STRIKE',
+    shortLabel: 'Harbor Strike',
+    title: 'Harbor Oil Terminal Strike',
+    subtitle: 'Sea-skimming missile hits fuel depot with cascading double-tank blast',
+    defaults: {
+      duration: 4.8,
+      world: { terrain: 'ocean', backdrop: 'fuel_tanks', fireMode: false },
+      camera: { mode: 'low_angle', fov: 36 },
+      camoA: 'naval_slate',
+      camoB: 'urban_grey',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 1971,
+    },
+    build: buildHarborOilStrikeBeat,
+  },
+  FLEET_NIGHT_ESCAPE: {
+    id: 'FLEET_NIGHT_ESCAPE',
+    shortLabel: 'Night Escape',
+    title: 'Fleet Night Escape',
+    subtitle: '3 Missile Boats break out toward camera as burning harbor glows behind',
+    defaults: {
+      duration: 4.5,
+      world: { terrain: 'ocean', backdrop: 'fuel_tanks', fireMode: true },
+      camera: { mode: 'low_angle', fov: 38 },
+      camoA: 'naval_slate',
+      camoB: 'urban_grey',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 1971,
+    },
+    build: buildFleetNightEscapeBeat,
   },
 };
 
