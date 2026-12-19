@@ -1,0 +1,8 @@
+{
+  "name": "Compute & Iron",
+  "description": "Autonomous 9:16 60fps 2D battle simulator with cel-shaded tactical units, auto-camera director, and 5-second WebM clip capture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,254 @@
+name: Sync Google Drive to Director Repo
+
+on:
+  schedule:
+    - cron: '*/30 * * * *' # Every 30 minutes (free GitHub Actions tier)
+  workflow_dispatch: # Manual "Run workflow" button on GitHub mobile
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: drive-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install rclone
+        run: |
+          sudo -v
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+
+      - name: Write service account credentials
+        env:
+          GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SA_JSON }}
+        run: |
+          if [ -z "$GDRIVE_SA_JSON" ]; then
+            echo "ERROR: Missing GDRIVE_SA_JSON secret in repository settings."
+            exit 1
+          fi
+          printf '%s' "$GDRIVE_SA_JSON" > /tmp/gdrive_sa.json
+
+      - name: Configure rclone remote
+        env:
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+        run: |
+          FOLDER_ID="${GDRIVE_FOLDER_ID:-1k_qWg7tt_nUavgI8Y4PVGcNkMSIHhldD}"
+          mkdir -p ~/.config/rclone
+          cat > ~/.config/rclone/rclone.conf <<EOF
+          [gdrive]
+          type = drive
+          scope = drive.readonly
+          service_account_file = /tmp/gdrive_sa.json
+          root_folder_id = ${FOLDER_ID}
+          EOF
+
+      - name: Sync direct repo files from DirectorSync/
+        run: |
+          rclone copy gdrive: . \
+            --exclude "_packs/**" \
+            --exclude "*.gdoc" \
+            --exclude "*.gsheet" \
+            --exclude "*.gslides" \
+            --exclude "DRIVE_SYNC_SETUP.md" \
+            --exclude "DEPLOY_ORDER_TONIGHT.md" \
+            --exclude "AV_CAPTION_SYNC_CHECKLIST.md" \
+            --fast-list \
+            --transfers 4 \
+            --stats-one-line
+
+      - name: Pull and extract asset + code packs in canonical order
+        run: |
+          mkdir -p /tmp/director_packs
+          rclone copy gdrive:_packs /tmp/director_packs --include "*.zip" --fast-list || true
+
+          # Skip superseded snapshots
+          SKIP_LIST="director_ts_hotfix_v1.zip director_rig_renderers_fixed_pivots.zip director_code_batch_mw4_45pngs.zip director_env_matte_plates_4_9x16.zip director_rigloader_specops_ww2_cyber.zip director_rigloader_full_all_packs.zip director_silhouette_vector_upgrade.zip director_pure_vector_all4_scenes.zip director_pure_vector_all4_scenes_v2.zip"
+
+          # Canonical code pack order (latest snapshots win last!)
+          CODE_ORDER="
+            director_defringed_part1_naval_air.zip
+            director_defringed_part2a_rigs_infantry.zip
+            director_defringed_part2b_ground_cw_cyber.zip
+            director_code_batch_mw4_45pngs_v2.zip
+            director_flag_override_wiring.zip
+            director_pass3_6module_split.zip
+            director_ww2_cyber_scenes_pack.zip
+            director_orbital_coldwar_scenes_pack.zip
+            director_rigloader_full_all_packs_v2.zip
+            director_scenes_with_mattes_final.zip
+            director_exploded_rig_helpers.zip
+            director_rig_renderers_fixed_pivots_v2.zip
+            director_mixed_media_v1.zip
+            director_qa_gate_v1.zip
+            director_playwright_auto_qa_v1.zip
+          "
+
+          is_in_list() {
+            local needle="$1"
+            shift
+            for item in "$@"; do
+              [ "$item" = "$needle" ] && return 0
+            done
+            return 1
+          }
+
+          # Phase 1: Extract all non-code asset/audio/storyboard zips first
+          for z in $(ls -1 /tmp/director_packs/*.zip 2>/dev/null | sort); do
+            [ -f "$z" ] || continue
+            BASE="$(basename "$z")"
+            if is_in_list "$BASE" $SKIP_LIST; then
+              echo "Skipping superseded zip: $BASE"
+              continue
+            fi
+            if is_in_list "$BASE" $CODE_ORDER; then
+              continue
+            fi
+            case "$BASE" in *_hotfix_*.zip) continue ;; esac
+            if [ "$BASE" = "director_env_parallax_pack.zip" ]; then
+              echo "[ASSET] Extracting $BASE -> public/assets/env/"
+              mkdir -p public/assets/env
+              unzip -o -q "$z" -d public/assets/env
+              continue
+            fi
+            if [ "$BASE" = "director_final_9_pngs.zip" ]; then
+              echo "[ASSET] Skipping flat legacy root zip: $BASE (covered by structured rig packs)"
+              continue
+            fi
+            echo "[ASSET] Extracting: $BASE"
+            unzip -o -q "$z" -d .
+          done
+
+          # Phase 2: Extract code zips strictly in dependency order
+          for BASE in $CODE_ORDER; do
+            z="/tmp/director_packs/$BASE"
+            if [ -f "$z" ]; then
+              echo "[CODE] Extracting: $BASE"
+              unzip -o -q "$z" -d .
+            else
+              echo "[CODE] Not present (skipping): $BASE"
+            fi
+          done
+
+          # Phase 3: Auto-apply any *_hotfix_*.zip LAST in sorted order (zero YAML edits needed!)
+          for z in $(ls -1 /tmp/director_packs/*_hotfix_*.zip 2>/dev/null | sort); do
+            [ -f "$z" ] || continue
+            BASE="$(basename "$z")"
+            if is_in_list "$BASE" $SKIP_LIST; then
+              continue
+            fi
+            echo "[HOTFIX] Extracting: $BASE"
+            unzip -o -q "$z" -d .
+          done
+
+
+      - name: Run automated QA gate (defringe + rig guard)
+        run: |
+          if [ -f scripts/qa_gate.py ]; then
+            python3 -m pip install --quiet pillow numpy
+            python3 scripts/qa_gate.py --fix
+          fi
+
+      - name: Remove stale root duplicate TS files
+        run: |
+          rm -f Scenecatalog.ts sceneArchetypes.ts
+
+      - name: Type-check (saves report & emails QA Alert if non-zero)
+        id: tsc
+        continue-on-error: true
+        run: |
+          if [ -f package.json ]; then
+            mkdir -p qa_artifacts
+            npm ci --silent || true
+            npx tsc --noEmit > qa_artifacts/tsc_report.txt 2>&1
+            STATUS=$?
+            cat qa_artifacts/tsc_report.txt
+            exit $STATUS
+          fi
+
+      - name: Build and run Playwright visual smoke test (75% auto-pass gate)
+        id: smoke
+        continue-on-error: true
+        run: |
+          if [ -f package.json ] && [ -f tests/visual_smoke.mjs ]; then
+            npm ci --silent || npm install --silent
+            npm install --no-save --silent playwright
+            npx playwright install chromium
+            npm run build
+            node tests/visual_smoke.mjs
+          fi
+
+      - name: Upload QA screenshot & report on escalation
+        if: steps.smoke.outcome == 'failure' || steps.tsc.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-alert-artifacts
+          path: qa_artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Open qa-alert GitHub Issue only when score < 75 or critical flaw
+        if: steps.smoke.outcome == 'failure' || steps.tsc.outcome == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let body = 'Automated visual smoke test escalated a critical flaw (confidence < 75%). Check the workflow run artifact `qa-alert-artifacts` for `smoke_home.png`.';
+            let score = 'N/A';
+            if (fs.existsSync('qa_artifacts/qa_report.json')) {
+              const report = JSON.parse(fs.readFileSync('qa_artifacts/qa_report.json', 'utf8'));
+              score = report.confidence_score;
+              const flaws = (report.critical_flaws || []).map((f) => `- ${f}`).join('\n') || '- None listed';
+              const consoleErrs = (report.console_errors || []).slice(0, 5).map((e) => `- ${e}`).join('\n') || '- None';
+              body = [
+                `Automated Playwright QA escalated this build because confidence score **${score}/100** is below the **75%** auto-pass threshold or a critical flaw was detected.`,
+                '',
+                '### Critical Flaws',
+                flaws,
+                '',
+                '### Console Errors (top 5)',
+                consoleErrs,
+                '',
+                `**Canvas:** \`${JSON.stringify(report.canvas)}\``,
+                `**Run:** ${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
+                '',
+                'Download `qa-alert-artifacts` on the Actions run page to inspect `smoke_home.png` and `qa_report.json`.',
+              ].join('\n');
+            }
+            const label = 'qa-alert';
+            try {
+              await github.rest.issues.getLabel({ ...context.repo, name: label });
+            } catch {
+              await github.rest.issues.createLabel({ ...context.repo, name: label, color: 'D93F0B', description: 'Automated visual QA escalation (<75% confidence)' });
+            }
+            await github.rest.issues.create({
+              ...context.repo,
+              title: `[QA Alert] Director build escalated (score: ${score}/100)`,
+              body,
+              labels: [label],
+            });
+
+      - name: Clean up credentials and temp QA artifacts
+        if: always()
+        run: |
+          rm -f /tmp/gdrive_sa.json ~/.config/rclone/rclone.conf /tmp/director_packs/*.zip
+          rm -rf qa_artifacts
+
+      - name: Commit and push changes to main
+        run: |
+          git config user.name "Director Drive Sync Bot"
+          git config user.email "actions@github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No new changes from Google Drive."
+            exit 0
+          fi
+          CHANGED=$(git diff --cached --name-only | wc -l)
+          git commit -m "chore(sync): auto-sync ${CHANGED} file(s) from Google Drive"
+          git push origin main

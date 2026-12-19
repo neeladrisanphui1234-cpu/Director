@@ -1,0 +1,73 @@
+name: Auto-Publish YouTube Shorts Queue
+
+on:
+  schedule:
+    - cron: '15 * * * *' # Hourly (free GitHub Actions tier)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: youtube-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install rclone and Python dependencies
+        run: |
+          sudo -v
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          python3 -m pip install --quiet google-api-python-client google-auth
+
+      - name: Pull _youtube_queue from Google Drive
+        env:
+          GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SA_JSON }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+        run: |
+          FOLDER_ID="${GDRIVE_FOLDER_ID:-1k_qWg7tt_nUavgI8Y4PVGcNkMSIHhldD}"
+          printf '%s' "$GDRIVE_SA_JSON" > /tmp/gdrive_sa.json
+          mkdir -p ~/.config/rclone /tmp/yt_queue
+          cat > ~/.config/rclone/rclone.conf <<EOF
+          [gdrive]
+          type = drive
+          scope = drive.readonly
+          service_account_file = /tmp/gdrive_sa.json
+          root_folder_id = ${FOLDER_ID}
+          EOF
+          rclone copy gdrive:_youtube_queue /tmp/yt_queue --fast-list || true
+
+      - name: Upload queued Shorts to YouTube
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: |
+          if [ -z "$YT_REFRESH_TOKEN" ]; then
+            echo "YouTube OAuth secrets not configured yet — skipping upload."
+            exit 0
+          fi
+          python3 scripts/youtube_publish.py /tmp/yt_queue
+
+      - name: Clean up credentials & queue files
+        if: always()
+        run: |
+          rm -f /tmp/gdrive_sa.json ~/.config/rclone/rclone.conf
+          rm -rf /tmp/yt_queue
+
+      - name: Save published ledger to main
+        run: |
+          git config user.name "Director YouTube Bot"
+          git config user.email "actions@github.com"
+          if [ -f .youtube_published.json ]; then
+            git add .youtube_published.json
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(youtube): update published Shorts ledger"
+              git push origin main
+            fi
+          fi

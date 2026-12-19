@@ -1,0 +1,79 @@
+{
+  "title": "Pyongyang: The 24-Second Silhouette Trailer Cut",
+  "theaterLabel": "PYONGYANG · SEA OF JAPAN",
+  "factionA": "JP",
+  "factionB": "KP",
+  "coalitionA": ["JP", "KR", "US"],
+  "coalitionB": ["KP"],
+  "attackerSide": "B",
+  "moodPalette": "dark_dusk",
+  "era": "MODERN",
+  "stylePreset": "BORDERLANDS",
+  "beats": [
+    {
+      "sceneId": "AERIAL_SQUARE_SCALE",
+      "durationSec": 4.0,
+      "narration": "At zero dark thirty, every missile truck rolls into the square.",
+      "coalitionA": ["JP", "KR", "US"],
+      "coalitionB": ["KP"],
+      "attackerSide": "B",
+      "outcomeVariant": "DEFAULT",
+      "ambientTail": "none",
+      "flagOverride": "KP"
+    },
+    {
+      "sceneId": "MOTORCADE_STREET_TRACK",
+      "durationSec": 3.0,
+      "narration": "One convoy leaves the bunker ring under full blackout.",
+      "coalitionA": ["JP", "KR", "US"],
+      "coalitionB": ["KP"],
+      "attackerSide": "B",
+      "outcomeVariant": "DEFAULT",
+      "ambientTail": "none",
+      "flagOverride": "KP"
+    },
+    {
+      "sceneId": "GENERALS_BALCONY_SYMMETRY",
+      "durationSec": 3.0,
+      "narration": "Three tiers of command wait in dead silence.",
+      "coalitionA": ["JP", "KR", "US"],
+      "coalitionB": ["KP"],
+      "attackerSide": "B",
+      "outcomeVariant": "DEFAULT",
+      "ambientTail": "none",
+      "flagOverride": "KP"
+    },
+    {
+      "sceneId": "PODIUM_SILHOUETTE_CLOSEUP",
+      "durationSec": 3.0,
+      "narration": "One order turns a parade into a live launch.",
+      "coalitionA": ["JP", "KR", "US"],
+      "coalitionB": ["KP"],
+      "attackerSide": "B",
+      "outcomeVariant": "DEFAULT",
+      "ambientTail": "none",
+      "flagOverride": "KP"
+    },
+    {
+      "sceneId": "OTS_SQUARE_REVEAL",
+      "durationSec": 4.0,
+      "narration": "And Tokyo only gets seven minutes to react.",
+      "coalitionA": ["JP", "KR", "US"],
+      "coalitionB": ["KP"],
+      "attackerSide": "B",
+      "outcomeVariant": "DEFAULT",
+      "ambientTail": "none",
+      "flagOverride": "KP"
+    },
+    {
+      "sceneId": "THREE_WAY_STANDOFF_SPLIT",
+      "durationSec": 4.0,
+      "narration": "Who blinks first: Tokyo, Pyongyang, or Seoul?",
+      "coalitionA": ["JP", "KR", "US"],
+      "coalitionB": ["KP"],
+      "attackerSide": "B",
+      "outcomeVariant": "DEFAULT",
+      "ambientTail": "none"
+    }
+  ]
+}
