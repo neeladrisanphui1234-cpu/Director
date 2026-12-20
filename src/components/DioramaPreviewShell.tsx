@@ -26,6 +26,7 @@ import {
   Flame,
   Globe,
   Grid2x2,
+  Layers,
   Orbit,
   Pause,
   Plane,
@@ -84,8 +85,9 @@ import {
   WORLD_TERRAIN_ATMOSPHERE,
   WorldAtmospherePreset,
 } from '../sim/dioramaWorldAssets';
+import StageLabPanel from './StageLabPanel';
 
-export type PreviewShellTab = 'action' | 'sea' | 'air' | 'ground' | 'space' | 'world';
+export type PreviewShellTab = 'action' | 'sea' | 'air' | 'ground' | 'space' | 'world' | 'stagelab';
 export type CameraSnapPreset = '3/4' | 'front' | 'side' | 'top' | 'low' | 'reset';
 
 export interface DioramaPreviewShellProps {
@@ -117,6 +119,7 @@ const SHELL_TABS: ReadonlyArray<{
   { id: 'ground', label: 'Ground', Icon: Shield },
   { id: 'space', label: 'Space', Icon: Orbit },
   { id: 'world', label: 'World', Icon: Globe },
+  { id: 'stagelab', label: 'Stage Lab', Icon: Layers },
 ];
 
 const ACTION_CAMERA_MODES: ReadonlyArray<{ id: ActionCameraMode; label: string }> = [
@@ -1795,6 +1798,12 @@ export const DioramaPreviewShell = forwardRef<DioramaPreviewShellHandle, Diorama
 
             <div ref={mountRef} className="relative z-10 h-full w-full" />
 
+            {activeTab === 'stagelab' && (
+              <div className="absolute inset-0 z-30 h-full w-full bg-[#0b1724]">
+                <StageLabPanel />
+              </div>
+            )}
+
             {webglError && (
               <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0b1724] p-6 text-center">
                 <p className="text-sm text-amber-300">{webglError}</p>
@@ -1906,6 +1915,7 @@ export const DioramaPreviewShell = forwardRef<DioramaPreviewShellHandle, Diorama
         </div>
 
         {/* COLLAPSIBLE COMPACT BOTTOM BAR (Never Overlaps 9:16 Canvas) */}
+        {activeTab !== 'stagelab' && (
         <footer className="z-20 shrink-0 border-t border-slate-700/70 bg-[#0b1724] px-2.5 py-2 sm:px-4">
           {/* Primary Compact Row (Always Visible) */}
           <div className="flex flex-wrap items-center gap-2">
@@ -2468,6 +2478,7 @@ export const DioramaPreviewShell = forwardRef<DioramaPreviewShellHandle, Diorama
             </div>
           )}
         </footer>
+        )}
       </div>
     );
   },

@@ -26,6 +26,15 @@ import {
 } from '../sim/dioramaRegistry';
 import type { CamoPresetId } from '../sim/dioramaSeaAssets';
 import { WORLD_TERRAIN_ATMOSPHERE, type WorldAtmospherePreset } from '../sim/dioramaWorldAssets';
+import {
+  applyStyleLayerTint,
+  createEnhancedBeatScene,
+  resolveStyleLayer,
+  type DioramaBeatEnhancementSpec,
+  type EnhancedBeatSceneHandle,
+} from '../sim/dioramaBeatEnhancer';
+
+export type EnhancedShotCue = ShotCue & DioramaBeatEnhancementSpec;
 
 export interface DioramaBeatCanvasProps {
   beat: ShotCue;
@@ -159,6 +168,11 @@ function makeBuildKey(beatIndex: number, beat: ShotCue): string {
     flagB: beat.flagB,
     camera: beat.camera,
     seed: beat.seed,
+    catalogAssetId: (beat as EnhancedShotCue).catalogAssetId,
+    catalogScale: (beat as EnhancedShotCue).catalogScale,
+    styleLayer: (beat as EnhancedShotCue).styleLayer,
+    stageRunner: (beat as EnhancedShotCue).stageRunner ? 'custom' : undefined,
+    lowAngleTilt: (beat as EnhancedShotCue).lowAngleTilt,
   });
 }
 
@@ -306,6 +320,7 @@ export const DioramaBeatCanvas = forwardRef<DioramaBeatCanvasHandle, DioramaBeat
 
       const focusSphere = new THREE.Sphere();
       let activeScene: ActionSceneController | null = null;
+      let activeEnhanced: EnhancedBeatSceneHandle | null = null;
       let activeBuildKey = '';
       let lastRenderedSig = '';
 
@@ -346,19 +361,66 @@ export const DioramaBeatCanvas = forwardRef<DioramaBeatCanvasHandle, DioramaBeat
 
       const ensureBeatScene = (targetIdx: number, targetBeat: ShotCue) => {
         const nextKey = makeBuildKey(targetIdx, targetBeat);
-        if (activeScene && activeBuildKey === nextKey) return;
+        if ((activeScene || activeEnhanced) && activeBuildKey === nextKey) return;
 
         if (activeScene) {
           scene.remove(activeScene.sceneRoot);
           activeScene.dispose();
           activeScene = null;
         }
+        if (activeEnhanced) {
+          scene.remove(activeEnhanced.root);
+          activeEnhanced.dispose();
+          activeEnhanced = null;
+        }
+
+        const enhancedBeat = targetBeat as EnhancedShotCue;
+        const enhanced = createEnhancedBeatScene(enhancedBeat);
+        if (enhanced) {
+          scene.add(enhanced.root);
+          enhanced.getFocusSphere(focusSphere);
+          const baseAtm = WORLD_TERRAIN_ATMOSPHERE.ocean;
+          const sty = enhanced.styleLayer;
+          applyAtmosphere(
+            sty
+              ? {
+                  ...baseAtm,
+                  skyTopHex: sty.skyTopHex,
+                  skyHorizonHex: sty.skyHorizonHex,
+                  fogHex: sty.fogHex,
+                  fogDensity: sty.fogDensity,
+                }
+              : baseAtm,
+            Math.max(24, focusSphere.radius * 2.4),
+          );
+          activeEnhanced = enhanced;
+          activeBuildKey = nextKey;
+          lastRenderedSig = '';
+          return;
+        }
 
         const spec = resolveBeatToDioramaSpec(targetBeat);
         const ctrl = createDioramaActionScene(spec);
+        const styleOverlay = resolveStyleLayer(enhancedBeat.styleLayer);
+        if (styleOverlay) {
+          applyStyleLayerTint(ctrl.sceneRoot, styleOverlay);
+        }
         scene.add(ctrl.sceneRoot);
         ctrl.getCameraFocusSphere(focusSphere);
-        applyAtmosphere(ctrl.getAtmosphere(), Math.max(24, focusSphere.radius * 2.4));
+
+        const baseAtm = ctrl.getAtmosphere();
+        applyAtmosphere(
+          styleOverlay
+            ? {
+                ...baseAtm,
+                skyTopHex: styleOverlay.skyTopHex,
+                skyHorizonHex: styleOverlay.skyHorizonHex,
+                fogHex: styleOverlay.fogHex,
+                fogDensity: styleOverlay.fogDensity,
+              }
+            : baseAtm,
+          Math.max(24, focusSphere.radius * 2.4),
+        );
 
         activeScene = ctrl;
         activeBuildKey = nextKey;
@@ -378,10 +440,11 @@ export const DioramaBeatCanvas = forwardRef<DioramaBeatCanvasHandle, DioramaBeat
         if (overrideIndex !== undefined) latestBeatIndexRef.current = overrideIndex;
         if (overrideStartTime !== undefined) latestBeatStartRef.current = overrideStartTime;
 
-        if (!beatToUse?.actionPreset) return;
+        const enhancedCheck = beatToUse as EnhancedShotCue | undefined;
+        if (!beatToUse?.actionPreset && !enhancedCheck?.catalogAssetId && !enhancedCheck?.stageRunner) return;
 
         ensureBeatScene(idxToUse, beatToUse);
-        if (!activeScene) return;
+        if (!activeScene && !activeEnhanced) return;
 
         const { aspect } = syncViewportSize();
         const localT = Math.max(0, globalT - startToUse);
@@ -389,10 +452,19 @@ export const DioramaBeatCanvas = forwardRef<DioramaBeatCanvasHandle, DioramaBeat
         if (sig === lastRenderedSig) return;
         lastRenderedSig = sig;
 
-        activeScene.update(localT);
-        const spec = activeScene.getSpec();
-        activeScene.evaluateActionCamera(camera, localT, aspect, spec.camera);
-        renderer.render(scene, camera);
+        if (activeEnhanced) {
+          activeEnhanced.update(localT);
+          activeEnhanced.evaluateCamera(camera, localT, aspect);
+          renderer.render(scene, camera);
+          return;
+        }
+
+        if (activeScene) {
+          activeScene.update(localT);
+          const spec = activeScene.getSpec();
+          activeScene.evaluateActionCamera(camera, localT, aspect, spec.camera);
+          renderer.render(scene, camera);
+        }
       };
 
       runtimeRef.current = { renderAt: doRenderAt };
