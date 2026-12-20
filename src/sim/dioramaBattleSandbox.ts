@@ -700,3 +700,163 @@ export function resolveSandboxSpacing(
   }
   return out;
 }
+
+
+const SHORTHAND_PROP_MAP: Record<string, string> = {
+  sandbag_wall: 'v44:ww2_tobruk_mg_pit',
+  boulder: 'v47:mud_crater_berm',
+  fuel_tank: 'v47:fuel_bladder_berm',
+  bunker: 'v44:ww2_regelbau_612_casemate',
+  building: 'v52:hvdc_converter_hall',
+};
+
+function resolveCatalogIdSafe(rawId: string): string | null {
+  if (!rawId) return null;
+  if (CATALOG_ASSETS.some((a) => a.id === rawId)) return rawId;
+  const mapped = SHORTHAND_PROP_MAP[rawId];
+  if (mapped && CATALOG_ASSETS.some((a) => a.id === mapped)) return mapped;
+  const suffix = rawId.includes(':') ? rawId.split(':', 2)[1] : rawId;
+  const bySuffix = CATALOG_ASSETS.find((a) => a.id.endsWith(`:${suffix}`) || a.rawKind === suffix);
+  return bySuffix ? bySuffix.id : null;
+}
+
+/**
+ * "Paste & Forget" importer: accepts either a `StageSpec` v1.0 JSON script
+ * (`units` + `props`) or an exported `SandboxConfig` JSON (`items`) and returns
+ * a live simulation config ready to run immediately in Battle Sandbox.
+ */
+export function parseStageScriptToSandbox(rawJson: string): {
+  config?: SandboxConfig;
+  warnings?: string[];
+  error?: string;
+} {
+  let data: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(rawJson.trim());
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { error: 'JSON must be a StageSpec or SandboxConfig object.' };
+    }
+    data = parsed as Record<string, unknown>;
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : 'Invalid JSON syntax.' };
+  }
+
+  const warnings: string[] = [];
+  const validTerrains: TerrainHeightKind[] = [
+    'ocean',
+    'desert_dunes',
+    'snow_ridges',
+    'runway_tarmac',
+    'muddy_plains',
+    'orbital_earth',
+  ];
+  const validStyles: DioramaStyleLayerId[] = [
+    'modern_tactical',
+    'blood_dragon_neon',
+    'ww1_sepia_mud',
+    'ww2_newsreel_olive',
+    'scifi_orbital_cyan',
+    'ai_swarm_amber',
+  ];
+
+  const terrain =
+    typeof data.terrain === 'string' && validTerrains.includes(data.terrain as TerrainHeightKind)
+      ? (data.terrain as TerrainHeightKind)
+      : 'desert_dunes';
+  const styleLayer =
+    typeof data.styleLayer === 'string' && validStyles.includes(data.styleLayer as DioramaStyleLayerId)
+      ? (data.styleLayer as DioramaStyleLayerId)
+      : 'modern_tactical';
+  const durationSec =
+    typeof data.durationSec === 'number' && Number.isFinite(data.durationSec)
+      ? Math.max(4, Math.min(60, data.durationSec))
+      : 7.0;
+  const seed = typeof data.seed === 'number' && Number.isFinite(data.seed) ? data.seed : 2026;
+  const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : 'Pasted Script Battle';
+  const id = typeof data.id === 'string' && data.id.trim() ? data.id.trim() : `script_${seed}`;
+
+  const items: SandboxPlacementItem[] = [];
+
+  if (Array.isArray(data.items)) {
+    for (const raw of data.items) {
+      if (!raw || typeof raw !== 'object') continue;
+      const it = raw as Record<string, unknown>;
+      const cid = resolveCatalogIdSafe(String(it.catalogId ?? it.assetId ?? ''));
+      if (!cid) {
+        warnings.push(`Skipped unknown asset: ${String(it.catalogId ?? it.assetId)}`);
+        continue;
+      }
+      const team: SandboxItemTeam =
+        it.team === 'blue' || it.team === 'red' || it.team === 'prop' ? it.team : 'blue';
+      items.push({
+        id: String(it.id ?? `item_${items.length + 1}`),
+        catalogId: cid,
+        team,
+        x: typeof it.x === 'number' ? it.x : 0,
+        z: typeof it.z === 'number' ? it.z : 0,
+        yawRad: typeof it.yawRad === 'number' ? it.yawRad : 0,
+      });
+    }
+  } else {
+    if (Array.isArray(data.units)) {
+      for (const raw of data.units) {
+        if (!raw || typeof raw !== 'object') continue;
+        const u = raw as Record<string, unknown>;
+        const cid = resolveCatalogIdSafe(String(u.assetId ?? u.catalogId ?? ''));
+        if (!cid) {
+          warnings.push(`Skipped unknown unit: ${String(u.assetId ?? u.catalogId)}`);
+          continue;
+        }
+        const pos = (u.pos && typeof u.pos === 'object' ? u.pos : {}) as Record<string, unknown>;
+        const team: SandboxItemTeam = u.faction === 'red' ? 'red' : 'blue';
+        items.push({
+          id: String(u.id ?? `unit_${items.length + 1}`),
+          catalogId: cid,
+          team,
+          x: typeof pos.x === 'number' ? pos.x : team === 'blue' ? -4.0 : 4.0,
+          z: typeof pos.z === 'number' ? pos.z : 0,
+          yawRad: team === 'red' ? Math.PI : 0,
+        });
+      }
+    }
+    if (Array.isArray(data.props)) {
+      for (const raw of data.props) {
+        if (!raw || typeof raw !== 'object') continue;
+        const p = raw as Record<string, unknown>;
+        const cid = resolveCatalogIdSafe(String(p.assetId ?? p.catalogId ?? ''));
+        if (!cid) {
+          warnings.push(`Skipped unknown prop: ${String(p.assetId ?? p.catalogId)}`);
+          continue;
+        }
+        const pos = (p.pos && typeof p.pos === 'object' ? p.pos : {}) as Record<string, unknown>;
+        items.push({
+          id: String(p.id ?? `prop_${items.length + 1}`),
+          catalogId: cid,
+          team: 'prop',
+          x: typeof pos.x === 'number' ? pos.x : 0,
+          z: typeof pos.z === 'number' ? pos.z : 0,
+          yawRad: typeof p.yawRad === 'number' ? p.yawRad : 0,
+        });
+      }
+    }
+  }
+
+  if (items.length === 0) {
+    return { error: warnings.length ? warnings.join(' | ') : 'No valid units or props found in JSON.' };
+  }
+
+  return {
+    config: {
+      id,
+      title,
+      terrain,
+      styleLayer,
+      blueDoctrine: 'blitz_aggressive',
+      redDoctrine: 'attrition_artillery',
+      durationSec,
+      seed,
+      items,
+    },
+    warnings: warnings.length ? warnings : undefined,
+  };
+}

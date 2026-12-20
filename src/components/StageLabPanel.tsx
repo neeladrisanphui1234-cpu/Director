@@ -26,6 +26,7 @@ import {
   type CameraShotPreset,
   DOCTRINE_OPTIONS,
   STARTER_BATTLES,
+  parseStageScriptToSandbox,
   type SandboxConfig,
   type SandboxItemTeam,
   type SandboxPlacementItem,
@@ -165,6 +166,9 @@ export const StageLabPanel: React.FC<{
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [battleOutcome, setBattleOutcome] = useState<string>('');
   const [showBuilder, setShowBuilder] = useState<boolean>(true);
+  const [showPasteScript, setShowPasteScript] = useState<boolean>(false);
+  const [scriptText, setScriptText] = useState<string>('');
+  const [scriptError, setScriptError] = useState<string>('');
   const nextUidRef = useRef<number>(1);
 
   const eraCounts = useMemo(() => {
@@ -981,6 +985,21 @@ export const StageLabPanel: React.FC<{
     }));
   };
 
+  const handleRunPastedScript = () => {
+    const res = parseStageScriptToSandbox(scriptText);
+    if (res.error || !res.config) {
+      setScriptError(res.error ?? 'Failed to parse script.');
+      return;
+    }
+    setScriptError(res.warnings ? res.warnings.join(' · ') : '');
+    setSandbox(cloneSandboxConfig(res.config));
+    setCameraPreset('auto');
+    localTRef.current = 0;
+    setScrubSec(0);
+    setPlaying(true);
+    setShowPasteScript(false);
+  };
+
   const loadStarter = (idx: number) => {
     setSandbox(cloneSandboxConfig(STARTER_BATTLES[idx]));
     setCameraPreset('auto');
@@ -1071,28 +1090,20 @@ export const StageLabPanel: React.FC<{
         <div className="flex flex-wrap items-center gap-1.5">
           {mode === 'sandbox' ? (
             <>
-              <button
-                type="button"
-                onClick={() => loadStarter(0)}
-                className={`text-[11px] font-medium px-2 py-1 rounded border transition ${
-                  sandbox.id === STARTER_BATTLES[0].id
-                    ? 'bg-emerald-600/30 text-emerald-200 border-emerald-500/60'
-                    : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
-                }`}
-              >
-                Tank vs Bunker
-              </button>
-              <button
-                type="button"
-                onClick={() => loadStarter(1)}
-                className={`text-[11px] font-medium px-2 py-1 rounded border transition ${
-                  sandbox.id === STARTER_BATTLES[1].id
-                    ? 'bg-amber-600/30 text-amber-200 border-amber-500/60'
-                    : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
-                }`}
-              >
-                AI Data-Center Raid
-              </button>
+              {STARTER_BATTLES.map((battle, idx) => (
+                <button
+                  key={battle.id}
+                  type="button"
+                  onClick={() => loadStarter(idx)}
+                  className={`text-[11px] font-medium px-2 py-1 rounded border transition ${
+                    sandbox.id === battle.id
+                      ? 'bg-emerald-600/30 text-emerald-200 border-emerald-500/60'
+                      : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                  }`}
+                >
+                  {battle.title}
+                </button>
+              ))}
               <button
                 type="button"
                 onClick={() => setShowBuilder((v) => !v)}
@@ -1117,6 +1128,16 @@ export const StageLabPanel: React.FC<{
                     ? 'Copy Failed'
                     : 'Copy Stage JSON'}
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setScriptError('');
+                  setShowPasteScript((v) => !v);
+                }}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded border bg-indigo-700 text-white border-indigo-500 hover:bg-indigo-600 transition"
+              >
+                {showPasteScript ? 'Close Script' : 'Paste & Run'}
+              </button>
             </>
           ) : (
             <button
@@ -1130,6 +1151,27 @@ export const StageLabPanel: React.FC<{
             >
               {blastDemo ? '■ Exit Blast Demo' : '▶ Test Blast Demo'}
             </button>
+          )}
+          {mode === 'sandbox' && showPasteScript && (
+            <div className="w-full mt-2 p-2 rounded bg-slate-900/95 border border-indigo-500/50 flex flex-col gap-1.5">
+              <textarea
+                value={scriptText}
+                onChange={(e) => setScriptText(e.target.value)}
+                placeholder="Paste StageSpec v1.0 JSON or SandboxConfig JSON here..."
+                rows={4}
+                className="w-full text-[11px] font-mono bg-slate-950 text-slate-100 border border-slate-700 rounded p-2 focus:outline-none focus:border-indigo-400"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] text-amber-300 truncate">{scriptError}</span>
+                <button
+                  type="button"
+                  onClick={handleRunPastedScript}
+                  className="text-[11px] font-semibold px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400 shrink-0"
+                >
+                  ▶ Run Script
+                </button>
+              </div>
+            </div>
           )}
           {externalSafeZone === undefined && (
             <button
