@@ -7,9 +7,31 @@
  */
 
 import * as THREE from 'three';
-import { detHash01, evalBounceBallistic, type Vec3 } from './dioramaCollisionAndPhysics';
+import {
+  type TerrainHeightKind,
+  type Vec3,
+  detHash01,
+  evalBounceBallistic,
+} from './dioramaCollisionAndPhysics';
 
 export type ImpactSurfaceKind = 'sand' | 'dirt' | 'snow' | 'concrete' | 'metal' | 'water';
+
+/** Map every diorama terrain kind strictly to its matching physical impact surface FX. */
+export function resolveSurfaceForTerrain(terrain: TerrainHeightKind): ImpactSurfaceKind {
+  switch (terrain) {
+    case 'desert_dunes':
+      return 'sand';
+    case 'muddy_plains':
+      return 'dirt';
+    case 'snow_ridges':
+      return 'snow';
+    case 'ocean':
+      return 'water';
+    case 'runway_tarmac':
+    case 'orbital_earth':
+      return 'concrete';
+  }
+}
 
 export interface BreakableDebrisRig {
   group: THREE.Group;
@@ -137,7 +159,7 @@ export interface SurfaceCraterDecal {
   dispose: () => void;
 }
 
-/** Persistent artillery/bomb ground crater decal (sand/snow/dirt/concrete) with polygonOffset. */
+/** Persistent artillery/bomb ground crater decal (sand/snow/dirt/concrete/water) with polygonOffset. */
 export function createGroundCrater(
   surface: ImpactSurfaceKind,
   radius = 1.65,
@@ -145,8 +167,19 @@ export function createGroundCrater(
 ): SurfaceCraterDecal {
   const group = new THREE.Group();
   const rimColor =
-    surface === 'snow' ? 0xcfdbe6 : surface === 'sand' ? 0xa3875c : 0x3b3630;
-  const pitColor = surface === 'concrete' ? 0x1c2026 : 0x141210;
+    surface === 'snow'
+      ? 0xcfdbe6
+      : surface === 'sand'
+        ? 0xa3875c
+        : surface === 'water'
+          ? 0xdff6ff
+          : 0x3b3630;
+  const pitColor =
+    surface === 'concrete'
+      ? 0x1c2026
+      : surface === 'water'
+        ? 0x0c4a6e
+        : 0x141210;
 
   const pitGeo = new THREE.CircleGeometry(radius * 0.72, 18);
   pitGeo.rotateX(-Math.PI / 2);
@@ -188,57 +221,151 @@ export function createGroundCrater(
   };
 }
 
+export interface BulletPuffParticleMeta {
+  dir: Vec3;
+  gravity: number;
+  baseScale: number;
+  growScale: number;
+  isSpark: boolean;
+  isClod: boolean;
+}
+
 export interface BulletPuffRig {
+  surface: ImpactSurfaceKind;
   group: THREE.Group;
   puffs: THREE.Mesh[];
   dirs: Vec3[];
+  meta: BulletPuffParticleMeta[];
   dispose: () => void;
 }
 
-/** Deterministic bullet/shell surface hit dust puff (IGI/Max Payne feedback). */
+/**
+ * Deterministic terrain-matched bullet/shell surface impact burst:
+ *  - `sand` (desert): tall sunlit tan sand plumes
+ *  - `dirt` (trench/plains): heavy dark mud clods + earthy dust puffs
+ *  - `concrete` (urban/runway): cool grey dust clouds + bright amber sparks
+ *  - `water` (ocean/strait): crisp white-cyan splash plumes + droplets
+ *  - `snow` (arctic): lofty bright icy snow puffs
+ *  - `metal`: tight fast amber ricochet sparks
+ */
 export function createSurfaceHitPuff(
   surface: ImpactSurfaceKind,
   seed = 7,
-  count = 6,
+  count = 8,
 ): BulletPuffRig {
-  const color =
+  const group = new THREE.Group();
+  group.userData.excludeFromBounds = true;
+
+  const primaryColor =
     surface === 'snow'
-      ? 0xeef5fb
+      ? 0xf0f7fc
       : surface === 'sand'
-        ? 0xd6b788
+        ? 0xd9bc8c
         : surface === 'metal'
           ? 0xffd166
           : surface === 'water'
             ? 0xbae6fd
-            : 0x8b857c;
+            : surface === 'concrete'
+              ? 0x949ba3
+              : 0x6b5642;
 
-  const group = new THREE.Group();
-  const geo = new THREE.DodecahedronGeometry(surface === 'metal' ? 0.09 : 0.22, 0);
-  const mat = new THREE.MeshBasicMaterial({
-    color,
+  const secondaryColor =
+    surface === 'concrete'
+      ? 0xffbe55 // amber sparks
+      : surface === 'dirt'
+        ? 0x3b2c1e // dark mud clods
+        : surface === 'water'
+          ? 0xf0f9ff // sea foam spray
+          : surface === 'sand'
+            ? 0xb5915b // deeper sand grit
+            : surface === 'snow'
+              ? 0xc8dff0 // ice crystal puffs
+              : 0xff7b29; // hot metal spark
+
+  const primaryGeo =
+    surface === 'metal'
+      ? new THREE.DodecahedronGeometry(0.08, 0)
+      : new THREE.DodecahedronGeometry(surface === 'sand' ? 0.25 : 0.22, 0);
+  const secondaryGeo =
+    surface === 'concrete' || surface === 'metal'
+      ? new THREE.BoxGeometry(0.07, 0.07, 0.22)
+      : surface === 'dirt'
+        ? new THREE.BoxGeometry(0.16, 0.14, 0.16)
+        : new THREE.DodecahedronGeometry(0.14, 0);
+
+  const primaryMat = new THREE.MeshBasicMaterial({
+    color: primaryColor,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.92,
     depthWrite: false,
   });
+  const secondaryMat = new THREE.MeshBasicMaterial({
+    color: secondaryColor,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+  });
+
   const puffs: THREE.Mesh[] = [];
   const dirs: Vec3[] = [];
+  const meta: BulletPuffParticleMeta[] = [];
 
   for (let i = 0; i < count; i++) {
-    const a = detHash01(seed + i * 4.3) * Math.PI * 2;
-    const sp = 1.6 + detHash01(seed + i * 8.9) * 2.8;
-    dirs.push({ x: Math.cos(a) * sp, y: 2.2 + detHash01(seed + i * 2.1) * 3.1, z: Math.sin(a) * sp });
-    const m = new THREE.Mesh(geo, mat);
+    const h1 = detHash01(seed + i * 4.3);
+    const h2 = detHash01(seed + i * 8.9);
+    const h3 = detHash01(seed + i * 2.1);
+    const a = h1 * Math.PI * 2;
+    const isSecondary = i >= Math.floor(count * 0.5);
+    const isSpark = isSecondary && (surface === 'concrete' || surface === 'metal');
+    const isClod = isSecondary && surface === 'dirt';
+
+    const sp = isSpark
+      ? 3.8 + h2 * 4.8
+      : surface === 'sand' || surface === 'water'
+        ? 1.1 + h2 * 2.2
+        : 1.6 + h2 * 2.8;
+    const up =
+      surface === 'sand'
+        ? 4.4 + h3 * 3.8
+        : surface === 'water'
+          ? 4.8 + h3 * 4.1
+          : surface === 'snow'
+            ? 3.1 + h3 * 2.9
+            : isSpark
+              ? 2.8 + h3 * 3.9
+              : isClod
+                ? 3.6 + h3 * 3.2
+                : 2.2 + h3 * 2.6;
+
+    const dir: Vec3 = { x: Math.cos(a) * sp, y: up, z: Math.sin(a) * sp };
+    dirs.push(dir);
+    meta.push({
+      dir,
+      gravity: isSpark ? 8.5 : isClod ? 13.5 : surface === 'water' ? 11.2 : surface === 'snow' ? 4.2 : 6.4,
+      baseScale: isSpark ? 0.95 : isClod ? 0.85 : 0.55,
+      growScale: isSpark ? 0.15 : isClod ? 0.35 : surface === 'sand' ? 2.4 : surface === 'water' ? 2.1 : 1.85,
+      isSpark,
+      isClod,
+    });
+
+    const m = new THREE.Mesh(isSecondary ? secondaryGeo : primaryGeo, isSecondary ? secondaryMat : primaryMat);
+    m.visible = false;
+    m.userData.excludeFromBounds = true;
     group.add(m);
     puffs.push(m);
   }
 
   return {
+    surface,
     group,
     puffs,
     dirs,
+    meta,
     dispose: () => {
-      geo.dispose();
-      mat.dispose();
+      primaryGeo.dispose();
+      secondaryGeo.dispose();
+      primaryMat.dispose();
+      secondaryMat.dispose();
     },
   };
 }
@@ -247,7 +374,7 @@ export function updateSurfaceHitPuff(
   rig: BulletPuffRig,
   localT: number,
   hitSec: number,
-  durSec = 0.55,
+  durSec = 0.72,
 ): void {
   const dt = localT - hitSec;
   if (dt < 0 || dt > durSec) {
@@ -256,11 +383,27 @@ export function updateSurfaceHitPuff(
   }
   rig.group.visible = true;
   const u = dt / durSec;
+  const fade = Math.max(0, 1 - u);
+
   for (let i = 0; i < rig.puffs.length; i++) {
     const p = rig.puffs[i];
-    const d = rig.dirs[i];
-    p.position.set(d.x * dt, Math.max(0.05, d.y * dt - 4.8 * dt * dt), d.z * dt);
-    p.scale.setScalar(0.5 + u * 1.9);
-    (p.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - u);
+    const m = rig.meta[i];
+    const d = m ? m.dir : rig.dirs[i];
+    const grav = m ? m.gravity : 9.6;
+    const py = Math.max(0.05, d.y * dt - 0.5 * grav * dt * dt);
+    p.visible = true;
+    p.position.set(d.x * dt, py, d.z * dt);
+    if (m?.isSpark) {
+      const vy = d.y - grav * dt;
+      p.rotation.set(Math.atan2(vy, Math.hypot(d.x, d.z)), Math.atan2(d.x, d.z), 0);
+      p.scale.setScalar(m.baseScale * fade);
+    } else if (m?.isClod) {
+      p.rotation.set(dt * 8.5 + i, dt * 6.2, dt * 4.4);
+      p.scale.setScalar(m.baseScale + u * m.growScale);
+    } else {
+      p.scale.setScalar((m?.baseScale ?? 0.5) + u * (m?.growScale ?? 1.9));
+    }
+    const mat = p.material as THREE.MeshBasicMaterial;
+    mat.opacity = fade * (m?.isSpark ? 1.0 : 0.9);
   }
 }
