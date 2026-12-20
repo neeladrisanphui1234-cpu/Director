@@ -7,6 +7,16 @@ import {
   Vec3Tuple,
 } from './dioramaSeaAssets';
 import type { GroundAssetRefs } from './dioramaGroundAssets';
+import {
+  createBarrelFxRig,
+  createContactShadowPad,
+  createWhipAntenna,
+  evalChassisSuspension,
+  evalFiringCycle,
+  evalWheelSpin,
+  evalWhipAntennaSway,
+  makeCelToonMaterial,
+} from './dioramaMotionRig';
 
 export type GroundExpKind =
   | 'ifv_tracked'
@@ -34,12 +44,12 @@ export interface GroundExpResult {
 export const disposeGroundExpGroup = disposeSeaAssetGroup;
 
 interface GroundExpMats {
-  hull: THREE.MeshStandardMaterial;
-  hullLight: THREE.MeshStandardMaterial;
-  deck: THREE.MeshStandardMaterial;
-  accent: THREE.MeshStandardMaterial;
-  viewport: THREE.MeshStandardMaterial;
-  rubber: THREE.MeshStandardMaterial;
+  hull: THREE.MeshToonMaterial;
+  hullLight: THREE.MeshToonMaterial;
+  deck: THREE.MeshToonMaterial;
+  accent: THREE.MeshToonMaterial;
+  viewport: THREE.MeshToonMaterial;
+  rubber: THREE.MeshToonMaterial;
   headlight: THREE.MeshBasicMaterial;
   brakeLight: THREE.MeshBasicMaterial;
   beacon: THREE.MeshBasicMaterial;
@@ -49,58 +59,30 @@ interface GroundExpMats {
 function createMaterials(camo: CamoPresetId): GroundExpMats {
   const palette = resolveCamoPalette(camo);
   const hullColor = new THREE.Color(palette.hull);
-  const hullLightColor = hullColor.clone().lerp(new THREE.Color(0xffffff), 0.14);
+  const hullLightColor = hullColor.clone().lerp(new THREE.Color(0xffffff), 0.16);
   const deckColor = new THREE.Color(palette.deck);
   const accentColor = new THREE.Color(palette.accent);
 
   return {
-    hull: new THREE.MeshStandardMaterial({
-      color: hullColor,
-      roughness: 0.82,
-      metalness: 0.12,
-      flatShading: true,
-    }),
-    hullLight: new THREE.MeshStandardMaterial({
-      color: hullLightColor,
-      roughness: 0.78,
-      metalness: 0.12,
-      flatShading: true,
-    }),
-    deck: new THREE.MeshStandardMaterial({
-      color: deckColor,
-      roughness: 0.86,
-      metalness: 0.1,
-      flatShading: true,
-    }),
-    accent: new THREE.MeshStandardMaterial({
-      color: accentColor,
+    hull: makeCelToonMaterial(hullColor),
+    hullLight: makeCelToonMaterial(hullLightColor),
+    deck: makeCelToonMaterial(deckColor),
+    accent: makeCelToonMaterial(accentColor, {
       emissive: accentColor,
-      emissiveIntensity: 0.16,
-      roughness: 0.6,
-      metalness: 0.14,
-      flatShading: true,
+      emissiveIntensity: 0.18,
     }),
-    viewport: new THREE.MeshStandardMaterial({
-      color: 0x0c1824,
+    viewport: makeCelToonMaterial(0x0c1824, {
       emissive: 0x10283d,
-      emissiveIntensity: 0.28,
-      roughness: 0.26,
-      metalness: 0.42,
-      flatShading: true,
+      emissiveIntensity: 0.3,
     }),
-    rubber: new THREE.MeshStandardMaterial({
-      color: 0x1a2026,
-      roughness: 0.92,
-      metalness: 0.05,
-      flatShading: true,
-    }),
+    rubber: makeCelToonMaterial(0x1a2026),
     headlight: new THREE.MeshBasicMaterial({ color: 0xffe8b0 }),
     brakeLight: new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
     beacon: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
     inkEdges: new THREE.LineBasicMaterial({
       color: DIORAMA_INK_HEX,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.94,
     }),
   };
 }
@@ -127,8 +109,11 @@ function addOutlinedMesh(
   thresholdAngle = 22,
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   const edgesGeo = new THREE.EdgesGeometry(geometry, thresholdAngle);
   const edges = new THREE.LineSegments(edgesGeo, edgeMaterial);
+  edges.userData.excludeFromBounds = true;
   mesh.add(edges);
   parent.add(mesh);
   return mesh;
@@ -163,7 +148,7 @@ function addTrackedChassis(
   mats: GroundExpMats,
   lengthScale = 1.0,
   widthOffset = 0.74,
-): void {
+): THREE.Group[] {
   const trackProfile: [number, number][] = [
     [-1.72 * lengthScale, 0.22],
     [-1.48 * lengthScale, 0.0],
@@ -187,6 +172,8 @@ function addTrackedChassis(
   );
   const wheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.36, 10);
   wheelGeo.rotateX(Math.PI / 2);
+  const lugGeo = new THREE.BoxGeometry(0.28, 0.06, 0.39);
+  const wheels: THREE.Group[] = [];
 
   for (const signZ of [-1, 1] as const) {
     const track = addOutlinedMesh(group, trackGeo, mats.rubber, mats.inkEdges, 24);
@@ -196,10 +183,15 @@ function addTrackedChassis(
     skirt.position.set(0, 0, signZ * (widthOffset + 0.19));
 
     for (let w = -2; w <= 2; w++) {
-      const wheel = addOutlinedMesh(group, wheelGeo, mats.hullLight, mats.inkEdges, 28);
-      wheel.position.set(w * 0.64 * lengthScale, 0.23, signZ * widthOffset);
+      const wg = new THREE.Group();
+      wg.position.set(w * 0.64 * lengthScale, 0.23, signZ * widthOffset);
+      addOutlinedMesh(wg, wheelGeo, mats.hullLight, mats.inkEdges, 28);
+      addOutlinedMesh(wg, lugGeo, mats.deck, mats.inkEdges, 28);
+      group.add(wg);
+      wheels.push(wg);
     }
   }
+  return wheels;
 }
 
 /**
@@ -211,13 +203,18 @@ export function createIfvTracked(camo: CamoPresetId = 'olive_drab'): GroundExpRe
   const mats = createMaterials(camo);
   const group = new THREE.Group();
 
-  addTrackedChassis(group, mats, 0.96, 0.74);
+  group.add(createContactShadowPad(4.45, 2.55, 0.54));
+
+  const roadWheels = addTrackedChassis(group, mats, 0.96, 0.74);
+
+  const chassisPivot = new THREE.Group();
+  group.add(chassisPivot);
 
   // Segmented hull side-skirt armor panels along port & starboard tracks
   const ifvSkirtGeo = new THREE.BoxGeometry(0.62, 0.28, 0.07);
   for (const signZ of [-1, 1] as const) {
     for (let s = 0; s < 5; s++) {
-      const panel = addOutlinedMesh(group, ifvSkirtGeo, mats.deck, mats.inkEdges, 22);
+      const panel = addOutlinedMesh(chassisPivot, ifvSkirtGeo, mats.deck, mats.inkEdges, 22);
       panel.position.set(-1.32 + s * 0.68, 0.56, signZ * 0.98);
     }
   }
@@ -235,21 +232,21 @@ export function createIfvTracked(camo: CamoPresetId = 'olive_drab'): GroundExpRe
     1.16,
     true,
   );
-  addOutlinedMesh(group, hullGeo, mats.hull, mats.inkEdges, 22);
+  addOutlinedMesh(chassisPivot, hullGeo, mats.hull, mats.inkEdges, 22);
 
   // Driver periscope bay + trim vane
   const driverHoodGeo = new THREE.BoxGeometry(0.46, 0.16, 0.44);
-  const driverHood = addOutlinedMesh(group, driverHoodGeo, mats.hullLight, mats.inkEdges);
+  const driverHood = addOutlinedMesh(chassisPivot, driverHoodGeo, mats.hullLight, mats.inkEdges);
   driverHood.position.set(0.95, 1.02, 0.3);
 
   const visorGeo = new THREE.BoxGeometry(0.1, 0.11, 0.34);
   const visor = new THREE.Mesh(visorGeo, mats.viewport);
   visor.position.set(1.18, 1.03, 0.3);
-  group.add(visor);
+  chassisPivot.add(visor);
 
   // Rear troop ramp door (-X)
   const rampGeo = new THREE.BoxGeometry(0.12, 0.62, 0.88);
-  const ramp = addOutlinedMesh(group, rampGeo, mats.deck, mats.inkEdges);
+  const ramp = addOutlinedMesh(chassisPivot, rampGeo, mats.deck, mats.inkEdges);
   ramp.position.set(-1.68, 0.68, 0);
 
   // Headlights + rear amber taillights
@@ -259,13 +256,13 @@ export function createIfvTracked(camo: CamoPresetId = 'olive_drab'): GroundExpRe
     hl.position.set(1.86, 0.74, sz);
     const bl = new THREE.Mesh(hlGeo, mats.brakeLight);
     bl.position.set(-1.7, 0.82, sz);
-    group.add(hl, bl);
+    chassisPivot.add(hl, bl);
   }
 
   // Rotating IFV turret + autocannon + side ATGM pod
   const turret = new THREE.Group();
   turret.position.set(-0.08, 1.08, 0);
-  group.add(turret);
+  chassisPivot.add(turret);
 
   const turretBodyGeo = createSideExtrude(
     [
@@ -295,10 +292,8 @@ export function createIfvTracked(camo: CamoPresetId = 'olive_drab'): GroundExpRe
   const bustle = addOutlinedMesh(turret, bustleGeo, mats.deck, mats.inkEdges);
   bustle.position.set(-0.82, 0.26, 0);
 
-  const whipGeo = new THREE.CylinderGeometry(0.012, 0.018, 1.28, 5);
-  const whip = new THREE.Mesh(whipGeo, mats.deck);
-  whip.position.set(-0.62, 0.96, -0.28);
-  whip.rotation.z = 0.14;
+  const whip = createWhipAntenna(1.28, mats.deck, 0xf5b041);
+  whip.position.set(-0.62, 0.46, -0.28);
   turret.add(whip);
 
   // Twin-tube ATGM pod mounted on turret starboard flank (+Z)
@@ -337,11 +332,26 @@ export function createIfvTracked(camo: CamoPresetId = 'olive_drab'): GroundExpRe
   weaponAnchor.position.set(1.54, 0, 0);
   recoilNode.add(weaponAnchor);
 
+  const barrelFx = createBarrelFxRig(weaponAnchor, 0.72, 0xffd166);
+
   const update = (t: number) => {
+    const susp = evalChassisSuspension(t, 0.9, 1.0);
+    const fire = evalFiringCycle(t, 0.36, 0.0, 0.12, 0.11);
+    const sway = evalWhipAntennaSway(t, 0.9, 0.15);
+    const spin = evalWheelSpin(t, 2.5, 0.22);
+
+    chassisPivot.position.y = susp.bounceY;
+    chassisPivot.rotation.z = susp.pitchZ + fire.recoilOffset * 0.04;
+    chassisPivot.rotation.x = susp.rollX;
+
     turret.rotation.y = Math.sin(t * 0.72) * 0.32;
     barrel.rotation.z = 0.08 + Math.sin(t * 1.15) * 0.07;
-    const burst = Math.max(0, Math.sin(t * 18.0));
-    recoilNode.position.x = -0.09 * Math.pow(burst, 4);
+    recoilNode.position.x = -fire.recoilOffset;
+    barrelFx.update(fire);
+
+    whip.rotation.z = sway.rotZ;
+    whip.rotation.x = sway.rotX;
+    for (let i = 0; i < roadWheels.length; i++) roadWheels[i].rotation.z = spin;
   };
   update(0);
 
@@ -371,7 +381,12 @@ export function createSamLauncher(camo: CamoPresetId = 'olive_drab'): GroundExpR
   const mats = createMaterials(camo);
   const group = new THREE.Group();
 
-  addTrackedChassis(group, mats, 1.04, 0.78);
+  group.add(createContactShadowPad(4.65, 2.65, 0.54));
+
+  const roadWheels = addTrackedChassis(group, mats, 1.04, 0.78);
+
+  const chassisPivot = new THREE.Group();
+  group.add(chassisPivot);
 
   // Armored carrier chassis
   const hullGeo = createSideExtrude(
@@ -385,12 +400,12 @@ export function createSamLauncher(camo: CamoPresetId = 'olive_drab'): GroundExpR
     1.24,
     true,
   );
-  addOutlinedMesh(group, hullGeo, mats.hull, mats.inkEdges, 22);
+  addOutlinedMesh(chassisPivot, hullGeo, mats.hull, mats.inkEdges, 22);
 
   // Forward armored crew visor
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.92), mats.viewport);
   visor.position.set(1.86, 0.84, 0);
-  group.add(visor);
+  chassisPivot.add(visor);
 
   const hlGeo = new THREE.BoxGeometry(0.08, 0.1, 0.14);
   for (const sz of [-0.48, 0.48]) {
@@ -398,13 +413,13 @@ export function createSamLauncher(camo: CamoPresetId = 'olive_drab'): GroundExpR
     hl.position.set(1.94, 0.64, sz);
     const bl = new THREE.Mesh(hlGeo, mats.brakeLight);
     bl.position.set(-1.84, 0.78, sz);
-    group.add(hl, bl);
+    chassisPivot.add(hl, bl);
   }
 
   // Rotating SAM Launcher Turret
   const turret = new THREE.Group();
   turret.position.set(-0.22, 1.0, 0);
-  group.add(turret);
+  chassisPivot.add(turret);
 
   const baseRingGeo = new THREE.CylinderGeometry(0.66, 0.74, 0.24, 10);
   addOutlinedMesh(turret, baseRingGeo, mats.deck, mats.inkEdges, 24);
@@ -454,10 +469,29 @@ export function createSamLauncher(camo: CamoPresetId = 'olive_drab'): GroundExpR
   weaponAnchor.position.set(1.66, 0.26, 0);
   barrel.add(weaponAnchor);
 
+  const whip = createWhipAntenna(1.15, mats.deck, 0x38bdf8);
+  whip.position.set(-0.48, 0.56, -0.42);
+  turret.add(whip);
+
+  const launchFx = createBarrelFxRig(weaponAnchor, 0.95, 0xffaa33);
+
   const update = (t: number) => {
+    const susp = evalChassisSuspension(t, 1.8, 0.72);
+    const fire = evalFiringCycle(t, 3.2, 0.8, 0.08, 0.34);
+    const sway = evalWhipAntennaSway(t, 1.8, 0.11);
+    const spin = evalWheelSpin(t, 1.5, 0.22);
+
+    chassisPivot.position.y = susp.bounceY;
+    chassisPivot.rotation.z = susp.pitchZ;
+    chassisPivot.rotation.x = susp.rollX;
+
     turret.rotation.y = Math.sin(t * 0.55) * 0.42;
     barrel.rotation.z = 0.46 + Math.sin(t * 0.85) * 0.16;
     dishNode.rotation.y = Math.sin(t * 2.2) * 0.35;
+    launchFx.update(fire);
+    whip.rotation.z = sway.rotZ;
+    whip.rotation.x = sway.rotX;
+    for (let i = 0; i < roadWheels.length; i++) roadWheels[i].rotation.z = spin;
   };
   update(0);
 
@@ -609,7 +643,12 @@ export function createAirDefenseSpaag(camo: CamoPresetId = 'urban_grey'): Ground
   const mats = createMaterials(camo);
   const group = new THREE.Group();
 
-  addTrackedChassis(group, mats, 0.96, 0.76);
+  group.add(createContactShadowPad(4.45, 2.65, 0.54));
+
+  const roadWheels = addTrackedChassis(group, mats, 0.96, 0.76);
+
+  const chassisPivot = new THREE.Group();
+  group.add(chassisPivot);
 
   // Low armored SPAAG hull
   const hullGeo = createSideExtrude(
@@ -623,11 +662,11 @@ export function createAirDefenseSpaag(camo: CamoPresetId = 'urban_grey'): Ground
     1.22,
     true,
   );
-  addOutlinedMesh(group, hullGeo, mats.hull, mats.inkEdges, 22);
+  addOutlinedMesh(chassisPivot, hullGeo, mats.hull, mats.inkEdges, 22);
 
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.72), mats.viewport);
   visor.position.set(1.66, 0.8, 0);
-  group.add(visor);
+  chassisPivot.add(visor);
 
   const hlGeo = new THREE.BoxGeometry(0.08, 0.1, 0.14);
   for (const sz of [-0.46, 0.46]) {
@@ -635,13 +674,13 @@ export function createAirDefenseSpaag(camo: CamoPresetId = 'urban_grey'): Ground
     hl.position.set(1.78, 0.64, sz);
     const bl = new THREE.Mesh(hlGeo, mats.brakeLight);
     bl.position.set(-1.7, 0.76, sz);
-    group.add(hl, bl);
+    chassisPivot.add(hl, bl);
   }
 
   // Wide SPAAG turret
   const turret = new THREE.Group();
   turret.position.set(-0.08, 0.96, 0);
-  group.add(turret);
+  chassisPivot.add(turret);
 
   const turretGeo = createSideExtrude(
     [
@@ -706,12 +745,39 @@ export function createAirDefenseSpaag(camo: CamoPresetId = 'urban_grey'): Ground
   weaponAnchor.position.set(1.62, 0, 0);
   recoilNode.add(weaponAnchor);
 
+  const muzzleL = new THREE.Object3D();
+  muzzleL.position.set(1.62, 0, -0.66);
+  recoilNode.add(muzzleL);
+  const muzzleR = new THREE.Object3D();
+  muzzleR.position.set(1.62, 0, 0.66);
+  recoilNode.add(muzzleR);
+  const fxL = createBarrelFxRig(muzzleL, 0.62, 0xffc857);
+  const fxR = createBarrelFxRig(muzzleR, 0.62, 0xffc857);
+
+  const whip = createWhipAntenna(1.18, mats.deck, 0xf5b041);
+  whip.position.set(-0.62, 0.56, -0.45);
+  turret.add(whip);
+
   const update = (t: number) => {
+    const susp = evalChassisSuspension(t, 2.7, 0.9);
+    const fireL = evalFiringCycle(t, 0.24, 0.0, 0.09, 0.09);
+    const fireR = evalFiringCycle(t, 0.24, 0.12, 0.09, 0.09);
+    const sway = evalWhipAntennaSway(t, 2.7, 0.13);
+    const spin = evalWheelSpin(t, 2.1, 0.22);
+
+    chassisPivot.position.y = susp.bounceY;
+    chassisPivot.rotation.z = susp.pitchZ + (fireL.recoilOffset + fireR.recoilOffset) * 0.02;
+    chassisPivot.rotation.x = susp.rollX;
+
     dishNode.rotation.y = t * 3.8;
     turret.rotation.y = Math.sin(t * 0.95) * 0.55;
     barrel.rotation.z = 0.52 + Math.sin(t * 1.4) * 0.24;
-    const rapid = Math.max(0, Math.sin(t * 28.0));
-    recoilNode.position.x = -0.075 * rapid;
+    recoilNode.position.x = -Math.max(fireL.recoilOffset, fireR.recoilOffset);
+    fxL.update(fireL);
+    fxR.update(fireR);
+    whip.rotation.z = sway.rotZ;
+    whip.rotation.x = sway.rotX;
+    for (let i = 0; i < roadWheels.length; i++) roadWheels[i].rotation.z = spin;
   };
   update(0);
 
@@ -739,6 +805,8 @@ export function createAirDefenseSpaag(camo: CamoPresetId = 'urban_grey'): Ground
 export function createSupplyConvoyTruck(camo: CamoPresetId = 'olive_drab'): GroundExpResult {
   const mats = createMaterials(camo);
   const group = new THREE.Group();
+
+  group.add(createContactShadowPad(5.45, 2.55, 0.5));
 
   // Chassis ladder rails
   const frame = addOutlinedMesh(
@@ -884,26 +952,25 @@ export function createBallisticMissileTel(camo: CamoPresetId = 'olive_drab'): Gr
   const mats = createMaterials(camo);
   const group = new THREE.Group();
 
-  // Heavy 8x8 spine chassis
-  const chassis = addOutlinedMesh(
-    group,
-    new THREE.BoxGeometry(6.1, 0.34, 1.62),
-    mats.deck,
-    mats.inkEdges,
-  );
-  chassis.position.set(-0.05, 0.68, 0);
+  // Heavy elongated contact shadow pad under 8x8 TEL
+  group.add(createContactShadowPad(7.1, 3.0, 0.58));
 
-  // 8 large off-road tires flush at y = 0 (radius = 0.42)
+  // 8 large spinning off-road tires flush at y = 0 (radius = 0.42)
   const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.34, 12);
   wheelGeo.rotateX(Math.PI / 2);
   const hubGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.37, 6);
   hubGeo.rotateX(Math.PI / 2);
+  const lugGeo = new THREE.BoxGeometry(0.38, 0.06, 0.39);
+  const wheels: THREE.Group[] = [];
   for (const ax of [2.15, 0.72, -0.88, -2.28]) {
     for (const sz of [-0.94, 0.94]) {
-      const wheel = addOutlinedMesh(group, wheelGeo, mats.rubber, mats.inkEdges, 26);
-      wheel.position.set(ax, 0.42, sz);
-      const hub = addOutlinedMesh(group, hubGeo, mats.hullLight, mats.inkEdges, 26);
-      hub.position.set(ax, 0.42, sz);
+      const wg = new THREE.Group();
+      wg.position.set(ax, 0.42, sz);
+      addOutlinedMesh(wg, wheelGeo, mats.rubber, mats.inkEdges, 26);
+      addOutlinedMesh(wg, hubGeo, mats.hullLight, mats.inkEdges, 26);
+      addOutlinedMesh(wg, lugGeo, mats.deck, mats.inkEdges, 26);
+      group.add(wg);
+      wheels.push(wg);
     }
   }
 
@@ -917,26 +984,61 @@ export function createBallisticMissileTel(camo: CamoPresetId = 'olive_drab'): Gr
     pad.position.set(-2.6, 0.04, sz);
   }
 
-  // Split twin forward armored cabs (+X) framing the missile nose bay
-  const cabGeo = new THREE.BoxGeometry(1.62, 0.98, 0.68);
-  const winGeo = new THREE.BoxGeometry(0.08, 0.26, 0.52);
-  for (const sz of [-0.56, 0.56]) {
-    const cab = addOutlinedMesh(group, cabGeo, mats.hull, mats.inkEdges);
-    cab.position.set(2.22, 1.24, sz);
-    const win = new THREE.Mesh(winGeo, mats.viewport);
-    win.position.set(3.04, 1.38, sz);
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.2), mats.headlight);
-    hl.position.set(3.04, 0.96, sz);
-    group.add(win, hl);
+  // Suspended heavy 8x8 spine chassis pivot
+  const chassisPivot = new THREE.Group();
+  group.add(chassisPivot);
+
+  const chassis = addOutlinedMesh(
+    chassisPivot,
+    new THREE.BoxGeometry(6.1, 0.34, 1.62),
+    mats.deck,
+    mats.inkEdges,
+  );
+  chassis.position.set(-0.05, 0.68, 0);
+
+  // Side armored equipment/generator pods between axles
+  const podGeo = new THREE.BoxGeometry(1.18, 0.42, 0.32);
+  for (const sz of [-0.98, 0.98]) {
+    const pod = addOutlinedMesh(chassisPivot, podGeo, mats.hullLight, mats.inkEdges, 22);
+    pod.position.set(-0.08, 0.72, sz);
   }
 
+  // Split twin sloped ExtrudeGeometry armored cabs (+X) framing the missile nose bay
+  const slopedCabGeo = createSideExtrude(
+    [
+      [1.42, 0.76],
+      [3.04, 0.76],
+      [3.12, 1.18],
+      [2.82, 1.72],
+      [1.42, 1.72],
+    ],
+    0.66,
+    true,
+  );
+  const winGeo = new THREE.BoxGeometry(0.08, 0.28, 0.52);
+  for (const sz of [-0.56, 0.56]) {
+    const cab = addOutlinedMesh(chassisPivot, slopedCabGeo, mats.hull, mats.inkEdges, 22);
+    cab.position.set(0, 0, sz);
+    const win = new THREE.Mesh(winGeo, mats.viewport);
+    win.position.set(2.94, 1.44, sz);
+    win.rotation.z = 0.42;
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.2), mats.headlight);
+    hl.position.set(3.12, 0.96, sz);
+    chassisPivot.add(win, hl);
+  }
+
+  // Roof beacon + swaying whip antenna
   const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.18), mats.beacon);
   beacon.position.set(2.15, 1.8, -0.56);
-  group.add(beacon);
+  chassisPivot.add(beacon);
+
+  const whip = createWhipAntenna(1.36, mats.deck, 0xf5b041);
+  whip.position.set(1.62, 1.72, 0.56);
+  chassisPivot.add(whip);
 
   // Rear hinge trunnion cradle
   const trunnion = addOutlinedMesh(
-    group,
+    chassisPivot,
     new THREE.BoxGeometry(0.68, 0.72, 1.18),
     mats.deck,
     mats.inkEdges,
@@ -946,7 +1048,7 @@ export function createBallisticMissileTel(camo: CamoPresetId = 'olive_drab'): Gr
   // Raising/lowering missile launch canister pivot (`barrel`)
   const barrel = new THREE.Group();
   barrel.position.set(-2.35, 1.26, 0);
-  group.add(barrel);
+  chassisPivot.add(barrel);
 
   const tubeGeo = new THREE.CylinderGeometry(0.38, 0.4, 5.1, 10);
   tubeGeo.rotateZ(-Math.PI / 2);
@@ -961,18 +1063,39 @@ export function createBallisticMissileTel(camo: CamoPresetId = 'olive_drab'): Gr
     band.position.set(bx, 0.26, 0);
   }
 
-  const capGeo = new THREE.ConeGeometry(0.4, 0.56, 10);
+  // Tapered nose cap + rear exhaust bell collar
+  const capGeo = new THREE.ConeGeometry(0.4, 0.68, 10);
   capGeo.rotateZ(-Math.PI / 2);
   const cap = addOutlinedMesh(barrel, capGeo, mats.accent, mats.inkEdges, 24);
-  cap.position.set(5.2, 0.26, 0);
+  cap.position.set(5.26, 0.26, 0);
+
+  const nozzleGeo = new THREE.CylinderGeometry(0.44, 0.34, 0.32, 10);
+  nozzleGeo.rotateZ(-Math.PI / 2);
+  const nozzle = addOutlinedMesh(barrel, nozzleGeo, mats.deck, mats.inkEdges, 24);
+  nozzle.position.set(-0.24, 0.26, 0);
 
   const weaponAnchor = new THREE.Object3D();
-  weaponAnchor.position.set(5.48, 0.26, 0);
+  weaponAnchor.position.set(5.6, 0.26, 0);
   barrel.add(weaponAnchor);
+
+  const ignitionFx = createBarrelFxRig(weaponAnchor, 1.35, 0xffaa33);
 
   const update = (t: number) => {
     const lift = 0.5 - 0.5 * Math.cos(t * 0.72);
+    const susp = evalChassisSuspension(t, 3.1, 0.55);
+    const sway = evalWhipAntennaSway(t, 3.1, 0.12);
+    const spin = evalWheelSpin(t, 0.65, 0.42);
+    const fire = evalFiringCycle(t, 4.3, 1.1, 0.04, 0.38);
+
+    chassisPivot.position.y = susp.bounceY * 0.6;
+    chassisPivot.rotation.z = susp.pitchZ * 0.5;
+    chassisPivot.rotation.x = susp.rollX * 0.5;
+
     barrel.rotation.z = 0.08 + lift * 1.08;
+    ignitionFx.update(lift > 0.72 ? fire : { ...fire, muzzleScale: 0, smokeAlpha: 0 });
+    whip.rotation.z = sway.rotZ;
+    whip.rotation.x = sway.rotX;
+    for (let i = 0; i < wheels.length; i++) wheels[i].rotation.z = spin;
   };
   update(0);
 

@@ -1,25 +1,37 @@
 import * as THREE from 'three';
+import {
+  addCelMesh,
+  addCelPad,
+  addContactShadow,
+  addPlumpSandbag,
+  addPolishedWheels,
+  applyAircraftHover,
+  applyChassisSuspension,
+  createBarrelFxRig,
+  createBeveledBoxGeo,
+  createChamferPyramidGeo,
+  createRhomboidTrackPair,
+  createSideExtrudeProfile,
+  createStandardTrackPair,
+  createWhipAntenna,
+  disposePolishedGroup,
+  evalBeaconPulse,
+  evalFiringCycle,
+  evalTurretScan,
+  evalWhipAntennaSway,
+  makeDecalMat,
+  makeInkMat,
+  makeToonMat,
+} from './dioramaPolishKit';
 
 /**
- * Compute & Iron — Director v44 Additive Asset Pack (15 WW1 & WW2 Assets)
- *
- * Categories (5 each):
- *  - WW1 Western Front:
- *      ww1_trench_bay_duckboard, ww1_mark_v_rhomboid_tank, ww1_field_howitzer_18pdr,
- *      ww1_observation_periscope_post, ww1_biplane_sopwith
- *  - WW2 Atlantic Wall & Fortifications (Regelbau 612 ~9x9x5.1m proportions):
- *      ww2_regelbau_612_casemate, ww2_tobruk_mg_pit, ww2_dragons_teeth_row,
- *      ww2_flak_88_emplacement, ww2_belgian_gate_obstacle
- *  - WW2 Armor & Period Field Props:
- *      ww2_sherman_silhouette, ww2_halftrack_scout, ww2_bailey_bridge_span,
- *      ww2_ammo_crate_stack, ww2_field_radio_tent
+ * Compute & Iron — Director v44 Additive Asset Pack (15 WW1 & WW2 Assets — Polished Cel-Ink)
  *
  * Guardrails:
- *  - Pure f(t) deterministic animation (zero Math dot random)
- *  - +X forward, y = 0 flush
- *  - #0b1117 cel-ink outlines via EdgesGeometry
- *  - polygonOffset on ground pads/decals
- *  - Monumental low-angle flag ONLY on heavy/capital bunkers & armor
+ *  - Pure f(t) deterministic animation (zero Math.random())
+ *  - +X forward, y = 0 flush, #0b1117 cel-ink outlines, polygonOffset decals
+ *  - Crawling track loops on Mark V tank, Sherman, and Halftrack
+ *  - Sloped armor / concrete extrusions & plump stacked sandbags
  */
 
 export const V44_INK_HEX = 0x0b1117;
@@ -76,365 +88,586 @@ export interface V44AssetHandle {
 }
 
 interface MatSet {
-  hull: THREE.MeshStandardMaterial;
-  concrete: THREE.MeshStandardMaterial;
-  timber: THREE.MeshStandardMaterial;
-  dark: THREE.MeshStandardMaterial;
-  accent: THREE.MeshStandardMaterial;
-  emissive: THREE.MeshStandardMaterial;
-  decal: THREE.MeshStandardMaterial;
+  hull: THREE.MeshToonMaterial;
+  concrete: THREE.MeshToonMaterial;
+  timber: THREE.MeshToonMaterial;
+  dark: THREE.MeshToonMaterial;
+  trackAlt: THREE.MeshToonMaterial;
+  accent: THREE.MeshToonMaterial;
+  emissive: THREE.MeshToonMaterial;
+  decal: THREE.MeshToonMaterial;
   ink: THREE.LineBasicMaterial;
 }
 
 function makeMats(opts?: V44AssetOptions): MatSet {
-  const hullHex = opts?.hullHex ?? 0x5c614c; // WW2 olive drab default
-  const accentHex = opts?.accentHex ?? 0x8a826c;
+  const hullHex = opts?.hullHex ?? 0x5c614c;
+  const accentHex = opts?.accentHex ?? 0x938a72;
   const emissiveHex = opts?.emissiveHex ?? 0xfbbf24;
   const inkHex = opts?.inkHex ?? V44_INK_HEX;
-
   return {
-    hull: new THREE.MeshStandardMaterial({ color: hullHex, roughness: 0.78, metalness: 0.2 }),
-    concrete: new THREE.MeshStandardMaterial({ color: 0x767873, roughness: 0.92, metalness: 0.05 }),
-    timber: new THREE.MeshStandardMaterial({ color: 0x6b5139, roughness: 0.9, metalness: 0.04 }),
-    dark: new THREE.MeshStandardMaterial({ color: 0x262925, roughness: 0.85, metalness: 0.24 }),
-    accent: new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.65, metalness: 0.35 }),
-    emissive: new THREE.MeshStandardMaterial({
-      color: emissiveHex,
-      emissive: emissiveHex,
-      emissiveIntensity: 1.3,
-      roughness: 0.4,
-      metalness: 0.1,
-    }),
-    decal: new THREE.MeshStandardMaterial({
-      color: 0x3b352c,
-      roughness: 0.95,
-      metalness: 0.02,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -2,
-    }),
-    ink: new THREE.LineBasicMaterial({ color: inkHex, transparent: true, opacity: 0.88 }),
+    hull: makeToonMat(hullHex),
+    concrete: makeToonMat(0x7d807a),
+    timber: makeToonMat(0x70543a),
+    dark: makeToonMat(0x232622),
+    trackAlt: makeToonMat(0x41463e),
+    accent: makeToonMat(accentHex),
+    emissive: makeToonMat(emissiveHex, { emissive: emissiveHex, emissiveIntensity: 1.1 }),
+    decal: makeDecalMat(0x3a342b),
+    ink: makeInkMat(inkHex, 0.94),
   };
 }
 
-function addBox(
-  parent: THREE.Object3D,
-  geo: THREE.BufferGeometry,
-  mat: THREE.Material,
-  ink: THREE.LineBasicMaterial,
-  x = 0,
-  y = 0,
-  z = 0,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-  edgeDeg = 28
-): THREE.Mesh {
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(x, y, z);
-  mesh.rotation.set(rx, ry, rz);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, edgeDeg), ink));
-  parent.add(mesh);
-  return mesh;
-}
-
-function addPad(
-  parent: THREE.Object3D,
-  w: number,
-  d: number,
-  mat: THREE.Material,
-  ink: THREE.LineBasicMaterial
-): THREE.Mesh {
-  return addBox(parent, new THREE.BoxGeometry(w, 0.03, d), mat, ink, 0, 0.015, 0, 0, 0, 0, 45);
-}
-
-function disposeGroup(group: THREE.Group): void {
-  const geos = new Set<THREE.BufferGeometry>();
-  const mats = new Set<THREE.Material>();
-  group.traverse((obj) => {
-    const anyObj = obj as { geometry?: THREE.BufferGeometry; material?: THREE.Material | THREE.Material[] };
-    if (anyObj.geometry) geos.add(anyObj.geometry);
-    if (anyObj.material) {
-      if (Array.isArray(anyObj.material)) {
-        for (const m of anyObj.material) mats.add(m);
-      } else {
-        mats.add(anyObj.material);
-      }
-    }
-  });
-  geos.forEach((g) => g.dispose());
-  mats.forEach((m) => m.dispose());
-}
-
 function buildWw1TrenchBay(g: THREE.Group, m: MatSet): (t: number) => void {
-  // Authentic cross-section proportions: narrow duckboard base, fire-step, parapet + parados sandbags
-  addPad(g, 2.4, 3.8, m.decal, m.ink);
-  // Duckboards running along Z
+  addCelPad(g, 2.7, 4.0, 0x3b3328, m.ink);
   for (let i = -3; i <= 3; i++) {
-    addBox(g, new THREE.BoxGeometry(0.62, 0.06, 0.42), m.timber, m.ink, 0, 0.05, i * 0.48);
+    addCelMesh(g, createBeveledBoxGeo(0.68, 0.08, 0.42, 0.015), m.timber, m.ink, { y: 0.06, z: i * 0.48 });
   }
-  // Fire-step ledge on +X (enemy-facing) wall
-  addBox(g, new THREE.BoxGeometry(0.45, 0.46, 3.4), m.timber, m.ink, 0.52, 0.23, 0);
-  // Revetment walls (parapet +X higher, parados -X)
-  addBox(g, new THREE.BoxGeometry(0.28, 1.35, 3.6), m.timber, m.ink, 0.92, 0.675, 0);
-  addBox(g, new THREE.BoxGeometry(0.28, 1.25, 3.6), m.timber, m.ink, -0.68, 0.625, 0);
-  // Top sandbag rows (parapet + parados)
-  for (let i = -3; i <= 3; i++) {
-    addBox(g, new THREE.BoxGeometry(0.46, 0.22, 0.46), m.accent, m.ink, 0.94, 1.46, i * 0.48);
-    addBox(g, new THREE.BoxGeometry(0.44, 0.2, 0.46), m.accent, m.ink, -0.7, 1.35, i * 0.48);
+  addCelMesh(g, createBeveledBoxGeo(0.48, 0.46, 3.5, 0.03), m.timber, m.ink, { x: 0.54, y: 0.23 });
+  addCelMesh(g, createBeveledBoxGeo(0.32, 1.34, 3.7, 0.03), m.timber, m.ink, { x: 0.95, y: 0.67 });
+  addCelMesh(g, createBeveledBoxGeo(0.32, 1.24, 3.7, 0.03), m.timber, m.ink, { x: -0.7, y: 0.62 });
+  // Staggered plump sandbag parapet & parados
+  for (let row = 0; row < 2; row++) {
+    for (let i = -3; i <= 3; i++) {
+      const zOff = (row % 2) * 0.2;
+      addPlumpSandbag(g, 0.56, 0.22, 0.44, m.accent, m.ink, { x: 0.96, y: 1.4 + row * 0.16, z: i * 0.49 + zOff, ry: Math.PI / 2 });
+      addPlumpSandbag(g, 0.54, 0.2, 0.42, m.accent, m.ink, { x: -0.72, y: 1.3 + row * 0.15, z: i * 0.49 - zOff, ry: Math.PI / 2 });
+    }
   }
-  // A-frame vertical timber posts
   for (const z of [-1.45, 0, 1.45]) {
-    addBox(g, new THREE.BoxGeometry(0.1, 1.4, 0.1), m.dark, m.ink, 0.78, 0.7, z);
-    addBox(g, new THREE.BoxGeometry(0.1, 1.3, 0.1), m.dark, m.ink, -0.54, 0.65, z);
+    addCelMesh(g, createBeveledBoxGeo(0.11, 1.42, 0.11, 0.015), m.dark, m.ink, { x: 0.78, y: 0.71, z });
+    addCelMesh(g, createBeveledBoxGeo(0.11, 1.32, 0.11, 0.015), m.dark, m.ink, { x: -0.54, y: 0.66, z });
   }
   return () => {};
 }
 
 function buildWw1MarkVTank(g: THREE.Group, m: MatSet): (t: number) => void {
-  // Iconic rhomboid hull (+X forward), side sponsons with 6-pdr barrels
-  addBox(g, new THREE.BoxGeometry(3.8, 0.95, 1.55), m.hull, m.ink, 0, 0.68, 0);
-  addBox(g, new THREE.BoxGeometry(1.5, 0.48, 1.4), m.dark, m.ink, -0.1, 1.34, 0);
-  // Left & right rhomboid track frames
+  addContactShadow(g, 5.2, 3.2, 0.58);
+  const body = new THREE.Group();
+  g.add(body);
+  // Sloped rhomboid center hull
+  const hullGeo = createSideExtrudeProfile(
+    [
+      [-1.72, 0.22],
+      [1.72, 0.22],
+      [1.86, 0.84],
+      [0.98, 1.46],
+      [-1.18, 1.46],
+      [-1.86, 0.86],
+    ],
+    1.54,
+    true,
+  );
+  addCelMesh(body, hullGeo, m.hull, m.ink, { edgeDeg: 22 });
+  // Rear steering cupola + exhaust manifold + unditching beam
+  addCelMesh(body, createBeveledBoxGeo(1.15, 0.42, 1.24, 0.05), m.dark, m.ink, { x: -0.1, y: 1.56 });
+  addCelMesh(body, new THREE.CylinderGeometry(0.08, 0.08, 1.9, 6), m.timber, m.ink, { x: -1.16, y: 1.62, rx: Math.PI / 2 });
+  addCelMesh(body, new THREE.CylinderGeometry(0.1, 0.1, 1.25, 8), m.dark, m.ink, { x: 0.68, y: 1.56, rz: Math.PI / 2 });
+
+  const barrels: THREE.Mesh[] = [];
+  const fxRigs: ReturnType<typeof createBarrelFxRig>[] = [];
   for (const s of [-1, 1]) {
-    addBox(g, new THREE.BoxGeometry(4.25, 1.15, 0.46), m.dark, m.ink, 0, 0.62, s * 0.96);
-    addBox(g, new THREE.BoxGeometry(1.05, 0.56, 0.48), m.accent, m.ink, 1.55, 0.74, s * 0.96, 0, 0, -0.52);
-    addBox(g, new THREE.BoxGeometry(1.05, 0.56, 0.48), m.accent, m.ink, -1.55, 0.74, s * 0.96, 0, 0, 0.52);
-    // Side sponson + barrel
-    addBox(g, new THREE.BoxGeometry(0.92, 0.62, 0.54), m.hull, m.ink, 0.15, 0.76, s * 1.35);
-    addBox(g, new THREE.CylinderGeometry(0.05, 0.06, 0.95, 8), m.dark, m.ink, 0.75, 0.78, s * 1.35, 0, 0, Math.PI / 2);
+    const spGeo = createSideExtrudeProfile(
+      [
+        [-0.46, 0.46],
+        [0.54, 0.5],
+        [0.62, 0.92],
+        [0.24, 1.18],
+        [-0.46, 1.1],
+      ],
+      0.54,
+      true,
+    );
+    addCelMesh(body, spGeo, m.hull, m.ink, { x: 0.18, z: s * 1.32, edgeDeg: 24 });
+    const bGeo = new THREE.CylinderGeometry(0.048, 0.082, 1.22, 8);
+    bGeo.rotateZ(-Math.PI / 2);
+    const barrel = addCelMesh(body, bGeo, m.dark, m.ink, { x: 1.1, y: 0.84, z: s * 1.32 });
+    const muzzle = new THREE.Object3D();
+    muzzle.position.set(0.65, 0, 0);
+    barrel.add(muzzle);
+    fxRigs.push(createBarrelFxRig(muzzle, 0.62, 0xffbe55));
+    barrels.push(barrel);
   }
+
+  // Visible crawling rhomboid tracks
+  const tracks = createRhomboidTrackPair({
+    lengthX: 4.35,
+    heightY: 1.48,
+    trackWidthZ: 0.48,
+    halfTrackSpreadZ: 0.96,
+    trackDarkMat: m.dark,
+    trackAltMat: m.trackAlt,
+    wheelMat: m.accent,
+    ink: m.ink,
+    defaultSpeed: 0.85,
+  });
+  body.name = 'hull';
+  if (tracks.group.children[0]) tracks.group.children[0].name = 'leftTrack';
+  if (tracks.group.children[1]) tracks.group.children[1].name = 'rightTrack';
+  g.add(tracks.group);
+  g.userData.weaponAnchors = {
+    combatClass: 'tank',
+    muzzleAnchor: barrels[0]?.children[0] ?? barrels[0],
+  };
+
   return (t: number) => {
-    g.rotation.z = Math.sin(t * 2.4) * 0.014;
+    tracks.update(t, 0.85);
+    applyChassisSuspension(body, t, 0.65, 1.0);
+    for (let i = 0; i < barrels.length; i++) {
+      const fire = evalFiringCycle(t, 3.0, i * 1.5, 0.16, 0.16);
+      barrels[i].position.x = 1.1 - fire.recoilOffset;
+      fxRigs[i].update(fire);
+    }
   };
 }
 
 function buildWw1Howitzer18pdr(g: THREE.Group, m: MatSet): (t: number) => void {
-  addPad(g, 2.8, 1.8, m.decal, m.ink);
-  // Spoked field wheels
-  addBox(g, new THREE.CylinderGeometry(0.56, 0.56, 0.14, 12), m.dark, m.ink, 0.15, 0.56, 0.68, Math.PI / 2, 0, 0);
-  addBox(g, new THREE.CylinderGeometry(0.56, 0.56, 0.14, 12), m.dark, m.ink, 0.15, 0.56, -0.68, Math.PI / 2, 0, 0);
-  // Trail spade extending -X
-  addBox(g, new THREE.BoxGeometry(1.85, 0.14, 0.24), m.hull, m.ink, -0.78, 0.3, 0, 0, 0, 0.28);
-  // Gun shield
-  addBox(g, new THREE.BoxGeometry(0.12, 0.85, 1.15), m.hull, m.ink, 0.28, 0.78, 0, 0, 0, -0.18);
-  const barrel = addBox(g, new THREE.CylinderGeometry(0.065, 0.085, 1.95, 8), m.dark, m.ink, 0.85, 0.86, 0, 0, 0, Math.PI / 2 - 0.14);
+  addCelPad(g, 3.0, 2.1, 0x3b3328, m.ink);
+  const wheels = addPolishedWheels(g, [0.15], 0.72, 0.56, 0.15, m.dark, m.accent, m.ink, true);
+  // Trail beam + spade
+  addCelMesh(g, createBeveledBoxGeo(1.9, 0.16, 0.28, 0.025), m.hull, m.ink, { x: -0.78, y: 0.3, rz: 0.28 });
+  addCelMesh(g, createBeveledBoxGeo(0.28, 0.38, 0.52, 0.02), m.dark, m.ink, { x: -1.62, y: 0.16, rz: -0.35 });
+  // Angled gun shield
+  const shieldGeo = createSideExtrudeProfile(
+    [
+      [0.2, 0.32],
+      [0.42, 0.32],
+      [0.34, 1.24],
+      [0.14, 1.2],
+    ],
+    1.18,
+    true,
+  );
+  addCelMesh(g, shieldGeo, m.hull, m.ink, { edgeDeg: 24 });
+  const gunPivot = new THREE.Group();
+  gunPivot.position.set(0.18, 0.78, 0);
+  gunPivot.rotation.z = 0.16;
+  const bGeo = new THREE.CylinderGeometry(0.056, 0.095, 2.05, 8);
+  bGeo.rotateZ(-Math.PI / 2);
+  const barrel = addCelMesh(gunPivot, bGeo, m.dark, m.ink, { x: 0.78 });
+  barrel.name = 'barrel';
+  addCelMesh(gunPivot, createBeveledBoxGeo(0.85, 0.18, 0.22, 0.03), m.accent, m.ink, { x: 0.24, y: -0.14 });
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(1.06, 0, 0);
+  barrel.add(muzzle);
+  const fx = createBarrelFxRig(muzzle, 0.78, 0xffc857);
+  g.add(gunPivot);
+  g.userData.weaponAnchors = { combatClass: 'artillery', muzzleAnchor: muzzle };
   return (t: number) => {
-    const c = t % 4.5;
-    const kick = c < 0.2 ? Math.sin((c / 0.2) * Math.PI) * 0.16 : 0;
-    barrel.position.set(0.85 - kick, 0.86 - kick * 0.14, 0);
+    wheels.update(t, 0.0);
+    const fire = evalFiringCycle(t, 3.2, 0.2, 0.28, 0.2);
+    barrel.position.x = 0.78 - fire.recoilOffset;
+    fx.update(fire);
   };
 }
 
 function buildWw1ObservationPost(g: THREE.Group, m: MatSet): (t: number) => void {
-  addPad(g, 1.6, 1.6, m.decal, m.ink);
-  // Armored observation cupola + sandbag collar
-  addBox(g, new THREE.CylinderGeometry(0.62, 0.68, 0.95, 8), m.concrete, m.ink, 0, 0.475, 0);
-  addBox(g, new THREE.CylinderGeometry(0.45, 0.48, 0.26, 8), m.dark, m.ink, 0, 1.05, 0);
+  addCelPad(g, 2.1, 2.1, 0x3b3328, m.ink);
+  addCelMesh(g, new THREE.CylinderGeometry(0.64, 0.74, 0.96, 8), m.concrete, m.ink, { y: 0.48 });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    addPlumpSandbag(g, 0.46, 0.18, 0.28, m.accent, m.ink, {
+      x: Math.cos(a) * 0.78,
+      y: 0.12,
+      z: Math.sin(a) * 0.78,
+      ry: -a + Math.PI / 2,
+    });
+  }
+  addCelMesh(g, new THREE.CylinderGeometry(0.46, 0.52, 0.28, 8), m.dark, m.ink, { y: 1.08 });
   const peri = new THREE.Group();
-  peri.position.set(0, 1.18, 0);
-  addBox(peri, new THREE.CylinderGeometry(0.055, 0.055, 0.95, 6), m.accent, m.ink, 0, 0.475, 0);
-  addBox(peri, new THREE.BoxGeometry(0.24, 0.14, 0.14), m.dark, m.ink, 0.08, 0.92, 0);
+  peri.position.set(0, 1.22, 0);
+  addCelMesh(peri, new THREE.CylinderGeometry(0.055, 0.06, 0.98, 6), m.accent, m.ink, { y: 0.49 });
+  addCelMesh(peri, createBeveledBoxGeo(0.28, 0.16, 0.18, 0.02), m.dark, m.ink, { x: 0.1, y: 0.94 });
+  addCelMesh(peri, new THREE.BoxGeometry(0.06, 0.09, 0.11), m.emissive, m.ink, { x: 0.24, y: 0.94, edgeDeg: 50 });
   g.add(peri);
   return (t: number) => {
-    peri.rotation.y = Math.sin(t * 0.7) * 0.9;
+    peri.rotation.y = Math.sin(t * 0.75) * 1.05;
   };
 }
 
 function buildWw1BiplaneSopwith(g: THREE.Group, m: MatSet): (t: number) => void {
-  // Grounded tail-dragger stance (+X forward)
+  addContactShadow(g, 3.8, 4.5, 0.38);
   const body = new THREE.Group();
-  body.position.set(0, 0.95, 0);
-  body.rotation.z = 0.08;
-  addBox(body, new THREE.BoxGeometry(2.8, 0.48, 0.48), m.hull, m.ink, -0.1, 0, 0);
-  // Lower & upper wings
-  addBox(body, new THREE.BoxGeometry(0.76, 0.07, 4.1), m.accent, m.ink, 0.35, -0.16, 0);
-  addBox(body, new THREE.BoxGeometry(0.8, 0.07, 4.3), m.accent, m.ink, 0.48, 0.68, 0);
-  // Struts
-  for (const sz of [-1.2, 1.2]) {
-    addBox(body, new THREE.BoxGeometry(0.06, 0.84, 0.06), m.timber, m.ink, 0.42, 0.26, sz);
+  body.position.set(0, 1.05, 0);
+  const fuseGeo = createSideExtrudeProfile(
+    [
+      [-1.55, -0.06],
+      [0.45, -0.24],
+      [1.42, -0.22],
+      [1.48, 0.22],
+      [0.65, 0.3],
+      [-1.55, 0.12],
+    ],
+    0.5,
+    true,
+  );
+  addCelMesh(body, fuseGeo, m.hull, m.ink, { edgeDeg: 24 });
+  addCelMesh(body, createBeveledBoxGeo(0.78, 0.07, 4.15, 0.025), m.accent, m.ink, { x: 0.34, y: -0.16 });
+  addCelMesh(body, createBeveledBoxGeo(0.84, 0.07, 4.35, 0.025), m.accent, m.ink, { x: 0.48, y: 0.68 });
+  for (const sz of [-1.2, -0.45, 0.45, 1.2]) {
+    addCelMesh(body, new THREE.CylinderGeometry(0.024, 0.024, 0.84, 5), m.timber, m.ink, { x: 0.42, y: 0.26, z: sz });
   }
-  // Tailplane & fin
-  addBox(body, new THREE.BoxGeometry(0.55, 0.06, 1.35), m.hull, m.ink, -1.3, 0.14, 0);
-  addBox(body, new THREE.BoxGeometry(0.5, 0.56, 0.06), m.hull, m.ink, -1.35, 0.38, 0);
-  // Nose radial cowling + spinning prop
-  addBox(body, new THREE.CylinderGeometry(0.32, 0.3, 0.36, 10), m.dark, m.ink, 1.4, 0, 0, 0, 0, Math.PI / 2);
-  const prop = addBox(body, new THREE.BoxGeometry(0.06, 1.28, 0.12), m.timber, m.ink, 1.62, 0, 0);
-  // Main landing gear struts + wheels
-  addBox(body, new THREE.CylinderGeometry(0.24, 0.24, 0.1, 10), m.dark, m.ink, 0.65, -0.68, 0.52, Math.PI / 2, 0, 0);
-  addBox(body, new THREE.CylinderGeometry(0.24, 0.24, 0.1, 10), m.dark, m.ink, 0.65, -0.68, -0.52, Math.PI / 2, 0, 0);
+  addCelMesh(body, createBeveledBoxGeo(0.56, 0.06, 1.4, 0.02), m.hull, m.ink, { x: -1.32, y: 0.12 });
+  const rudderGeo = createSideExtrudeProfile(
+    [
+      [-1.6, 0.1],
+      [-1.08, 0.1],
+      [-1.2, 0.68],
+      [-1.54, 0.6],
+    ],
+    0.07,
+    true,
+  );
+  addCelMesh(body, rudderGeo, m.hull, m.ink, { edgeDeg: 24 });
+  addCelMesh(body, new THREE.CylinderGeometry(0.32, 0.3, 0.34, 12), m.dark, m.ink, { x: 1.54, rz: Math.PI / 2 });
+  const prop = addCelMesh(body, createBeveledBoxGeo(0.06, 1.38, 0.12, 0.02), m.timber, m.ink, { x: 1.74 });
+  for (const sz of [-0.52, 0.52]) {
+    addCelMesh(body, new THREE.CylinderGeometry(0.24, 0.24, 0.1, 10), m.dark, m.ink, { x: 0.65, y: -0.7, z: sz, rx: Math.PI / 2 });
+    addCelMesh(body, new THREE.BoxGeometry(0.06, 0.62, 0.06), m.dark, m.ink, { x: 0.62, y: -0.38, z: sz });
+  }
   g.add(body);
   return (t: number) => {
-    prop.rotation.x = t * 18.0;
+    prop.rotation.x = t * 20.0;
+    applyAircraftHover(body, 1.05, t, 0.8, 0.7);
   };
 }
 
 function buildRegelbau612(g: THREE.Group, m: MatSet): (t: number) => void {
-  // Scaled to authentic 9 x 9 x 5.1m proportions (~1.76:1 footprint-to-height)
-  addPad(g, 5.4, 4.8, m.decal, m.ink);
-  // Main reinforced concrete block
-  addBox(g, new THREE.BoxGeometry(3.8, 2.05, 3.8), m.concrete, m.ink, -0.25, 1.025, 0);
-  // Heavy overhanging roof slab
-  addBox(g, new THREE.BoxGeometry(4.25, 0.38, 4.2), m.concrete, m.ink, -0.18, 2.22, 0);
-  // Flanking wing wall (Flügelmauer) shielding embrasure side
-  addBox(g, new THREE.BoxGeometry(1.45, 2.15, 0.48), m.concrete, m.ink, 1.95, 1.075, -1.66);
-  // Glacis shell-deflecting concrete plate below front embrasure (+X)
-  addBox(g, new THREE.BoxGeometry(0.85, 0.72, 2.1), m.concrete, m.ink, 1.82, 0.36, 0, 0, 0, -0.34);
-  // Dark gun embrasure recess + field gun barrel
-  addBox(g, new THREE.BoxGeometry(0.28, 0.85, 1.45), m.dark, m.ink, 1.66, 1.28, 0);
-  addBox(g, new THREE.CylinderGeometry(0.08, 0.1, 1.55, 8), m.dark, m.ink, 2.25, 1.24, 0, 0, 0, Math.PI / 2);
-  // Rear perforated steel fume vent
-  addBox(g, new THREE.CylinderGeometry(0.2, 0.2, 0.34, 8), m.accent, m.ink, -1.7, 2.52, 1.2);
-  // Rear outward-opening steel double door recess
-  addBox(g, new THREE.BoxGeometry(0.14, 1.32, 0.96), m.dark, m.ink, -2.18, 0.66, -0.65);
-  return () => {};
+  addCelPad(g, 5.8, 5.2, 0x38342d, m.ink);
+  // Sloped thick reinforced concrete casemate body
+  const shellGeo = createSideExtrudeProfile(
+    [
+      [-2.18, 0],
+      [1.82, 0],
+      [2.1, 0.85],
+      [1.85, 2.15],
+      [-2.18, 2.15],
+    ],
+    3.9,
+    true,
+    0.05,
+    0.04,
+  );
+  addCelMesh(g, shellGeo, m.concrete, m.ink, { edgeDeg: 24 });
+  // Overhanging blast roof slab
+  addCelMesh(g, createBeveledBoxGeo(4.45, 0.42, 4.35, 0.06), m.concrete, m.ink, { x: -0.18, y: 2.26 });
+  // Flügelmauer flanking wing wall
+  addCelMesh(g, createBeveledBoxGeo(1.55, 2.18, 0.52, 0.05), m.concrete, m.ink, { x: 2.02, y: 1.09, z: -1.68 });
+  // Recessed dark gun embrasure + recoiling casemate cannon
+  addCelMesh(g, createBeveledBoxGeo(0.32, 0.92, 1.52, 0.04), m.dark, m.ink, { x: 1.88, y: 1.3 });
+  const bGeo = new THREE.CylinderGeometry(0.068, 0.108, 1.75, 8);
+  bGeo.rotateZ(-Math.PI / 2);
+  const barrel = addCelMesh(g, bGeo, m.dark, m.ink, { x: 2.38, y: 1.28 });
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0.92, 0, 0);
+  barrel.add(muzzle);
+  const fx = createBarrelFxRig(muzzle, 0.88, 0xffc857);
+  // Rear fume vent + ribbed armored double door
+  addCelMesh(g, new THREE.CylinderGeometry(0.22, 0.24, 0.38, 8), m.accent, m.ink, { x: -1.65, y: 2.6, z: 1.15 });
+  addCelMesh(g, createBeveledBoxGeo(0.18, 1.34, 0.98, 0.025), m.dark, m.ink, { x: -2.22, y: 0.67, z: -0.65 });
+  return (t: number) => {
+    const fire = evalFiringCycle(t, 2.9, 0.4, 0.24, 0.18);
+    barrel.position.x = 2.38 - fire.recoilOffset;
+    fx.update(fire);
+  };
 }
 
 function buildTobrukMgPit(g: THREE.Group, m: MatSet): (t: number) => void {
-  addPad(g, 2.4, 2.4, m.decal, m.ink);
-  addBox(g, new THREE.BoxGeometry(1.85, 0.85, 1.85), m.concrete, m.ink, 0, 0.425, 0);
-  addBox(g, new THREE.CylinderGeometry(0.68, 0.68, 0.22, 10), m.dark, m.ink, 0, 0.88, 0);
+  addCelPad(g, 2.6, 2.6, 0x38342d, m.ink);
+  addCelMesh(g, new THREE.CylinderGeometry(1.06, 1.22, 0.88, 8), m.concrete, m.ink, { y: 0.44 });
+  addCelMesh(g, new THREE.CylinderGeometry(0.7, 0.72, 0.22, 10), m.dark, m.ink, { y: 0.92 });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    addPlumpSandbag(g, 0.56, 0.2, 0.32, m.accent, m.ink, { x: Math.cos(a) * 1.18, y: 0.12, z: Math.sin(a) * 1.18, ry: -a + Math.PI / 2 });
+  }
   const mg = new THREE.Group();
-  mg.position.set(0, 1.0, 0);
-  addBox(mg, new THREE.BoxGeometry(0.9, 0.14, 0.14), m.dark, m.ink, 0.35, 0.08, 0);
-  addBox(mg, new THREE.BoxGeometry(0.32, 0.22, 0.18), m.accent, m.ink, 0.02, 0.04, 0);
+  mg.position.set(0, 1.04, 0);
+  addCelMesh(mg, createBeveledBoxGeo(0.95, 0.15, 0.16, 0.02), m.dark, m.ink, { x: 0.36, y: 0.08 });
+  addCelMesh(mg, createBeveledBoxGeo(0.32, 0.22, 0.2, 0.025), m.accent, m.ink, { x: 0.02, y: 0.05 });
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0.88, 0.08, 0);
+  mg.add(muzzle);
+  const fx = createBarrelFxRig(muzzle, 0.38, 0xffd166);
   g.add(mg);
   return (t: number) => {
     mg.rotation.y = Math.sin(t * 1.1) * 0.85;
+    fx.update(evalFiringCycle(t, 0.36, 0.0, 0.03, 0.1));
   };
 }
 
 function buildDragonsTeethRow(g: THREE.Group, m: MatSet): (t: number) => void {
-  // Continuous concrete plinth + staggered pyramid anti-tank teeth
-  addBox(g, new THREE.BoxGeometry(1.15, 0.22, 4.2), m.concrete, m.ink, 0, 0.11, 0);
-  const heights = [0.72, 0.96, 1.18, 0.86, 1.1];
+  addCelPad(g, 1.7, 4.6, 0x3b352c, m.ink);
+  addCelMesh(g, createBeveledBoxGeo(1.24, 0.24, 4.25, 0.04), m.concrete, m.ink, { y: 0.12 });
+  const heights = [0.76, 1.02, 1.24, 0.9, 1.15];
   for (let i = 0; i < 5; i++) {
     const h = heights[i];
-    addBox(g, new THREE.ConeGeometry(0.42, h, 4), m.concrete, m.ink, 0, 0.22 + h / 2, -1.6 + i * 0.8, 0, Math.PI / 4, 0);
+    addCelMesh(g, createChamferPyramidGeo(0.68, 0.14, h, 4), m.concrete, m.ink, {
+      y: 0.22,
+      z: -1.6 + i * 0.8,
+      edgeDeg: 24,
+    });
   }
   return () => {};
 }
 
 function buildFlak88Emplacement(g: THREE.Group, m: MatSet): (t: number) => void {
-  addPad(g, 3.8, 3.8, m.decal, m.ink);
-  // Cruciform outriggers
-  addBox(g, new THREE.BoxGeometry(3.4, 0.22, 0.42), m.dark, m.ink, 0, 0.11, 0);
-  addBox(g, new THREE.BoxGeometry(0.42, 0.22, 3.4), m.dark, m.ink, 0, 0.11, 0);
-  // Rotating pedestal & sloped gun shield
+  addCelPad(g, 4.2, 4.2, 0x36342f, m.ink);
+  addCelMesh(g, createBeveledBoxGeo(3.55, 0.22, 0.44, 0.03), m.dark, m.ink, { y: 0.11 });
+  addCelMesh(g, createBeveledBoxGeo(0.44, 0.22, 3.55, 0.03), m.dark, m.ink, { y: 0.11 });
   const turret = new THREE.Group();
   turret.position.set(0, 0.22, 0);
-  addBox(turret, new THREE.CylinderGeometry(0.42, 0.56, 0.78, 8), m.hull, m.ink, 0, 0.39, 0);
-  addBox(turret, new THREE.BoxGeometry(0.14, 1.05, 1.48), m.hull, m.ink, 0.42, 1.05, 0, 0, 0, -0.22);
+  addCelMesh(turret, new THREE.CylinderGeometry(0.44, 0.62, 0.82, 8), m.hull, m.ink, { y: 0.41 });
+  // Sloped armored gun shield
+  const shieldGeo = createSideExtrudeProfile(
+    [
+      [0.32, 0.56],
+      [0.52, 0.56],
+      [0.34, 1.62],
+      [0.14, 1.56],
+    ],
+    1.54,
+    true,
+  );
+  addCelMesh(turret, shieldGeo, m.hull, m.ink, { edgeDeg: 24 });
   const gun = new THREE.Group();
-  gun.position.set(0, 1.05, 0);
-  addBox(gun, new THREE.CylinderGeometry(0.08, 0.12, 3.1, 10), m.dark, m.ink, 1.35, 0, 0, 0, 0, Math.PI / 2);
-  addBox(gun, new THREE.BoxGeometry(0.75, 0.34, 0.42), m.accent, m.ink, -0.28, 0, 0);
+  gun.position.set(0, 1.06, 0);
+  const bGeo = new THREE.CylinderGeometry(0.068, 0.125, 3.2, 10);
+  bGeo.rotateZ(-Math.PI / 2);
+  const barrel = addCelMesh(gun, bGeo, m.dark, m.ink, { x: 1.38 });
+  barrel.name = 'barrel';
+  turret.name = 'turret';
+  addCelMesh(gun, createBeveledBoxGeo(0.78, 0.36, 0.44, 0.04), m.accent, m.ink, { x: -0.28 });
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(1.65, 0, 0);
+  barrel.add(muzzle);
+  const fx = createBarrelFxRig(muzzle, 0.92, 0xffc857);
   turret.add(gun);
   g.add(turret);
+  g.userData.weaponAnchors = { combatClass: 'artillery', muzzleAnchor: muzzle };
   return (t: number) => {
     turret.rotation.y = Math.sin(t * 0.45) * 0.65;
-    gun.rotation.z = 0.26 + Math.sin(t * 0.8) * 0.22;
+    gun.rotation.z = 0.28 + Math.sin(t * 0.8) * 0.2;
+    const fire = evalFiringCycle(t, 2.3, 0.25, 0.34, 0.2);
+    barrel.position.x = 1.38 - fire.recoilOffset;
+    fx.update(fire);
   };
 }
 
 function buildBelgianGate(g: THREE.Group, m: MatSet): (t: number) => void {
-  // Cointet steel beach obstacle
-  addPad(g, 2.2, 2.4, m.decal, m.ink);
-  // Vertical front frame
+  addCelPad(g, 2.4, 2.6, 0x3b352c, m.ink);
   for (const z of [-0.95, 0, 0.95]) {
-    addBox(g, new THREE.BoxGeometry(0.12, 1.65, 0.12), m.dark, m.ink, 0.55, 0.825, z);
-    // Diagonal rear braces
-    addBox(g, new THREE.BoxGeometry(1.7, 0.1, 0.1), m.dark, m.ink, -0.18, 0.62, z, 0, 0, 0.62);
+    addCelMesh(g, createBeveledBoxGeo(0.14, 1.66, 0.14, 0.018), m.dark, m.ink, { x: 0.56, y: 0.83, z });
+    addCelMesh(g, createBeveledBoxGeo(1.72, 0.12, 0.12, 0.015), m.dark, m.ink, { x: -0.18, y: 0.62, z, rz: 0.62 });
   }
-  addBox(g, new THREE.BoxGeometry(0.14, 0.14, 2.15), m.accent, m.ink, 0.55, 1.52, 0);
-  addBox(g, new THREE.BoxGeometry(0.14, 0.14, 2.15), m.accent, m.ink, 0.55, 0.62, 0);
-  addBox(g, new THREE.BoxGeometry(0.14, 0.14, 2.15), m.accent, m.ink, -0.85, 0.12, 0);
+  addCelMesh(g, createBeveledBoxGeo(0.16, 0.16, 2.2, 0.02), m.accent, m.ink, { x: 0.56, y: 1.52 });
+  addCelMesh(g, createBeveledBoxGeo(0.16, 0.16, 2.2, 0.02), m.accent, m.ink, { x: 0.56, y: 0.62 });
+  addCelMesh(g, createBeveledBoxGeo(0.16, 0.16, 2.2, 0.02), m.accent, m.ink, { x: -0.85, y: 0.12 });
   return () => {};
 }
 
 function buildShermanSilhouette(g: THREE.Group, m: MatSet): (t: number) => void {
-  // M4 Sherman high-profile hull + rounded turret (+X forward)
-  addBox(g, new THREE.BoxGeometry(3.45, 0.88, 1.52), m.hull, m.ink, 0, 0.72, 0);
-  // Transmission nose
-  addBox(g, new THREE.BoxGeometry(0.45, 0.58, 1.52), m.accent, m.ink, 1.72, 0.58, 0, 0, 0, -0.25);
-  for (const s of [-1, 1]) {
-    addBox(g, new THREE.BoxGeometry(3.65, 0.58, 0.44), m.dark, m.ink, 0, 0.31, s * 0.94);
-  }
+  addContactShadow(g, 4.9, 3.0, 0.58);
+  const hull = new THREE.Group();
+  g.add(hull);
+  const hullGeo = createSideExtrudeProfile(
+    [
+      [-1.72, 0.34],
+      [1.46, 0.34],
+      [1.82, 0.62],
+      [1.48, 0.94],
+      [0.92, 1.18],
+      [-1.68, 1.18],
+    ],
+    1.56,
+    true,
+  );
+  addCelMesh(hull, hullGeo, m.hull, m.ink, { edgeDeg: 22 });
+  addCelMesh(hull, createBeveledBoxGeo(0.95, 0.24, 1.44, 0.03), m.accent, m.ink, { x: -1.16, y: 1.18 });
+  addCelMesh(hull, new THREE.CylinderGeometry(0.08, 0.08, 0.9, 8), m.dark, m.ink, { x: -1.78, y: 0.7, rx: Math.PI / 2 });
+
+  // Crawling oval tank tracks + spinning road wheels & sprockets
+  const tracks = createStandardTrackPair({
+    lengthX: 3.85,
+    heightY: 0.68,
+    trackWidthZ: 0.45,
+    halfTrackSpreadZ: 0.96,
+    trackDarkMat: m.dark,
+    trackAltMat: m.trackAlt,
+    wheelMat: m.accent,
+    ink: m.ink,
+    linkCount: 24,
+    defaultSpeed: 1.38,
+    wheelCount: 5,
+  });
+  if (tracks.group.children[0]) tracks.group.children[0].name = 'leftTrack';
+  if (tracks.group.children[1]) tracks.group.children[1].name = 'rightTrack';
+  g.add(tracks.group);
+
   const turret = new THREE.Group();
-  turret.position.set(0.08, 1.16, 0);
-  addBox(turret, new THREE.CylinderGeometry(0.68, 0.76, 0.62, 10), m.hull, m.ink, 0, 0.31, 0);
-  addBox(turret, new THREE.CylinderGeometry(0.22, 0.24, 0.16, 8), m.accent, m.ink, -0.18, 0.68, 0.14);
-  addBox(turret, new THREE.CylinderGeometry(0.065, 0.08, 2.1, 8), m.dark, m.ink, 1.25, 0.34, 0, 0, 0, Math.PI / 2);
-  g.add(turret);
+  turret.name = 'turret';
+  turret.position.set(0.08, 1.18, 0);
+  addCelMesh(turret, new THREE.CylinderGeometry(0.68, 0.78, 0.64, 12), m.hull, m.ink, { y: 0.32 });
+  addCelMesh(turret, createBeveledBoxGeo(0.72, 0.42, 0.92, 0.05), m.accent, m.ink, { x: -0.58, y: 0.34 });
+  addCelMesh(turret, new THREE.CylinderGeometry(0.22, 0.25, 0.16, 8), m.accent, m.ink, { x: -0.18, y: 0.7, z: 0.16 });
+  const gunPivot = new THREE.Group();
+  gunPivot.position.set(0.64, 0.34, 0);
+  const bGeo = new THREE.CylinderGeometry(0.058, 0.088, 2.18, 8);
+  bGeo.rotateZ(-Math.PI / 2);
+  const barrel = addCelMesh(gunPivot, bGeo, m.dark, m.ink, { x: 1.02 });
+  barrel.name = 'barrel';
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(1.12, 0, 0);
+  barrel.add(muzzle);
+  const fx = createBarrelFxRig(muzzle, 0.8, 0xffc857);
+  turret.add(gunPivot);
+  const whip = createWhipAntenna(1.15, m.dark, 0xf5b041);
+  whip.position.set(-0.62, 0.56, -0.32);
+  turret.add(whip);
+  hull.name = 'hull';
+  hull.add(turret);
+  g.userData.weaponAnchors = { combatClass: 'tank', muzzleAnchor: muzzle };
+
   return (t: number) => {
-    turret.rotation.y = Math.sin(t * 0.5) * 0.32;
+    tracks.update(t, 1.38);
+    applyChassisSuspension(hull, t, 0.8, 1.0);
+    const scan = evalTurretScan(t, 0.5, 0.36, 0.05, 0.05);
+    const fire = evalFiringCycle(t, 2.5, 0.15, 0.25, 0.18);
+    const sway = evalWhipAntennaSway(t, 0.5, 0.13);
+    turret.rotation.y = scan.yawY;
+    gunPivot.rotation.z = scan.elevZ;
+    barrel.position.x = 1.02 - fire.recoilOffset;
+    fx.update(fire);
+    whip.rotation.z = sway.rotZ;
+    whip.rotation.x = sway.rotX;
   };
 }
 
 function buildHalftrackScout(g: THREE.Group, m: MatSet): (t: number) => void {
-  // Front armored hood & wheels (+X forward), rear open troop bed + tracks
-  addBox(g, new THREE.BoxGeometry(3.55, 0.68, 1.48), m.hull, m.ink, 0, 0.68, 0);
-  addBox(g, new THREE.BoxGeometry(1.15, 0.5, 1.18), m.hull, m.ink, 1.25, 1.02, 0);
-  // Front wheels
-  addBox(g, new THREE.CylinderGeometry(0.38, 0.38, 0.22, 10), m.dark, m.ink, 1.38, 0.38, 0.82, Math.PI / 2, 0, 0);
-  addBox(g, new THREE.CylinderGeometry(0.38, 0.38, 0.22, 10), m.dark, m.ink, 1.38, 0.38, -0.82, Math.PI / 2, 0, 0);
-  // Rear tracks
-  for (const s of [-1, 1]) {
-    addBox(g, new THREE.BoxGeometry(1.85, 0.52, 0.36), m.dark, m.ink, -0.78, 0.28, s * 0.84);
-  }
-  // Open bed side rails
-  addBox(g, new THREE.BoxGeometry(1.9, 0.34, 0.12), m.accent, m.ink, -0.75, 1.18, 0.68);
-  addBox(g, new THREE.BoxGeometry(1.9, 0.34, 0.12), m.accent, m.ink, -0.75, 1.18, -0.68);
-  return () => {};
+  addContactShadow(g, 4.7, 2.5, 0.52);
+  const hull = new THREE.Group();
+  g.add(hull);
+  const bodyGeo = createSideExtrudeProfile(
+    [
+      [-1.78, 0.38],
+      [1.76, 0.38],
+      [1.82, 0.88],
+      [1.1, 1.04],
+      [0.65, 1.28],
+      [-1.78, 1.18],
+    ],
+    1.52,
+    true,
+  );
+  addCelMesh(hull, bodyGeo, m.hull, m.ink, { edgeDeg: 22 });
+  addCelMesh(hull, createBeveledBoxGeo(1.88, 0.34, 0.14, 0.02), m.accent, m.ink, { x: -0.78, y: 1.24, z: 0.7 });
+  addCelMesh(hull, createBeveledBoxGeo(1.88, 0.34, 0.14, 0.02), m.accent, m.ink, { x: -0.78, y: 1.24, z: -0.7 });
+  // Pintle MG
+  const mg = new THREE.Group();
+  mg.name = 'turret';
+  mg.position.set(0.32, 1.32, 0);
+  const mgBarrel = addCelMesh(mg, new THREE.CylinderGeometry(0.032, 0.038, 0.9, 6), m.dark, m.ink, { x: 0.36, y: 0.14, rz: Math.PI / 2 });
+  mgBarrel.name = 'barrel';
+  const mgMuzzle = new THREE.Object3D();
+  mgMuzzle.position.set(0.84, 0.14, 0);
+  mg.add(mgMuzzle);
+  hull.name = 'hull';
+  hull.add(mg);
+
+  // Spinning front wheels
+  const wheels = addPolishedWheels(g, [1.38], 0.86, 0.38, 0.24, m.dark, m.accent, m.ink);
+  // Real crawling rear tracks!
+  const rearTracks = createStandardTrackPair({
+    lengthX: 2.02,
+    heightY: 0.58,
+    trackWidthZ: 0.38,
+    halfTrackSpreadZ: 0.86,
+    trackDarkMat: m.dark,
+    trackAltMat: m.trackAlt,
+    wheelMat: m.accent,
+    ink: m.ink,
+    linkCount: 16,
+    defaultSpeed: 1.45,
+    wheelCount: 3,
+  });
+  rearTracks.group.position.x = -0.82;
+  if (rearTracks.group.children[0]) rearTracks.group.children[0].name = 'leftTrack';
+  if (rearTracks.group.children[1]) rearTracks.group.children[1].name = 'rightTrack';
+  g.add(rearTracks.group);
+  g.userData.weaponAnchors = { combatClass: 'ifv', muzzleAnchor: mgMuzzle };
+
+  return (t: number) => {
+    wheels.update(t, 1.45);
+    rearTracks.update(t, 1.45);
+    applyChassisSuspension(hull, t, 0.5, 1.1);
+    mg.rotation.y = Math.sin(t * 1.1) * 0.65;
+  };
 }
 
 function buildBaileyBridgeSpan(g: THREE.Group, m: MatSet): (t: number) => void {
-  // Modular steel truss bridge span along X
-  addBox(g, new THREE.BoxGeometry(4.8, 0.22, 2.2), m.timber, m.ink, 0, 0.26, 0);
-  // Concrete abutment piers at ends
-  addBox(g, new THREE.BoxGeometry(0.6, 0.28, 2.5), m.concrete, m.ink, -2.15, 0.14, 0);
-  addBox(g, new THREE.BoxGeometry(0.6, 0.28, 2.5), m.concrete, m.ink, 2.15, 0.14, 0);
-  // Left & right truss chords + vertical posts
+  addContactShadow(g, 5.4, 2.9, 0.44);
+  addCelMesh(g, createBeveledBoxGeo(4.85, 0.22, 2.25, 0.03), m.timber, m.ink, { y: 0.26 });
+  addCelMesh(g, createBeveledBoxGeo(0.64, 0.3, 2.58, 0.04), m.concrete, m.ink, { x: -2.18, y: 0.15 });
+  addCelMesh(g, createBeveledBoxGeo(0.64, 0.3, 2.58, 0.04), m.concrete, m.ink, { x: 2.18, y: 0.15 });
   for (const sz of [-1.08, 1.08]) {
-    addBox(g, new THREE.BoxGeometry(4.6, 0.14, 0.14), m.dark, m.ink, 0, 1.25, sz);
-    addBox(g, new THREE.BoxGeometry(4.6, 0.14, 0.14), m.dark, m.ink, 0, 0.35, sz);
+    addCelMesh(g, createBeveledBoxGeo(4.62, 0.15, 0.16, 0.02), m.dark, m.ink, { y: 1.26, z: sz });
+    addCelMesh(g, createBeveledBoxGeo(4.62, 0.15, 0.16, 0.02), m.dark, m.ink, { y: 0.36, z: sz });
     for (let i = -2; i <= 2; i++) {
-      addBox(g, new THREE.BoxGeometry(0.12, 0.96, 0.12), m.accent, m.ink, i * 1.05, 0.8, sz);
+      addCelMesh(g, createBeveledBoxGeo(0.12, 0.94, 0.13, 0.015), m.accent, m.ink, { x: i * 1.04, y: 0.81, z: sz });
+      if (i < 2) {
+        addCelMesh(g, createBeveledBoxGeo(1.36, 0.09, 0.09, 0.012), m.dark, m.ink, {
+          x: i * 1.04 + 0.52,
+          y: 0.81,
+          z: sz,
+          rz: i % 2 === 0 ? 0.72 : -0.72,
+        });
+      }
     }
   }
   return () => {};
 }
 
 function buildAmmoCrateStack(g: THREE.Group, m: MatSet): (t: number) => void {
-  addPad(g, 1.8, 1.5, m.decal, m.ink);
-  // Bottom row of olive wooden crates
-  addBox(g, new THREE.BoxGeometry(0.95, 0.44, 0.56), m.timber, m.ink, -0.32, 0.22, 0.32);
-  addBox(g, new THREE.BoxGeometry(0.95, 0.44, 0.56), m.timber, m.ink, 0.32, 0.22, -0.32);
-  addBox(g, new THREE.BoxGeometry(0.56, 0.44, 0.95), m.hull, m.ink, -0.46, 0.22, -0.2);
-  // Stacked top crate + stencil band
-  addBox(g, new THREE.BoxGeometry(0.86, 0.4, 0.52), m.hull, m.ink, 0, 0.64, 0.08, 0, 0.22, 0);
-  addBox(g, new THREE.BoxGeometry(0.16, 0.42, 0.54), m.emissive, m.ink, 0.12, 0.64, 0.08, 0, 0.22, 0, 60);
+  addCelPad(g, 2.1, 1.8, 0x3b352c, m.ink);
+  addCelMesh(g, createBeveledBoxGeo(0.96, 0.44, 0.58, 0.03), m.timber, m.ink, { x: -0.32, y: 0.22, z: 0.32 });
+  addCelMesh(g, createBeveledBoxGeo(0.96, 0.44, 0.58, 0.03), m.timber, m.ink, { x: 0.32, y: 0.22, z: -0.32 });
+  addCelMesh(g, createBeveledBoxGeo(0.58, 0.44, 0.96, 0.03), m.hull, m.ink, { x: -0.46, y: 0.22, z: -0.2 });
+  addCelMesh(g, createBeveledBoxGeo(0.88, 0.4, 0.54, 0.03), m.hull, m.ink, { y: 0.64, z: 0.08, ry: 0.22 });
+  addCelMesh(g, new THREE.BoxGeometry(0.18, 0.42, 0.56), m.emissive, m.ink, { x: 0.12, y: 0.64, z: 0.08, ry: 0.22, edgeDeg: 50 });
   return () => {};
 }
 
 function buildFieldRadioTent(g: THREE.Group, m: MatSet): (t: number) => void {
-  addPad(g, 3.2, 2.8, m.decal, m.ink);
-  // Canvas ridge tent body
-  addBox(g, new THREE.BoxGeometry(2.5, 0.95, 2.1), m.hull, m.ink, 0, 0.475, 0);
-  addBox(g, new THREE.CylinderGeometry(1.12, 1.12, 2.58, 3), m.accent, m.ink, 0, 1.38, 0, 0, 0, Math.PI / 2);
-  // Whip antenna mast + beacon
-  addBox(g, new THREE.CylinderGeometry(0.03, 0.04, 2.35, 6), m.dark, m.ink, 1.05, 1.18, 0.85);
-  const beacon = addBox(g, new THREE.SphereGeometry(0.07, 8, 6), m.emissive, m.ink, 1.05, 2.42, 0.85, 0, 0, 0, 60);
+  addCelPad(g, 3.6, 3.1, 0x38342d, m.ink);
+  const tentGeo = createSideExtrudeProfile(
+    [
+      [-1.08, 0],
+      [1.08, 0],
+      [1.08, 0.96],
+      [0, 1.98],
+      [-1.08, 0.96],
+    ],
+    2.55,
+    true,
+    0.04,
+    0.03,
+  );
+  tentGeo.rotateY(Math.PI / 2);
+  addCelMesh(g, tentGeo, m.hull, m.ink, { edgeDeg: 24 });
+  addCelMesh(g, createBeveledBoxGeo(0.14, 1.05, 0.92, 0.02), m.dark, m.ink, { x: 1.3, y: 0.52 });
+  const whip = createWhipAntenna(1.9, m.dark, 0xfbbf24);
+  whip.position.set(1.06, 0.92, 0.92);
+  g.add(whip);
+  const beacon = addCelMesh(g, new THREE.SphereGeometry(0.08, 8, 6), m.emissive, m.ink, { x: 1.06, y: 2.86, z: 0.92, edgeDeg: 50 });
   return (t: number) => {
-    beacon.visible = Math.sin(t * 3.5) > -0.25;
+    const sway = evalWhipAntennaSway(t, 1.7, 0.1);
+    whip.rotation.z = sway.rotZ;
+    whip.rotation.x = sway.rotX;
+    beacon.scale.setScalar(0.8 + evalBeaconPulse(t, 4.0) * 0.35);
   };
 }
 
 export function createWw1Ww2Asset(
   kind: Ww1Ww2AssetKind,
-  opts?: V44AssetOptions
+  opts?: V44AssetOptions,
 ): V44AssetHandle {
   const group = new THREE.Group();
   group.name = `v44_${kind}`;
@@ -443,66 +676,30 @@ export function createWw1Ww2Asset(
   let monumentalEligible = false;
 
   switch (kind) {
-    case 'ww1_trench_bay_duckboard':
-      update = buildWw1TrenchBay(group, mats);
-      break;
-    case 'ww1_mark_v_rhomboid_tank':
-      update = buildWw1MarkVTank(group, mats);
-      monumentalEligible = true;
-      break;
-    case 'ww1_field_howitzer_18pdr':
-      update = buildWw1Howitzer18pdr(group, mats);
-      break;
-    case 'ww1_observation_periscope_post':
-      update = buildWw1ObservationPost(group, mats);
-      break;
-    case 'ww1_biplane_sopwith':
-      update = buildWw1BiplaneSopwith(group, mats);
-      break;
-    case 'ww2_regelbau_612_casemate':
-      update = buildRegelbau612(group, mats);
-      monumentalEligible = true;
-      break;
-    case 'ww2_tobruk_mg_pit':
-      update = buildTobrukMgPit(group, mats);
-      break;
-    case 'ww2_dragons_teeth_row':
-      update = buildDragonsTeethRow(group, mats);
-      break;
-    case 'ww2_flak_88_emplacement':
-      update = buildFlak88Emplacement(group, mats);
-      monumentalEligible = true;
-      break;
-    case 'ww2_belgian_gate_obstacle':
-      update = buildBelgianGate(group, mats);
-      break;
-    case 'ww2_sherman_silhouette':
-      update = buildShermanSilhouette(group, mats);
-      monumentalEligible = true;
-      break;
-    case 'ww2_halftrack_scout':
-      update = buildHalftrackScout(group, mats);
-      break;
-    case 'ww2_bailey_bridge_span':
-      update = buildBaileyBridgeSpan(group, mats);
-      break;
-    case 'ww2_ammo_crate_stack':
-      update = buildAmmoCrateStack(group, mats);
-      break;
-    case 'ww2_field_radio_tent':
-      update = buildFieldRadioTent(group, mats);
-      break;
+    case 'ww1_trench_bay_duckboard': update = buildWw1TrenchBay(group, mats); break;
+    case 'ww1_mark_v_rhomboid_tank': update = buildWw1MarkVTank(group, mats); monumentalEligible = true; break;
+    case 'ww1_field_howitzer_18pdr': update = buildWw1Howitzer18pdr(group, mats); break;
+    case 'ww1_observation_periscope_post': update = buildWw1ObservationPost(group, mats); break;
+    case 'ww1_biplane_sopwith': update = buildWw1BiplaneSopwith(group, mats); break;
+    case 'ww2_regelbau_612_casemate': update = buildRegelbau612(group, mats); monumentalEligible = true; break;
+    case 'ww2_tobruk_mg_pit': update = buildTobrukMgPit(group, mats); break;
+    case 'ww2_dragons_teeth_row': update = buildDragonsTeethRow(group, mats); break;
+    case 'ww2_flak_88_emplacement': update = buildFlak88Emplacement(group, mats); monumentalEligible = true; break;
+    case 'ww2_belgian_gate_obstacle': update = buildBelgianGate(group, mats); break;
+    case 'ww2_sherman_silhouette': update = buildShermanSilhouette(group, mats); monumentalEligible = true; break;
+    case 'ww2_halftrack_scout': update = buildHalftrackScout(group, mats); break;
+    case 'ww2_bailey_bridge_span': update = buildBaileyBridgeSpan(group, mats); break;
+    case 'ww2_ammo_crate_stack': update = buildAmmoCrateStack(group, mats); break;
+    case 'ww2_field_radio_tent': update = buildFieldRadioTent(group, mats); break;
   }
 
-  if (opts?.scale && opts.scale !== 1) {
-    group.scale.setScalar(opts.scale);
-  }
+  if (opts?.scale && opts.scale !== 1) group.scale.setScalar(opts.scale);
 
   return {
     kind,
     group,
     monumentalEligible,
     update,
-    dispose: () => disposeGroup(group),
+    dispose: () => disposePolishedGroup(group),
   };
 }

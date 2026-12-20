@@ -1,5 +1,5 @@
 /**
- * dioramaAiGridChokepoint15.ts (v52)
+ * dioramaAiGridChokepoint15.ts (v52 — Polished Hard-Surface Cel-Ink)
  * 15 modular procedural hard-surface assets for AI compute campuses,
  * subsea-cable landing stations, HVDC power chokepoints, and field C2.
  *
@@ -8,6 +8,18 @@
  */
 
 import * as THREE from 'three';
+import {
+  addCelMesh,
+  addCelPad,
+  addPolishedWheels,
+  applyChassisSuspension,
+  createBeveledBoxGeo,
+  createSideExtrudeProfile,
+  disposePolishedGroup,
+  evalBeaconPulse,
+  makeInkMat,
+  makeToonMat,
+} from './dioramaPolishKit';
 
 export const AI_GRID_CHOKEPOINT_KINDS = [
   'hvdc_converter_hall',
@@ -37,371 +49,279 @@ export interface AiGridChokepointAsset {
   dispose: () => void;
 }
 
-const INK_HEX = 0x0b1117;
-
-function makeInkMat(): THREE.LineBasicMaterial {
-  return new THREE.LineBasicMaterial({ color: INK_HEX });
-}
-
-function makeSolidMat(color: number, roughness = 0.72, metalness = 0.25): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness });
-}
-
-function makeEmissiveMat(color: number, emissiveIntensity = 0.9): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    color,
-    emissive: color,
-    emissiveIntensity,
-    roughness: 0.35,
-    metalness: 0.15,
-  });
-}
-
-function makeDecalMat(color: number): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    color,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-}
-
-function addOutlinedBox(
-  parent: THREE.Group,
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  mat: THREE.Material,
-  inkMat: THREE.LineBasicMaterial,
-): THREE.Mesh {
-  const geo = new THREE.BoxGeometry(w, h, d);
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(x, y, z);
-  const edges = new THREE.EdgesGeometry(geo, 22);
-  const line = new THREE.LineSegments(edges, inkMat);
-  mesh.add(line);
-  parent.add(mesh);
-  return mesh;
-}
-
-function addOutlinedCyl(
-  parent: THREE.Group,
-  rTop: number,
-  rBot: number,
-  h: number,
-  segs: number,
-  x: number,
-  y: number,
-  z: number,
-  mat: THREE.Material,
-  inkMat: THREE.LineBasicMaterial,
-): THREE.Mesh {
-  const geo = new THREE.CylinderGeometry(rTop, rBot, h, segs);
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(x, y, z);
-  const edges = new THREE.EdgesGeometry(geo, 28);
-  const line = new THREE.LineSegments(edges, inkMat);
-  mesh.add(line);
-  parent.add(mesh);
-  return mesh;
-}
-
-function addGroundPad(
-  parent: THREE.Group,
-  w: number,
-  d: number,
-  color = 0x2a333c,
-  stripeColor = 0xd9a13b,
-): void {
-  const padGeo = new THREE.PlaneGeometry(w, d);
-  padGeo.rotateX(-Math.PI / 2);
-  const pad = new THREE.Mesh(padGeo, makeDecalMat(color));
-  pad.position.y = 0.01;
-  parent.add(pad);
-
-  const sGeo = new THREE.PlaneGeometry(w * 0.9, 0.14);
-  sGeo.rotateX(-Math.PI / 2);
-  const stripeMat = makeDecalMat(stripeColor);
-  for (const sz of [-d * 0.42, d * 0.42]) {
-    const s = new THREE.Mesh(sGeo, stripeMat);
-    s.position.set(0, 0.015, sz);
-    parent.add(s);
-  }
-}
-
 export function createAiGridChokepointAsset(
   kind: AiGridChokepointKind,
   scale = 1,
 ): AiGridChokepointAsset {
   const group = new THREE.Group();
   group.name = `ai_grid_${kind}`;
-  const ink = makeInkMat();
+  const ink = makeInkMat(0x0b1117, 0.94);
   const animHooks: Array<(t: number) => void> = [];
   let monumentalEligible = false;
 
-  const steelDark = makeSolidMat(0x2d3741, 0.68, 0.4);
-  const steelMid = makeSolidMat(0x52606d, 0.6, 0.35);
-  const concrete = makeSolidMat(0x7c858e, 0.88, 0.05);
-  const concreteDark = makeSolidMat(0x4b555f, 0.88, 0.06);
-  const safetyAmber = makeSolidMat(0xd9922b, 0.55, 0.2);
-  const hazardRed = makeSolidMat(0xc04639, 0.58, 0.18);
-  const cableOrange = makeSolidMat(0xe06d22, 0.55, 0.2);
-  const cyanGlow = makeEmissiveMat(0x38bdf8, 0.85);
-  const amberGlow = makeEmissiveMat(0xffa62b, 0.85);
+  const steelDark = makeToonMat(0x2a3440);
+  const steelMid = makeToonMat(0x526170);
+  const concrete = makeToonMat(0x808993);
+  const concreteDark = makeToonMat(0x4b555f);
+  const safetyAmber = makeToonMat(0xd9922b);
+  const hazardRed = makeToonMat(0xc04639);
+  const cableOrange = makeToonMat(0xe06d22);
+  const cyanGlow = makeToonMat(0x38bdf8, { emissive: 0x38bdf8, emissiveIntensity: 1.15 });
+  const amberGlow = makeToonMat(0xffa62b, { emissive: 0xffa62b, emissiveIntensity: 1.15 });
 
   switch (kind) {
     case 'hvdc_converter_hall': {
       monumentalEligible = true;
-      addGroundPad(group, 11, 7);
-      addOutlinedBox(group, 9.6, 4.2, 5.4, 0, 2.1, 0, concrete, ink);
-      addOutlinedBox(group, 9.9, 0.35, 5.7, 0, 4.35, 0, steelDark, ink);
-      // Valve hall louvers & busbar gantry (+X output)
+      addCelPad(group, 11.2, 7.2, 0x2a333c, ink, 0xd9a13b);
+      addCelMesh(group, createBeveledBoxGeo(9.65, 4.25, 5.45, 0.09), concrete, ink, { y: 2.125 });
+      addCelMesh(group, createBeveledBoxGeo(9.98, 0.38, 5.78, 0.06), steelDark, ink, { y: 4.38 });
       for (let i = -3.4; i <= 3.4; i += 1.7) {
-        addOutlinedBox(group, 0.9, 2.1, 0.18, i, 2.4, 2.74, steelDark, ink);
-        addOutlinedBox(group, 0.9, 2.1, 0.18, i, 2.4, -2.74, steelDark, ink);
+        addCelMesh(group, createBeveledBoxGeo(0.94, 2.15, 0.22, 0.03), steelDark, ink, { x: i, y: 2.4, z: 2.74 });
+        addCelMesh(group, createBeveledBoxGeo(0.94, 2.15, 0.22, 0.03), steelDark, ink, { x: i, y: 2.4, z: -2.74 });
       }
       for (const bz of [-1.2, 0, 1.2]) {
-        const bus = addOutlinedCyl(group, 0.11, 0.11, 2.4, 8, 5.3, 3.0, bz, safetyAmber, ink);
-        bus.rotation.z = Math.PI / 2;
+        addCelMesh(group, new THREE.CylinderGeometry(0.11, 0.11, 2.45, 8), safetyAmber, ink, { x: 5.3, y: 3.0, z: bz, rz: Math.PI / 2 });
       }
-      const beacon = addOutlinedCyl(group, 0.14, 0.14, 0.3, 8, -4.3, 4.7, 2.2, amberGlow, ink);
+      const beacon = addCelMesh(group, new THREE.CylinderGeometry(0.14, 0.16, 0.34, 8), amberGlow, ink, { x: -4.3, y: 4.74, z: 2.2, edgeDeg: 45 });
       animHooks.push((t) => {
-        beacon.scale.y = 0.8 + 0.35 * Math.sin(t * 4.2);
+        beacon.scale.y = 0.8 + evalBeaconPulse(t, 4.2) * 0.4;
       });
       break;
     }
 
     case 'liquid_cooling_chiller_bank': {
-      addGroundPad(group, 7.6, 4.4);
-      addOutlinedBox(group, 6.8, 0.35, 3.2, 0, 0.175, 0, concreteDark, ink);
+      addCelPad(group, 7.8, 4.6, 0x2a333c, ink, 0x38bdf8);
+      addCelMesh(group, createBeveledBoxGeo(6.9, 0.36, 3.25, 0.05), concreteDark, ink, { y: 0.18 });
       for (const cx of [-2.1, 0, 2.1]) {
-        addOutlinedBox(group, 1.7, 2.0, 2.6, cx, 1.35, 0, steelMid, ink);
-        const fan = addOutlinedCyl(group, 0.62, 0.62, 0.18, 12, cx, 2.42, 0, steelDark, ink);
-        const blade = addOutlinedBox(group, 1.05, 0.08, 0.16, 0, 0.1, 0, cyanGlow, ink);
-        fan.add(blade);
+        addCelMesh(group, createBeveledBoxGeo(1.74, 2.04, 2.64, 0.06), steelMid, ink, { x: cx, y: 1.38 });
+        // Recessed louver panels
+        addCelMesh(group, createBeveledBoxGeo(1.36, 1.15, 0.1, 0.015), steelDark, ink, { x: cx, y: 1.3, z: 1.34 });
+        addCelMesh(group, new THREE.CylinderGeometry(0.64, 0.68, 0.2, 12), steelDark, ink, { x: cx, y: 2.46 });
+        const fan = new THREE.Group();
+        fan.position.set(cx, 2.54, 0);
+        addCelMesh(fan, createBeveledBoxGeo(1.08, 0.08, 0.18, 0.02), cyanGlow, ink, { edgeDeg: 50 });
+        addCelMesh(fan, createBeveledBoxGeo(0.18, 0.08, 1.08, 0.02), cyanGlow, ink, { edgeDeg: 50 });
+        group.add(fan);
         animHooks.push((t) => {
           fan.rotation.y = t * 6.5 + cx;
         });
       }
-      // Header pipe along +X
-      const pipe = addOutlinedCyl(group, 0.18, 0.18, 6.9, 10, 0, 0.9, 1.48, steelDark, ink);
-      pipe.rotation.z = Math.PI / 2;
+      addCelMesh(group, new THREE.CylinderGeometry(0.19, 0.19, 6.95, 10), steelDark, ink, { y: 0.9, z: 1.48, rz: Math.PI / 2 });
       break;
     }
 
     case 'subsea_cable_landing_station': {
       monumentalEligible = true;
-      addGroundPad(group, 10.5, 6.8);
-      addOutlinedBox(group, 7.8, 3.1, 5.2, -0.6, 1.55, 0, concrete, ink);
-      addOutlinedBox(group, 8.2, 0.32, 5.6, -0.6, 3.26, 0, steelDark, ink);
-      // Armored beach-manhole conduit exiting +X toward shoreline
-      addOutlinedBox(group, 1.8, 1.1, 2.2, 4.0, 0.55, 0, concreteDark, ink);
+      addCelPad(group, 10.6, 6.9, 0x2a333c, ink, 0xd9a13b);
+      addCelMesh(group, createBeveledBoxGeo(7.85, 3.14, 5.25, 0.08), concrete, ink, { x: -0.6, y: 1.57 });
+      addCelMesh(group, createBeveledBoxGeo(8.28, 0.34, 5.68, 0.06), steelDark, ink, { x: -0.6, y: 3.28 });
+      addCelMesh(group, createBeveledBoxGeo(1.85, 1.12, 2.24, 0.06), concreteDark, ink, { x: 4.0, y: 0.56 });
       for (const bz of [-0.55, 0, 0.55]) {
-        const duct = addOutlinedCyl(group, 0.14, 0.14, 2.8, 8, 5.2, 0.25, bz, cableOrange, ink);
-        duct.rotation.z = Math.PI / 2;
+        addCelMesh(group, new THREE.CylinderGeometry(0.14, 0.14, 2.85, 8), cableOrange, ink, { x: 5.2, y: 0.25, z: bz, rz: Math.PI / 2 });
       }
-      addOutlinedBox(group, 0.2, 0.7, 1.4, 3.35, 1.9, 0, cyanGlow, ink);
+      addCelMesh(group, new THREE.BoxGeometry(0.2, 0.72, 1.44), cyanGlow, ink, { x: 3.35, y: 1.9, edgeDeg: 55 });
       break;
     }
 
     case 'cable_branching_unit': {
-      addGroundPad(group, 4.8, 3.2, 0x1d2b36, 0x38bdf8);
-      const hull = addOutlinedCyl(group, 0.58, 0.58, 2.8, 10, 0, 0.62, 0, safetyAmber, ink);
-      hull.rotation.z = Math.PI / 2;
-      // Y-branch armored boots
+      addCelPad(group, 4.9, 3.3, 0x1d2b36, ink, 0x38bdf8);
+      addCelMesh(group, new THREE.CylinderGeometry(0.6, 0.6, 2.85, 12), safetyAmber, ink, { y: 0.62, rz: Math.PI / 2 });
       for (const ang of [-0.45, 0.45]) {
-        const arm = addOutlinedCyl(group, 0.16, 0.22, 1.3, 8, 1.65, 0.42, ang * 1.1, steelDark, ink);
-        arm.rotation.z = Math.PI / 2;
-        arm.rotation.y = ang;
+        addCelMesh(group, new THREE.CylinderGeometry(0.16, 0.23, 1.32, 8), steelDark, ink, { x: 1.65, y: 0.42, z: ang * 1.1, ry: ang, rz: Math.PI / 2 });
       }
-      const trunk = addOutlinedCyl(group, 0.18, 0.24, 1.2, 8, -1.75, 0.42, 0, cableOrange, ink);
-      trunk.rotation.z = Math.PI / 2;
+      addCelMesh(group, new THREE.CylinderGeometry(0.18, 0.25, 1.24, 8), cableOrange, ink, { x: -1.75, y: 0.42, rz: Math.PI / 2 });
       break;
     }
 
     case 'fiber_trench_junction_vault': {
-      addGroundPad(group, 4.2, 3.0);
-      addOutlinedBox(group, 2.8, 0.5, 1.9, 0, 0.25, 0, concrete, ink);
-      addOutlinedBox(group, 2.4, 0.14, 1.5, 0, 0.56, 0, steelDark, ink);
+      addCelPad(group, 4.3, 3.1, 0x2a333c, ink, 0xd9a13b);
+      addCelMesh(group, createBeveledBoxGeo(2.85, 0.52, 1.95, 0.05), concrete, ink, { y: 0.26 });
+      addCelMesh(group, createBeveledBoxGeo(2.45, 0.16, 1.55, 0.03), steelDark, ink, { y: 0.56 });
       for (const mx of [-0.7, 0.7]) {
-        addOutlinedBox(group, 0.16, 0.95, 0.16, mx, 0.475, 1.18, cableOrange, ink);
+        addCelMesh(group, createBeveledBoxGeo(0.17, 0.96, 0.17, 0.02), cableOrange, ink, { x: mx, y: 0.48, z: 1.18 });
       }
-      addOutlinedBox(group, 0.35, 0.28, 0.28, 0, 0.68, -0.5, amberGlow, ink);
+      addCelMesh(group, new THREE.BoxGeometry(0.36, 0.28, 0.28), amberGlow, ink, { y: 0.68, z: -0.5, edgeDeg: 50 });
       break;
     }
 
     case 'diesel_backup_genset_enclosure': {
-      addGroundPad(group, 6.2, 3.2);
-      addOutlinedBox(group, 5.2, 2.15, 2.1, 0, 1.075, 0, steelMid, ink);
-      addOutlinedBox(group, 5.35, 0.18, 2.25, 0, 2.22, 0, steelDark, ink);
-      // Exhaust muffler & vertical stack (+X)
-      const muff = addOutlinedCyl(group, 0.24, 0.24, 1.6, 10, 1.1, 2.55, 0, steelDark, ink);
-      muff.rotation.z = Math.PI / 2;
-      addOutlinedCyl(group, 0.14, 0.16, 1.05, 8, 1.95, 3.05, 0, steelDark, ink);
-      // Radiator grille front (+X)
-      addOutlinedBox(group, 0.12, 1.4, 1.5, 2.62, 1.05, 0, concreteDark, ink);
+      addCelPad(group, 6.4, 3.4, 0x2a333c, ink, 0xd9a13b);
+      addCelMesh(group, createBeveledBoxGeo(5.26, 2.18, 2.14, 0.07), steelMid, ink, { y: 1.09 });
+      addCelMesh(group, createBeveledBoxGeo(5.4, 0.2, 2.28, 0.04), steelDark, ink, { y: 2.24 });
+      addCelMesh(group, new THREE.CylinderGeometry(0.25, 0.25, 1.65, 10), steelDark, ink, { x: 1.1, y: 2.58, rz: Math.PI / 2 });
+      addCelMesh(group, new THREE.CylinderGeometry(0.14, 0.17, 1.08, 8), steelDark, ink, { x: 1.95, y: 3.08 });
+      addCelMesh(group, createBeveledBoxGeo(0.14, 1.44, 1.54, 0.025), concreteDark, ink, { x: 2.64, y: 1.06 });
+      const fan = new THREE.Group();
+      fan.position.set(2.72, 1.06, 0);
+      addCelMesh(fan, createBeveledBoxGeo(0.05, 1.1, 0.16, 0.01), safetyAmber, ink);
+      addCelMesh(fan, createBeveledBoxGeo(0.05, 0.16, 1.1, 0.01), safetyAmber, ink);
+      group.add(fan);
+      animHooks.push((t) => { fan.rotation.x = t * 5.8; });
       break;
     }
 
     case 'battery_megapack_array': {
       monumentalEligible = true;
-      addGroundPad(group, 9.4, 5.6);
+      addCelPad(group, 9.6, 5.8, 0x2a333c, ink, 0x38bdf8);
       for (const rz of [-1.4, 1.4]) {
         for (const cx of [-2.8, 0, 2.8]) {
-          addOutlinedBox(group, 2.35, 2.15, 1.35, cx, 1.075, rz, steelMid, ink);
-          addOutlinedBox(group, 2.0, 0.16, 0.08, cx, 1.78, rz + (rz > 0 ? 0.7 : -0.7), cyanGlow, ink);
+          addCelMesh(group, createBeveledBoxGeo(2.38, 2.18, 1.38, 0.06), steelMid, ink, { x: cx, y: 1.09, z: rz });
+          addCelMesh(group, new THREE.BoxGeometry(2.02, 0.17, 0.09), cyanGlow, ink, { x: cx, y: 1.78, z: rz + (rz > 0 ? 0.71 : -0.71), edgeDeg: 55 });
         }
       }
-      addOutlinedBox(group, 0.9, 1.6, 4.1, 4.05, 0.8, 0, steelDark, ink);
+      addCelMesh(group, createBeveledBoxGeo(0.94, 1.64, 4.14, 0.05), steelDark, ink, { x: 4.05, y: 0.82 });
       break;
     }
 
     case 'substation_autotransformer_yard': {
       monumentalEligible = true;
-      addGroundPad(group, 8.8, 6.2);
-      addOutlinedBox(group, 4.2, 2.8, 2.8, 0, 1.4, 0, steelDark, ink);
-      // Cooling fin banks on both sides
+      addCelPad(group, 9.0, 6.4, 0x2a333c, ink, 0xd9a13b);
+      addCelMesh(group, createBeveledBoxGeo(4.26, 2.85, 2.85, 0.08), steelDark, ink, { y: 1.425 });
       for (const side of [-1, 1]) {
         for (const fx of [-1.2, 0, 1.2]) {
-          addOutlinedBox(group, 0.8, 2.1, 0.65, fx, 1.25, side * 1.75, steelMid, ink);
+          addCelMesh(group, createBeveledBoxGeo(0.82, 2.14, 0.68, 0.04), steelMid, ink, { x: fx, y: 1.26, z: side * 1.76 });
         }
       }
-      // Three HV ceramic bushings (+X/top)
       for (const bz of [-0.95, 0, 0.95]) {
-        addOutlinedCyl(group, 0.12, 0.24, 1.85, 8, 1.25, 3.65, bz, safetyAmber, ink);
+        addCelMesh(group, new THREE.CylinderGeometry(0.12, 0.25, 1.88, 8), safetyAmber, ink, { x: 1.25, y: 3.68, z: bz });
       }
       break;
     }
 
     case 'gas_insulated_switchgear_bay': {
-      addGroundPad(group, 6.8, 3.8);
+      addCelPad(group, 7.0, 4.0, 0x2a333c, ink, 0xd9a13b);
       for (const pz of [-0.95, 0, 0.95]) {
-        const pipe = addOutlinedCyl(group, 0.26, 0.26, 5.4, 10, 0, 1.35, pz, steelMid, ink);
-        pipe.rotation.z = Math.PI / 2;
-        addOutlinedBox(group, 0.35, 1.2, 0.35, -1.6, 0.6, pz, steelDark, ink);
-        addOutlinedBox(group, 0.35, 1.2, 0.35, 1.6, 0.6, pz, steelDark, ink);
+        addCelMesh(group, new THREE.CylinderGeometry(0.27, 0.27, 5.45, 10), steelMid, ink, { y: 1.36, z: pz, rz: Math.PI / 2 });
+        addCelMesh(group, createBeveledBoxGeo(0.36, 1.22, 0.36, 0.03), steelDark, ink, { x: -1.6, y: 0.61, z: pz });
+        addCelMesh(group, createBeveledBoxGeo(0.36, 1.22, 0.36, 0.03), steelDark, ink, { x: 1.6, y: 0.61, z: pz });
       }
-      addOutlinedBox(group, 0.85, 1.6, 3.1, 0, 1.35, 0, concreteDark, ink);
+      addCelMesh(group, createBeveledBoxGeo(0.88, 1.64, 3.15, 0.05), concreteDark, ink, { y: 1.36 });
       break;
     }
 
     case 'microwave_relay_lattice_tower': {
       monumentalEligible = true;
-      addGroundPad(group, 4.6, 4.6);
-      // Tapered 4-post lattice core
+      addCelPad(group, 4.8, 4.8, 0x2a333c, ink, 0xd9a13b);
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
-          const leg = addOutlinedBox(group, 0.18, 9.2, 0.18, sx * 0.72, 4.6, sz * 0.72, steelDark, ink);
-          leg.rotation.z = sx * 0.08;
-          leg.rotation.x = -sz * 0.08;
+          addCelMesh(group, createBeveledBoxGeo(0.2, 9.2, 0.2, 0.02), steelDark, ink, {
+            x: sx * 0.72,
+            y: 4.6,
+            z: sz * 0.72,
+            rx: -sz * 0.08,
+            rz: sx * 0.08,
+          });
         }
       }
       for (const h of [2.4, 4.8, 7.2, 8.9]) {
-        const w = 1.9 - h * 0.09;
-        addOutlinedBox(group, w, 0.14, w, 0, h, 0, steelMid, ink);
+        const w = 1.92 - h * 0.09;
+        addCelMesh(group, createBeveledBoxGeo(w, 0.16, w, 0.02), steelMid, ink, { y: h });
       }
-      // Twin parabolic microwave drums (+X facing)
       for (const dy of [6.8, 8.1]) {
-        const dish = addOutlinedCyl(group, 0.55, 0.45, 0.35, 12, 0.68, dy, 0, concrete, ink);
-        dish.rotation.z = Math.PI / 2;
+        addCelMesh(group, new THREE.CylinderGeometry(0.56, 0.46, 0.36, 12), concrete, ink, { x: 0.68, y: dy, rz: Math.PI / 2 });
       }
-      const strobe = addOutlinedCyl(group, 0.1, 0.12, 0.32, 8, 0, 9.35, 0, hazardRed, ink);
-      animHooks.push((t) => {
-        strobe.visible = Math.sin(t * 5.0) > 0;
-      });
+      const strobe = addCelMesh(group, new THREE.CylinderGeometry(0.11, 0.13, 0.34, 8), hazardRed, ink, { y: 9.38, edgeDeg: 45 });
+      animHooks.push((t) => { strobe.scale.setScalar(0.85 + evalBeaconPulse(t, 5.2) * 0.35); });
       break;
     }
 
     case 'satcom_radome_cluster': {
-      addGroundPad(group, 7.4, 4.4);
-      const specs = [
+      addCelPad(group, 7.6, 4.6, 0x2a333c, ink, 0x38bdf8);
+      for (const s of [
         { x: -1.8, z: -0.6, r: 1.05, h: 1.2 },
         { x: 0.4, z: 0.4, r: 1.45, h: 1.65 },
         { x: 2.3, z: -0.7, r: 0.85, h: 1.0 },
-      ];
-      for (const s of specs) {
-        addOutlinedCyl(group, s.r * 0.72, s.r * 0.82, s.h, 10, s.x, s.h / 2, s.z, concreteDark, ink);
-        const geo = new THREE.SphereGeometry(s.r, 12, 10);
-        const mesh = new THREE.Mesh(geo, concrete);
-        mesh.position.set(s.x, s.h + s.r * 0.72, s.z);
-        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 24), ink));
-        group.add(mesh);
+      ]) {
+        addCelMesh(group, new THREE.CylinderGeometry(s.r * 0.72, s.r * 0.82, s.h, 10), concreteDark, ink, { x: s.x, y: s.h / 2, z: s.z });
+        addCelMesh(group, new THREE.IcosahedronGeometry(s.r, 1), concrete, ink, { x: s.x, y: s.h + s.r * 0.72, z: s.z, edgeDeg: 22 });
       }
       break;
     }
 
     case 'fiber_spool_repair_trailer': {
-      addGroundPad(group, 4.8, 2.8);
-      // Chassis flatbed (+X tow tongue)
-      addOutlinedBox(group, 3.1, 0.25, 1.85, -0.35, 0.62, 0, steelDark, ink);
-      addOutlinedBox(group, 1.1, 0.12, 0.18, 1.65, 0.56, 0, steelDark, ink);
-      for (const sz of [-0.95, 0.95]) {
-        const w = addOutlinedCyl(group, 0.42, 0.42, 0.26, 12, -0.35, 0.42, sz, steelDark, ink);
-        w.rotation.x = Math.PI / 2;
-      }
-      // Large orange fiber drum
-      const spool = addOutlinedCyl(group, 0.85, 0.85, 1.1, 14, -0.45, 1.55, 0, cableOrange, ink);
-      spool.rotation.x = Math.PI / 2;
+      addCelPad(group, 5.0, 3.0, 0x2a333c, ink, 0xd9a13b);
+      const wheels = addPolishedWheels(group, [-0.35], 0.96, 0.42, 0.28, steelDark, concrete, ink);
+      addCelMesh(group, createBeveledBoxGeo(3.15, 0.26, 1.88, 0.04), steelDark, ink, { x: -0.35, y: 0.62 });
+      addCelMesh(group, createBeveledBoxGeo(1.12, 0.14, 0.2, 0.02), steelDark, ink, { x: 1.65, y: 0.56 });
+      const spool = addCelMesh(group, new THREE.CylinderGeometry(0.86, 0.86, 1.12, 14), cableOrange, ink, { x: -0.45, y: 1.56, rx: Math.PI / 2 });
       animHooks.push((t) => {
         spool.rotation.y = Math.sin(t * 0.8) * 0.08;
+        wheels.update(t, 0.6);
       });
       break;
     }
 
     case 'thermal_plume_exhaust_stack': {
-      addGroundPad(group, 4.2, 4.2);
-      addOutlinedBox(group, 2.4, 0.9, 2.4, 0, 0.45, 0, concreteDark, ink);
-      addOutlinedCyl(group, 0.65, 0.95, 6.2, 12, 0, 4.0, 0, concrete, ink);
-      addOutlinedCyl(group, 0.72, 0.72, 0.65, 12, 0, 6.25, 0, hazardRed, ink);
-      addOutlinedCyl(group, 0.74, 0.74, 0.45, 12, 0, 5.45, 0, safetyAmber, ink);
+      addCelPad(group, 4.4, 4.4, 0x2a333c, ink, 0xd9a13b);
+      addCelMesh(group, createBeveledBoxGeo(2.46, 0.92, 2.46, 0.06), concreteDark, ink, { y: 0.46 });
+      addCelMesh(group, new THREE.CylinderGeometry(0.66, 0.96, 6.24, 12), concrete, ink, { y: 4.02 });
+      addCelMesh(group, new THREE.CylinderGeometry(0.74, 0.74, 0.66, 12), hazardRed, ink, { y: 6.28 });
+      addCelMesh(group, new THREE.CylinderGeometry(0.76, 0.76, 0.46, 12), safetyAmber, ink, { y: 5.48 });
+      // Subtle rising cel-ink plume puffs
+      const puffs: THREE.Mesh[] = [];
+      for (let i = 0; i < 3; i++) {
+        puffs.push(addCelMesh(group, new THREE.DodecahedronGeometry(0.45 + i * 0.12, 0), concrete, ink, { y: 7.4 + i * 0.8, edgeDeg: 36, excludeFromBounds: true }));
+      }
+      animHooks.push((t) => {
+        for (let i = 0; i < puffs.length; i++) {
+          const u = ((t * 0.35 + i / 3) % 1);
+          puffs[i].position.set(u * 0.55, 7.2 + u * 2.8, Math.sin(u * 6 + i) * 0.18);
+          puffs[i].scale.setScalar(0.5 + u * 0.95);
+        }
+      });
       break;
     }
 
     case 'perimeter_blast_wall_gate': {
-      addGroundPad(group, 7.6, 3.6);
-      // Flanking T-wall bastions
+      addCelPad(group, 7.8, 3.8, 0x2a333c, ink, 0xd9a13b);
       for (const sz of [-2.4, 2.4]) {
-        addOutlinedBox(group, 1.1, 2.6, 2.2, 0, 1.3, sz, concrete, ink);
+        addCelMesh(group, createBeveledBoxGeo(1.16, 2.64, 2.24, 0.06), concrete, ink, { y: 1.32, z: sz });
       }
-      // Sliding armored gate leaf (+X approach)
-      const gate = addOutlinedBox(group, 0.32, 2.2, 2.75, 0, 1.1, 0, steelDark, ink);
-      addOutlinedBox(group, 0.38, 0.28, 2.75, 0, 1.65, 0, safetyAmber, ink);
+      const gate = new THREE.Group();
+      gate.position.set(0, 1.1, 0);
+      addCelMesh(gate, createBeveledBoxGeo(0.34, 2.22, 2.78, 0.04), steelDark, ink);
+      addCelMesh(gate, new THREE.BoxGeometry(0.4, 0.28, 2.78), safetyAmber, ink, { y: 0.55, edgeDeg: 45 });
+      group.add(gate);
       animHooks.push((t) => {
-        gate.position.z = Math.max(0, Math.sin(t * 0.9)) * 1.1;
+        gate.position.z = Math.max(0, Math.sin(t * 0.9)) * 1.12;
       });
       break;
     }
 
     case 'mobile_soc_command_van': {
-      addGroundPad(group, 6.0, 3.0);
-      // Box van body (+X cab)
-      addOutlinedBox(group, 3.4, 1.85, 2.0, -0.75, 1.55, 0, steelDark, ink);
-      addOutlinedBox(group, 1.35, 1.3, 1.9, 1.55, 1.25, 0, steelMid, ink);
-      // Windshield visor
-      addOutlinedBox(group, 0.14, 0.55, 1.65, 2.22, 1.5, 0, cyanGlow, ink);
-      for (const wx of [-1.6, -0.45, 1.45]) {
-        for (const wz of [-1.02, 1.02]) {
-          const wh = addOutlinedCyl(group, 0.42, 0.42, 0.26, 12, wx, 0.42, wz, steelDark, ink);
-          wh.rotation.x = Math.PI / 2;
-        }
-      }
-      // Roof mast
-      const mast = addOutlinedCyl(group, 0.05, 0.07, 1.8, 8, -1.6, 3.35, 0.5, safetyAmber, ink);
-      const dish = addOutlinedBox(group, 0.75, 0.42, 0.12, 0, 0.85, 0, concrete, ink);
-      mast.add(dish);
+      addCelPad(group, 6.2, 3.2, 0x2a333c, ink, 0x38bdf8);
+      const wheelRig = addPolishedWheels(group, [-1.6, -0.45, 1.45], 1.02, 0.42, 0.28, steelDark, steelMid, ink);
+      const chassis = new THREE.Group();
+      group.add(chassis);
+      addCelMesh(chassis, createBeveledBoxGeo(3.46, 1.88, 2.04, 0.06), steelDark, ink, { x: -0.75, y: 1.56 });
+      const cabGeo = createSideExtrudeProfile(
+        [
+          [0.9, 0.72],
+          [2.22, 0.72],
+          [2.32, 1.24],
+          [1.98, 1.9],
+          [0.9, 1.9],
+        ],
+        1.92,
+        true,
+      );
+      addCelMesh(chassis, cabGeo, steelMid, ink, { edgeDeg: 22 });
+      addCelMesh(chassis, new THREE.BoxGeometry(0.14, 0.52, 1.66), cyanGlow, ink, { x: 2.18, y: 1.54, rz: 0.42, edgeDeg: 45 });
+      const mast = new THREE.Group();
+      mast.position.set(-1.6, 2.5, 0.5);
+      addCelMesh(mast, new THREE.CylinderGeometry(0.05, 0.075, 1.82, 8), safetyAmber, ink, { y: 0.9 });
+      addCelMesh(mast, createBeveledBoxGeo(0.78, 0.44, 0.14, 0.03), concrete, ink, { y: 1.78 });
+      chassis.add(mast);
       animHooks.push((t) => {
-        mast.rotation.y = t * 1.1;
+        applyChassisSuspension(chassis, t, 0.45, 0.9);
+        mast.rotation.y = t * 1.2;
+        wheelRig.update(t, 1.2);
       });
       break;
     }
   }
 
-  if (scale !== 1) {
-    group.scale.setScalar(scale);
-  }
+  if (scale !== 1) group.scale.setScalar(scale);
 
   return {
     kind,
@@ -411,18 +331,7 @@ export function createAiGridChokepointAsset(
       for (const fn of animHooks) fn(t);
     },
     dispose: () => {
-      group.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.isMesh) {
-          mesh.geometry?.dispose?.();
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          for (const m of mats) m?.dispose?.();
-        }
-        const line = obj as THREE.LineSegments;
-        if (line.isLineSegments) {
-          line.geometry?.dispose?.();
-        }
-      });
+      disposePolishedGroup(group);
       ink.dispose();
     },
   };

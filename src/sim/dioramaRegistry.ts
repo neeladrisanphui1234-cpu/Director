@@ -97,6 +97,17 @@ import {
   buildSubmarineEmergencySurfaceBeat,
 } from './dioramaActionBeatsExp2';
 import {
+  buildMarchingColumnAmbushBeat,
+  buildParatroopNightDropBeat,
+  buildTrenchInfantryAssaultBeat,
+  buildUrbanSquadPushBeat,
+} from './dioramaActionBeatsExp3';
+import {
+  buildBunkerLaunchCountdownBeat,
+  buildHqWarRoomBriefingBeat,
+  buildRadarWallAlertLockBeat,
+} from './dioramaActionBeatsExp4';
+import {
   createAirDefenseSpaag,
   createAirfieldHangar,
   createBallisticMissileTel,
@@ -179,10 +190,12 @@ export function applyIffTint(
 
   group.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
+    if (!mesh.isMesh || mesh.userData.isContactShadow) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
-      if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+      if (!(mat instanceof THREE.MeshStandardMaterial) && !(mat instanceof THREE.MeshToonMaterial)) {
+        continue;
+      }
       // Preserve brightly glowing amber windows, canopies, and accents; nudge matte hull/deck materials
       if (mat.emissiveIntensity >= 0.2) continue;
       mat.emissive.copy(customTint);
@@ -1640,6 +1653,13 @@ export type ActionPresetId =
   | 'SUBMARINE_EMERGENCY_SURFACE'
   | 'DUAL_CRUISE_MISSILE_CITY_PASS'
   | 'KESSLER_DEBRIS_CASCADE'
+  | 'TRENCH_INFANTRY_ASSAULT'
+  | 'MARCHING_COLUMN_AMBUSH'
+  | 'PARATROOP_NIGHT_DROP'
+  | 'URBAN_SQUAD_PUSH'
+  | 'HQ_WAR_ROOM_BRIEFING'
+  | 'RADAR_WALL_ALERT_LOCK'
+  | 'BUNKER_LAUNCH_COUNTDOWN'
   | (string & {});
 
 export type ActionCameraMode =
@@ -2207,6 +2227,125 @@ export const ACTION_REGISTRY: Record<string, ActionRegistryEntry> = {
       seed: 2028,
     },
     build: buildKesslerDebrisCascadeBeat,
+  },
+  TRENCH_INFANTRY_ASSAULT: {
+    id: 'TRENCH_INFANTRY_ASSAULT',
+    shortLabel: 'Trench Assault',
+    title: 'Trench Infantry Assault',
+    subtitle: 'Wedge squad advances behind IFV into mortar blast, crouch cover & tracers',
+    defaults: {
+      duration: 5.2,
+      world: { terrain: 'muddy_plains', backdrop: 'mountain_range', fireMode: false },
+      camera: { mode: 'low_angle', fov: 40 },
+      camoA: 'olive_drab',
+      camoB: 'urban_grey',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 1944,
+    },
+    build: buildTrenchInfantryAssaultBeat,
+  },
+  MARCHING_COLUMN_AMBUSH: {
+    id: 'MARCHING_COLUMN_AMBUSH',
+    shortLabel: 'Column Ambush',
+    title: 'Marching Column Ambush',
+    subtitle: 'Double-file column on desert road hit by flank blast & shockwave scatter',
+    defaults: {
+      duration: 5.0,
+      world: { terrain: 'desert_dunes', backdrop: 'mountain_range', fireMode: false },
+      camera: { mode: 'auto', fov: 42 },
+      camoA: 'desert_tan',
+      camoB: 'olive_drab',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 2004,
+    },
+    build: buildMarchingColumnAmbushBeat,
+  },
+  PARATROOP_NIGHT_DROP: {
+    id: 'PARATROOP_NIGHT_DROP',
+    shortLabel: 'Night Drop',
+    title: 'Paratroop Night Drop',
+    subtitle: 'Cargo plane drops 7 swaying parachutes with flares, roll landing & fan-out',
+    defaults: {
+      duration: 6.0,
+      world: { terrain: 'runway_tarmac', backdrop: 'open_sea', fireMode: false },
+      camera: { mode: 'orbit', fov: 42 },
+      camoA: 'naval_slate',
+      camoB: 'night_stealth',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 2026,
+    },
+    build: buildParatroopNightDropBeat,
+  },
+  URBAN_SQUAD_PUSH: {
+    id: 'URBAN_SQUAD_PUSH',
+    shortLabel: 'Urban Push',
+    title: 'Urban Squad Push',
+    subtitle: '2-team squad bounds beside tank with bouncing smoke grenade & breach blast',
+    defaults: {
+      duration: 5.4,
+      world: { terrain: 'muddy_plains', backdrop: 'city_blocks', fireMode: false },
+      camera: { mode: 'low_angle', fov: 40 },
+      camoA: 'urban_grey',
+      camoB: 'olive_drab',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 2029,
+    },
+    build: buildUrbanSquadPushBeat,
+  },
+  HQ_WAR_ROOM_BRIEFING: {
+    id: 'HQ_WAR_ROOM_BRIEFING',
+    shortLabel: 'War Room HQ',
+    title: 'HQ War Room Briefing',
+    subtitle: 'Slow push-in over tactical holo-table as red strike arcs trace corridor',
+    defaults: {
+      duration: 5.2,
+      world: { terrain: 'runway_tarmac', backdrop: 'city_blocks', fireMode: false },
+      camera: { mode: 'auto', fov: 40 },
+      camoA: 'night_stealth',
+      camoB: 'urban_grey',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 2030,
+    },
+    build: buildHqWarRoomBriefingBeat,
+  },
+  RADAR_WALL_ALERT_LOCK: {
+    id: 'RADAR_WALL_ALERT_LOCK',
+    shortLabel: 'Radar Alert',
+    title: 'Radar Wall Alert Lock',
+    subtitle: 'Curved command wall sweeps incoming bogeys & locks red intercept mode',
+    defaults: {
+      duration: 5.0,
+      world: { terrain: 'runway_tarmac', backdrop: 'city_blocks', fireMode: false },
+      camera: { mode: 'auto', fov: 42 },
+      camoA: 'naval_slate',
+      camoB: 'night_stealth',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 2031,
+    },
+    build: buildRadarWallAlertLockBeat,
+  },
+  BUNKER_LAUNCH_COUNTDOWN: {
+    id: 'BUNKER_LAUNCH_COUNTDOWN',
+    shortLabel: 'Bunker Launch',
+    title: 'Bunker Launch Countdown',
+    subtitle: 'Low-angle dolly past arming console LEDs (T-03 to T-00) & sealing blast door',
+    defaults: {
+      duration: 5.4,
+      world: { terrain: 'muddy_plains', backdrop: 'mountain_range', fireMode: false },
+      camera: { mode: 'low_angle', fov: 42 },
+      camoA: 'urban_grey',
+      camoB: 'night_stealth',
+      flagA: DEFAULT_IFF_FLAG_A,
+      flagB: DEFAULT_IFF_FLAG_B,
+      seed: 2032,
+    },
+    build: buildBunkerLaunchCountdownBeat,
   },
 };
 

@@ -6,6 +6,17 @@ import {
   disposeSeaAssetGroup,
   resolveCamoPalette,
 } from './dioramaSeaAssets';
+import {
+  createBarrelFxRig,
+  createContactShadowPad,
+  createWhipAntenna,
+  evalChassisSuspension,
+  evalFiringCycle,
+  evalTurretScan,
+  evalWheelSpin,
+  evalWhipAntennaSway,
+  makeCelToonMaterial,
+} from './dioramaMotionRig';
 
 export { CAMO_PRESETS };
 export type { CamoPresetId };
@@ -38,12 +49,12 @@ export interface GroundAssetResult {
 export const disposeGroundAssetGroup = disposeSeaAssetGroup;
 
 interface GroundMaterialSet {
-  hull: THREE.MeshStandardMaterial;
-  hullLight: THREE.MeshStandardMaterial;
-  deck: THREE.MeshStandardMaterial;
-  accent: THREE.MeshStandardMaterial;
-  viewport: THREE.MeshStandardMaterial;
-  rubber: THREE.MeshStandardMaterial;
+  hull: THREE.MeshToonMaterial;
+  hullLight: THREE.MeshToonMaterial;
+  deck: THREE.MeshToonMaterial;
+  accent: THREE.MeshToonMaterial;
+  viewport: THREE.MeshToonMaterial;
+  rubber: THREE.MeshToonMaterial;
   headlight: THREE.MeshBasicMaterial;
   brakeLight: THREE.MeshBasicMaterial;
   beacon: THREE.MeshBasicMaterial;
@@ -53,55 +64,22 @@ interface GroundMaterialSet {
 function createGroundMaterials(camo: CamoPresetId): GroundMaterialSet {
   const palette = resolveCamoPalette(camo);
   const hullColor = new THREE.Color(palette.hull);
-  const hullLightColor = hullColor.clone().lerp(new THREE.Color(0xffffff), 0.14);
+  const hullLightColor = hullColor.clone().lerp(new THREE.Color(0xffffff), 0.16);
   const deckColor = new THREE.Color(palette.deck);
   const accentColor = new THREE.Color(palette.accent);
 
-  const hull = new THREE.MeshStandardMaterial({
-    color: hullColor,
-    roughness: 0.82,
-    metalness: 0.12,
-    flatShading: true,
-  });
-
-  const hullLight = new THREE.MeshStandardMaterial({
-    color: hullLightColor,
-    roughness: 0.78,
-    metalness: 0.12,
-    flatShading: true,
-  });
-
-  const deck = new THREE.MeshStandardMaterial({
-    color: deckColor,
-    roughness: 0.86,
-    metalness: 0.1,
-    flatShading: true,
-  });
-
-  const accent = new THREE.MeshStandardMaterial({
-    color: accentColor,
+  const hull = makeCelToonMaterial(hullColor);
+  const hullLight = makeCelToonMaterial(hullLightColor);
+  const deck = makeCelToonMaterial(deckColor);
+  const accent = makeCelToonMaterial(accentColor, {
     emissive: accentColor,
-    emissiveIntensity: 0.14,
-    roughness: 0.62,
-    metalness: 0.12,
-    flatShading: true,
+    emissiveIntensity: 0.16,
   });
-
-  const viewport = new THREE.MeshStandardMaterial({
-    color: 0x0c1824,
+  const viewport = makeCelToonMaterial(0x0c1824, {
     emissive: 0x0d2133,
-    emissiveIntensity: 0.25,
-    roughness: 0.28,
-    metalness: 0.4,
-    flatShading: true,
+    emissiveIntensity: 0.28,
   });
-
-  const rubber = new THREE.MeshStandardMaterial({
-    color: 0x1b2229,
-    roughness: 0.92,
-    metalness: 0.05,
-    flatShading: true,
-  });
+  const rubber = makeCelToonMaterial(0x1b2229);
 
   const headlight = new THREE.MeshBasicMaterial({ color: 0xffe8b0 });
   const brakeLight = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
@@ -110,7 +88,7 @@ function createGroundMaterials(camo: CamoPresetId): GroundMaterialSet {
   const inkEdges = new THREE.LineBasicMaterial({
     color: DIORAMA_INK_HEX,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.94,
   });
 
   return {
@@ -141,7 +119,7 @@ function applyCamoToMaterialSet(mats: GroundMaterialSet, camo: CamoPresetId): vo
   mats.accent.emissive.copy(accentColor);
 }
 
-/** Add flat-shaded mesh with crisp dark-ink EdgesGeometry overlay (#0b1117) */
+/** Add cel-shaded mesh with crisp dark-ink EdgesGeometry overlay (#0b1117) */
 function addOutlinedMesh(
   parent: THREE.Object3D,
   geometry: THREE.BufferGeometry,
@@ -150,8 +128,11 @@ function addOutlinedMesh(
   thresholdAngle = 22,
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   const edgesGeo = new THREE.EdgesGeometry(geometry, thresholdAngle);
   const edges = new THREE.LineSegments(edgesGeo, edgeMaterial);
+  edges.userData.excludeFromBounds = true;
   mesh.add(edges);
   parent.add(mesh);
   return mesh;
@@ -219,6 +200,9 @@ export function createTank(camo: CamoPresetId = 'naval_slate'): GroundAssetResul
   const mats = createGroundMaterials(camo);
   const group = new THREE.Group();
 
+  // Soft polygonOffset contact shadow pad anchored flush at y = 0.014
+  group.add(createContactShadowPad(4.8, 2.75, 0.56));
+
   // Chamfered left/right track pods resting strictly flush at y = 0.0
   const trackProfile: [number, number][] = [
     [-1.78, 0.22],
@@ -231,6 +215,30 @@ export function createTank(camo: CamoPresetId = 'naval_slate'): GroundAssetResul
     [-1.78, 0.52],
   ];
   const trackGeo = createSideExtrude(trackProfile, 0.36, false);
+  const roadWheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.38, 10);
+  roadWheelGeo.rotateX(Math.PI / 2);
+  const wheelHubGeo = new THREE.BoxGeometry(0.32, 0.07, 0.41);
+  const roadWheels: THREE.Group[] = [];
+
+  for (const signZ of [-1, 1] as const) {
+    const track = addOutlinedMesh(group, trackGeo, mats.rubber, mats.inkEdges, 24);
+    track.position.set(0, 0, signZ * 0.76);
+
+    for (let w = 0; w < 5; w++) {
+      const wx = -1.32 + w * 0.66;
+      const wheelGrp = new THREE.Group();
+      wheelGrp.position.set(wx, 0.25, signZ * 0.77);
+      addOutlinedMesh(wheelGrp, roadWheelGeo, mats.hull, mats.inkEdges, 26);
+      addOutlinedMesh(wheelGrp, wheelHubGeo, mats.deck, mats.inkEdges, 26);
+      group.add(wheelGrp);
+      roadWheels.push(wheelGrp);
+    }
+  }
+
+  // Suspended chassis pivot so hull/skirts/turret bob & kick realistically on firing
+  const chassisPivot = new THREE.Group();
+  group.add(chassisPivot);
+
   const skirtGeo = createSideExtrude(
     [
       [-1.76, 0.34],
@@ -241,28 +249,15 @@ export function createTank(camo: CamoPresetId = 'naval_slate'): GroundAssetResul
     0.08,
     true,
   );
-  const roadWheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.38, 10);
-  roadWheelGeo.rotateX(Math.PI / 2);
-
+  const eraGeo = new THREE.BoxGeometry(0.5, 0.28, 0.06);
   for (const signZ of [-1, 1] as const) {
-    const track = addOutlinedMesh(group, trackGeo, mats.rubber, mats.inkEdges, 24);
-    track.position.set(0, 0, signZ * 0.76);
-
-    const skirt = addOutlinedMesh(group, skirtGeo, mats.deck, mats.inkEdges, 24);
+    const skirt = addOutlinedMesh(chassisPivot, skirtGeo, mats.deck, mats.inkEdges, 24);
     skirt.position.set(0, 0, signZ * 0.96);
 
-    // Segmented ERA side-skirt armor panels
-    const eraGeo = new THREE.BoxGeometry(0.5, 0.28, 0.06);
     for (let s = 0; s < 6; s++) {
       const ex = -1.42 + s * 0.56;
-      const era = addOutlinedMesh(group, eraGeo, mats.hullLight, mats.inkEdges, 22);
+      const era = addOutlinedMesh(chassisPivot, eraGeo, mats.hullLight, mats.inkEdges, 22);
       era.position.set(ex, 0.54, signZ * 1.02);
-    }
-
-    for (let w = 0; w < 5; w++) {
-      const wx = -1.32 + w * 0.66;
-      const wheel = addOutlinedMesh(group, roadWheelGeo, mats.hull, mats.inkEdges, 26);
-      wheel.position.set(wx, 0.25, signZ * 0.77);
     }
   }
 
@@ -271,7 +266,7 @@ export function createTank(camo: CamoPresetId = 'naval_slate'): GroundAssetResul
     [
       [-1.76, 0.32],
       [1.72, 0.32],
-      [2.05, 0.54], // nose beak
+      [2.08, 0.54], // nose beak
       [1.36, 0.94], // sloped glacis plate
       [-1.68, 0.94],
       [-1.82, 0.68],
@@ -279,23 +274,44 @@ export function createTank(camo: CamoPresetId = 'naval_slate'): GroundAssetResul
     1.16,
     true,
   );
-  addOutlinedMesh(group, hullGeo, mats.hull, mats.inkEdges, 22);
+  addOutlinedMesh(chassisPivot, hullGeo, mats.hull, mats.inkEdges, 22);
+
+  // Upper glacis ERA bricks + warm headlights
+  const glacisEraGeo = new THREE.BoxGeometry(0.28, 0.08, 0.32);
+  for (const gz of [-0.34, 0.34]) {
+    const ge = addOutlinedMesh(chassisPivot, glacisEraGeo, mats.hullLight, mats.inkEdges, 22);
+    ge.position.set(1.66, 0.76, gz);
+    ge.rotation.z = -0.5;
+  }
+  const headGeo = new THREE.BoxGeometry(0.06, 0.09, 0.14);
+  for (const signZ of [-0.46, 0.46]) {
+    const lamp = new THREE.Mesh(headGeo, mats.headlight);
+    lamp.position.set(2.04, 0.66, signZ);
+    chassisPivot.add(lamp);
+  }
 
   // Dark driver viewport slit on upper glacis
   const driverSlitGeo = new THREE.BoxGeometry(0.18, 0.08, 0.34);
-  const driverSlit = addOutlinedMesh(group, driverSlitGeo, mats.viewport, mats.inkEdges);
+  const driverSlit = addOutlinedMesh(chassisPivot, driverSlitGeo, mats.viewport, mats.inkEdges);
   driverSlit.position.set(1.36, 0.94, 0);
 
-  // Rear engine grille + subtle amber brake lights at -X
+  // Rear engine grille + stowed external fuel drums + amber brake lights (-X)
   const grilleGeo = new THREE.BoxGeometry(0.75, 0.06, 0.92);
-  const grille = addOutlinedMesh(group, grilleGeo, mats.deck, mats.inkEdges);
+  const grille = addOutlinedMesh(chassisPivot, grilleGeo, mats.deck, mats.inkEdges);
   grille.position.set(-1.18, 0.96, 0);
+
+  const drumGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.56, 8);
+  drumGeo.rotateX(Math.PI / 2);
+  for (const dz of [-0.34, 0.34]) {
+    const drum = addOutlinedMesh(chassisPivot, drumGeo, mats.accent, mats.inkEdges, 24);
+    drum.position.set(-1.92, 0.86, dz);
+  }
 
   const brakeGeo = new THREE.BoxGeometry(0.06, 0.1, 0.16);
   for (const signZ of [-0.46, 0.46]) {
     const brake = new THREE.Mesh(brakeGeo, mats.brakeLight);
     brake.position.set(-1.82, 0.74, signZ);
-    group.add(brake);
+    chassisPivot.add(brake);
   }
 
   // Rotating `turret` group
@@ -311,8 +327,8 @@ export function createTank(camo: CamoPresetId = 'naval_slate'): GroundAssetResul
     [
       [-0.95, -0.58],
       [0.42, -0.68],
-      [0.98, -0.26],
-      [0.98, 0.26],
+      [1.0, -0.24],
+      [1.0, 0.24],
       [0.42, 0.68],
       [-0.95, 0.58],
     ],
@@ -321,6 +337,16 @@ export function createTank(camo: CamoPresetId = 'naval_slate'): GroundAssetResul
     true,
   );
   addOutlinedMesh(turret, turretBodyGeo, mats.hullLight, mats.inkEdges, 22);
+
+  // Cheek smoke grenade dischargers (left/right wedge cheeks)
+  const smokeTubeGeo = new THREE.CylinderGeometry(0.045, 0.052, 0.22, 6);
+  smokeTubeGeo.rotateZ(-Math.PI / 2);
+  for (const signZ of [-1, 1] as const) {
+    const st = addOutlinedMesh(turret, smokeTubeGeo, mats.deck, mats.inkEdges, 24);
+    st.position.set(0.66, 0.34, signZ * 0.56);
+    st.rotation.y = signZ * -0.35;
+    st.rotation.z = 0.24;
+  }
 
   // Commander cupola + dark periscope slits + bustle rack
   const cupolaGeo = new THREE.CylinderGeometry(0.22, 0.25, 0.16, 8);
@@ -335,43 +361,52 @@ export function createTank(camo: CamoPresetId = 'naval_slate'): GroundAssetResul
   const bustle = addOutlinedMesh(turret, bustleGeo, mats.deck, mats.inkEdges);
   bustle.position.set(-1.12, 0.34, 0);
 
-  // Flanking stowage pannier boxes + canted radio antenna whip
+  // Flanking stowage pannier boxes + swaying whip antenna
   const pannierGeo = new THREE.BoxGeometry(0.52, 0.22, 0.14);
   for (const signZ of [-0.66, 0.66]) {
     const pannier = addOutlinedMesh(turret, pannierGeo, mats.hull, mats.inkEdges);
     pannier.position.set(-0.56, 0.32, signZ);
   }
-  const antennaGeo = new THREE.CylinderGeometry(0.012, 0.02, 1.48, 5);
-  const antenna = new THREE.Mesh(antennaGeo, mats.deck);
-  antenna.position.set(-0.92, 1.18, -0.34);
-  antenna.rotation.z = 0.12;
-  turret.add(antenna);
+  const whip = createWhipAntenna(1.42, mats.deck, 0xf5b041);
+  whip.position.set(-0.92, 0.56, -0.34);
+  turret.add(whip);
 
-  // Elevating `barrel` child ref inside turret
+  // Elevating `barrel` child ref inside turret with sliding `recoilNode`
   const barrel = new THREE.Group();
   barrel.position.set(0.88, 0.32, 0);
 
-  const mantletGeo = new THREE.BoxGeometry(0.28, 0.26, 0.34);
+  const mantletGeo = new THREE.BoxGeometry(0.3, 0.28, 0.38);
   const mantlet = addOutlinedMesh(barrel, mantletGeo, mats.deck, mats.inkEdges);
   mantlet.position.set(0.05, 0, 0);
 
-  const tubeGeo = new THREE.CylinderGeometry(0.068, 0.082, 2.35, 10);
-  tubeGeo.rotateZ(-Math.PI / 2);
-  const tube = addOutlinedMesh(barrel, tubeGeo, mats.hullLight, mats.inkEdges, 28);
-  tube.position.set(1.22, 0, 0);
+  const recoilNode = new THREE.Group();
+  barrel.add(recoilNode);
 
-  // Cylindrical bore evacuator sleeve mid-barrel
-  const evacGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.44, 10);
+  // Tapered main gun barrel (wider breech -> narrower muzzle)
+  const tubeGeo = new THREE.CylinderGeometry(0.056, 0.088, 2.4, 10);
+  tubeGeo.rotateZ(-Math.PI / 2);
+  const tube = addOutlinedMesh(recoilNode, tubeGeo, mats.hullLight, mats.inkEdges, 28);
+  tube.position.set(1.24, 0, 0);
+
+  // Cylindrical bore evacuator sleeve mid-barrel + muzzle tip collar
+  const evacGeo = new THREE.CylinderGeometry(0.118, 0.118, 0.44, 10);
   evacGeo.rotateZ(-Math.PI / 2);
-  const evac = addOutlinedMesh(barrel, evacGeo, mats.deck, mats.inkEdges, 28);
-  evac.position.set(1.05, 0, 0);
+  const evac = addOutlinedMesh(recoilNode, evacGeo, mats.deck, mats.inkEdges, 28);
+  evac.position.set(1.06, 0, 0);
+
+  const muzzleCollarGeo = new THREE.CylinderGeometry(0.078, 0.072, 0.16, 10);
+  muzzleCollarGeo.rotateZ(-Math.PI / 2);
+  const muzzleCollar = addOutlinedMesh(recoilNode, muzzleCollarGeo, mats.deck, mats.inkEdges, 28);
+  muzzleCollar.position.set(2.44, 0, 0);
 
   const weaponAnchor = new THREE.Object3D();
-  weaponAnchor.position.set(2.42, 0, 0);
-  barrel.add(weaponAnchor);
+  weaponAnchor.position.set(2.54, 0, 0);
+  recoilNode.add(weaponAnchor);
+
+  const barrelFx = createBarrelFxRig(weaponAnchor, 1.05, 0xffc857);
 
   turret.add(barrel);
-  group.add(turret);
+  chassisPivot.add(turret);
 
   const groundSlots = [
     new THREE.Vector3(-2.35, 0, 0.72),
@@ -379,17 +414,40 @@ export function createTank(camo: CamoPresetId = 'naval_slate'): GroundAssetResul
     new THREE.Vector3(0.75, 0, 1.52),
   ];
 
+  const update = (t: number) => {
+    const susp = evalChassisSuspension(t, 0.4, 1.0);
+    const scan = evalTurretScan(t, 0.4, 0.44, 0.085, 0.08);
+    const fire = evalFiringCycle(t, 2.2, 0.35, 0.34, 0.24);
+    const sway = evalWhipAntennaSway(t, 0.4, 0.14);
+    const spin = evalWheelSpin(t, 2.2, 0.24);
+
+    // Recoil pitches chassis nose slightly upward/back for heavy cannon punch
+    chassisPivot.position.y = susp.bounceY;
+    chassisPivot.rotation.z = susp.pitchZ + fire.recoilOffset * 0.065;
+    chassisPivot.rotation.x = susp.rollX;
+
+    turret.rotation.y = scan.yawY;
+    barrel.rotation.z = scan.elevZ;
+    recoilNode.position.x = -fire.recoilOffset;
+    barrelFx.update(fire);
+
+    whip.rotation.z = sway.rotZ + fire.recoilOffset * 0.35;
+    whip.rotation.x = sway.rotX;
+
+    for (let i = 0; i < roadWheels.length; i++) {
+      roadWheels[i].rotation.z = spin;
+    }
+  };
+  update(0);
+
   return {
     kind: 'tank',
     group,
-    refs: { turret, barrel },
+    refs: { turret, barrel, recoilNode },
     weaponAnchor,
     groundSlots,
     setCamo: (presetName) => applyCamoToMaterialSet(mats, presetName),
-    update: (t) => {
-      turret.rotation.y = Math.sin(t * 0.95) * 0.42;
-      barrel.rotation.z = 0.08 + Math.sin(t * 1.45 + 0.5) * 0.08;
-    },
+    update,
   };
 }
 
@@ -403,27 +461,36 @@ export function createArmoredTruck(camo: CamoPresetId = 'naval_slate'): GroundAs
   const mats = createGroundMaterials(camo);
   const group = new THREE.Group();
 
-  // Chassis frame rails sitting at y = 0.34..0.52 (tires reach down to y = 0)
-  const chassisGeo = new THREE.BoxGeometry(3.85, 0.18, 0.98);
-  const chassis = addOutlinedMesh(group, chassisGeo, mats.deck, mats.inkEdges);
-  chassis.position.set(-0.05, 0.44, 0);
+  group.add(createContactShadowPad(4.9, 2.55, 0.5));
 
-  // 6 chunky tires flush at y = 0.0 (radius = 0.38 -> center y = 0.38)
+  // 6 chunky spinning tires flush at y = 0.0 (radius = 0.38 -> center y = 0.38)
   const tireGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 12);
   tireGeo.rotateX(Math.PI / 2);
   const hubGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.31, 8);
   hubGeo.rotateX(Math.PI / 2);
+  const lugGeo = new THREE.BoxGeometry(0.34, 0.06, 0.33);
+  const wheels: THREE.Group[] = [];
 
   const axleXs = [1.28, -0.52, -1.38];
   for (const ax of axleXs) {
     for (const signZ of [-1, 1] as const) {
-      const tire = addOutlinedMesh(group, tireGeo, mats.rubber, mats.inkEdges, 26);
-      tire.position.set(ax, 0.38, signZ * 0.78);
-
-      const hub = addOutlinedMesh(group, hubGeo, mats.hull, mats.inkEdges, 26);
-      hub.position.set(ax, 0.38, signZ * 0.78);
+      const wg = new THREE.Group();
+      wg.position.set(ax, 0.38, signZ * 0.78);
+      addOutlinedMesh(wg, tireGeo, mats.rubber, mats.inkEdges, 26);
+      addOutlinedMesh(wg, hubGeo, mats.hull, mats.inkEdges, 26);
+      addOutlinedMesh(wg, lugGeo, mats.deck, mats.inkEdges, 26);
+      group.add(wg);
+      wheels.push(wg);
     }
   }
+
+  // Suspended upper chassis/cab/cargo body
+  const chassisPivot = new THREE.Group();
+  group.add(chassisPivot);
+
+  const chassisGeo = new THREE.BoxGeometry(3.85, 0.18, 0.98);
+  const chassis = addOutlinedMesh(chassisPivot, chassisGeo, mats.deck, mats.inkEdges);
+  chassis.position.set(-0.05, 0.44, 0);
 
   // Front armored cab facing +X
   const cabGeo = createSideExtrude(
@@ -438,24 +505,24 @@ export function createArmoredTruck(camo: CamoPresetId = 'naval_slate'): GroundAs
     1.54,
     true,
   );
-  addOutlinedMesh(group, cabGeo, mats.hullLight, mats.inkEdges, 22);
+  addOutlinedMesh(chassisPivot, cabGeo, mats.hullLight, mats.inkEdges, 22);
 
   // Recessed dark windshield slit
   const windGeo = new THREE.BoxGeometry(0.12, 0.34, 1.24);
-  const wind = addOutlinedMesh(group, windGeo, mats.viewport, mats.inkEdges);
+  const wind = addOutlinedMesh(chassisPivot, windGeo, mats.viewport, mats.inkEdges);
   wind.position.set(1.52, 1.42, 0);
   wind.rotation.z = 0.48;
 
   // Front bumper + warm emissive headlights (#ffe8b0)
   const bumperGeo = new THREE.BoxGeometry(0.18, 0.2, 1.66);
-  const bumper = addOutlinedMesh(group, bumperGeo, mats.deck, mats.inkEdges);
+  const bumper = addOutlinedMesh(chassisPivot, bumperGeo, mats.deck, mats.inkEdges);
   bumper.position.set(2.06, 0.58, 0);
 
   const headGeo = new THREE.BoxGeometry(0.06, 0.12, 0.2);
   for (const signZ of [-0.56, 0.56]) {
     const lamp = new THREE.Mesh(headGeo, mats.headlight);
     lamp.position.set(2.08, 0.84, signZ);
-    group.add(lamp);
+    chassisPivot.add(lamp);
   }
 
   // Beveled troop/cargo bay with structural side ribs
@@ -471,24 +538,29 @@ export function createArmoredTruck(camo: CamoPresetId = 'naval_slate'): GroundAs
     1.62,
     true,
   );
-  addOutlinedMesh(group, bayGeo, mats.hull, mats.inkEdges, 22);
+  addOutlinedMesh(chassisPivot, bayGeo, mats.hull, mats.inkEdges, 22);
 
   // Vertical structural ribs along bay flanks
   const ribGeo = new THREE.BoxGeometry(0.12, 1.24, 1.7);
   for (let r = 0; r < 4; r++) {
     const rx = -1.62 + r * 0.62;
-    const rib = addOutlinedMesh(group, ribGeo, mats.deck, mats.inkEdges);
+    const rib = addOutlinedMesh(chassisPivot, ribGeo, mats.deck, mats.inkEdges);
     rib.position.set(rx, 1.22, 0);
   }
+
+  // Swaying whip antenna atop cab
+  const whip = createWhipAntenna(1.18, mats.deck, 0xf5b041);
+  whip.position.set(0.76, 1.72, -0.62);
+  chassisPivot.add(whip);
 
   // Wheel arch guards cleanly mounted over front & rear bogies
   const archGeo = new THREE.BoxGeometry(0.88, 0.14, 0.34);
   for (const signZ of [-1, 1] as const) {
-    const frontArch = addOutlinedMesh(group, archGeo, mats.deck, mats.inkEdges);
+    const frontArch = addOutlinedMesh(chassisPivot, archGeo, mats.deck, mats.inkEdges);
     frontArch.position.set(1.28, 0.86, signZ * 0.82);
 
     const rearArch = addOutlinedMesh(
-      group,
+      chassisPivot,
       new THREE.BoxGeometry(1.78, 0.14, 0.34),
       mats.deck,
       mats.inkEdges,
@@ -499,25 +571,38 @@ export function createArmoredTruck(camo: CamoPresetId = 'naval_slate'): GroundAs
   // Spare tire mounted cleanly on rear tailgate (-X) + amber tail lights
   const spareGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 10);
   spareGeo.rotateZ(Math.PI / 2);
-  const spare = addOutlinedMesh(group, spareGeo, mats.rubber, mats.inkEdges, 26);
+  const spare = addOutlinedMesh(chassisPivot, spareGeo, mats.rubber, mats.inkEdges, 26);
   spare.position.set(-2.08, 1.08, 0.38);
 
   const tailLampGeo = new THREE.BoxGeometry(0.06, 0.1, 0.16);
   for (const signZ of [-0.62, 0.62]) {
     const tl = new THREE.Mesh(tailLampGeo, mats.brakeLight);
     tl.position.set(-1.98, 0.72, signZ);
-    group.add(tl);
+    chassisPivot.add(tl);
   }
 
   const weaponAnchor = new THREE.Object3D();
   weaponAnchor.position.set(0.98, 1.84, 0);
-  group.add(weaponAnchor);
+  chassisPivot.add(weaponAnchor);
 
   const groundSlots = [
     new THREE.Vector3(-2.55, 0, 0.48),
     new THREE.Vector3(-2.55, 0, -0.48),
     new THREE.Vector3(-0.35, 0, 1.38),
   ];
+
+  const update = (t: number) => {
+    const susp = evalChassisSuspension(t, 1.3, 0.85);
+    const spin = evalWheelSpin(t, 2.8, 0.38);
+    const sway = evalWhipAntennaSway(t, 1.3, 0.11);
+    chassisPivot.position.y = susp.bounceY;
+    chassisPivot.rotation.z = susp.pitchZ;
+    chassisPivot.rotation.x = susp.rollX;
+    for (let i = 0; i < wheels.length; i++) wheels[i].rotation.z = spin;
+    whip.rotation.z = sway.rotZ;
+    whip.rotation.x = sway.rotX;
+  };
+  update(0);
 
   return {
     kind: 'armored_truck',
@@ -526,10 +611,7 @@ export function createArmoredTruck(camo: CamoPresetId = 'naval_slate'): GroundAs
     weaponAnchor,
     groundSlots,
     setCamo: (presetName) => applyCamoToMaterialSet(mats, presetName),
-    update: (t) => {
-      // Subtle deterministic engine idle suspension micro-vibration while tires remain grounded
-      chassis.position.y = 0.44 + Math.sin(t * 14.0) * 0.008;
-    },
+    update,
   };
 }
 
@@ -628,14 +710,29 @@ export function createArtillery(camo: CamoPresetId = 'naval_slate'): GroundAsset
   weaponAnchor.position.set(2.74, 0.08, 0);
   recoilNode.add(weaponAnchor);
 
+  const barrelFx = createBarrelFxRig(weaponAnchor, 1.25, 0xffb347);
+
   barrel.add(recoilNode);
   group.add(barrel);
+
+  // Soft polygonOffset contact shadow pad under carriage & trails
+  const shadow = createContactShadowPad(4.6, 3.0, 0.48);
+  shadow.position.x = -0.55;
+  group.add(shadow);
 
   const groundSlots = [
     new THREE.Vector3(-1.35, 0, 0.64),
     new THREE.Vector3(-1.35, 0, -0.64),
     new THREE.Vector3(-2.15, 0, 0.0),
   ];
+
+  const update = (t: number) => {
+    const fire = evalFiringCycle(t, 2.0, 0.0, 0.46, 0.28);
+    barrel.rotation.z = 0.28 + Math.sin(t * 0.95) * 0.14 + fire.recoilOffset * 0.08;
+    recoilNode.position.x = -fire.recoilOffset;
+    barrelFx.update(fire);
+  };
+  update(0);
 
   return {
     kind: 'artillery',
@@ -644,13 +741,7 @@ export function createArtillery(camo: CamoPresetId = 'naval_slate'): GroundAsset
     weaponAnchor,
     groundSlots,
     setCamo: (presetName) => applyCamoToMaterialSet(mats, presetName),
-    update: (t) => {
-      barrel.rotation.z = 0.28 + Math.sin(t * 0.95) * 0.14;
-      // Deterministic periodic firing recoil kick every 2.0s
-      const cycle = t % 2.0;
-      const kick = Math.exp(-cycle * 7.0) * 0.44;
-      recoilNode.position.x = -kick;
-    },
+    update,
   };
 }
 
@@ -666,6 +757,8 @@ export function createRadarDome(
 ): GroundAssetResult {
   const mats = createGroundMaterials(camo);
   const group = new THREE.Group();
+
+  group.add(createContactShadowPad(4.1, 4.1, 0.46));
 
   // Reinforced octagonal concrete/armor base plinth strictly at y = 0.0..0.76
   const baseGeo = new THREE.CylinderGeometry(1.42, 1.62, 0.76, 8);
@@ -794,6 +887,8 @@ export function createRadarDome(
 export function createBunker(camo: CamoPresetId = 'naval_slate'): GroundAssetResult {
   const mats = createGroundMaterials(camo);
   const group = new THREE.Group();
+
+  group.add(createContactShadowPad(4.2, 4.2, 0.5));
 
   // Battered concrete octagonal pillbox resting strictly flush at y = 0.0..1.24
   const pillboxGeo = new THREE.CylinderGeometry(1.38, 1.78, 1.24, 8);

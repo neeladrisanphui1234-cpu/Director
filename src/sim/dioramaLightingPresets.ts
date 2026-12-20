@@ -1,10 +1,7 @@
-/**
- * Reusable mood / lighting / color-grade plaster & paint presets for
- * Compute & Iron's 3D diorama engine. Designed to stay open-ended so future
- * camo skins, factions, and episodes can swap atmosphere via JSON without
- * touching any unit geometry or physics code.
- */
-export type DioramaMoodId =
+import type { ActionCameraMode, RegisteredTerrainId } from './dioramaRegistry';
+import type { WorldAtmospherePreset } from './dioramaWorldAssets';
+
+export type LightingMoodId =
   | 'midnight_port'
   | 'dawn_strike'
   | 'desert_dust'
@@ -13,171 +10,246 @@ export type DioramaMoodId =
   | 'inferno_amber'
   | 'orbital_void';
 
-export interface DioramaMoodPreset {
-  id: DioramaMoodId;
+export interface LightingMoodPreset extends WorldAtmospherePreset {
+  id: LightingMoodId;
   label: string;
-  skyTopHex: number;
-  skyMidHex: number;
-  skyHorizonHex: number;
-  horizonGlowHex: number;
-  fogHex: number;
-  fogDensity: number;
-  hemiSkyHex: number;
-  hemiGroundHex: number;
+  swatchHex: string;
   hemiIntensity: number;
-  keyHex: number;
-  keyIntensity: number;
   rimHex: number;
   rimIntensity: number;
   exposure: number;
 }
 
-export const DIORAMA_MOOD_PRESETS: Record<DioramaMoodId, DioramaMoodPreset> = {
+export const LIGHTING_MOOD_ORDER: ReadonlyArray<LightingMoodId> = [
+  'midnight_port',
+  'dawn_strike',
+  'desert_dust',
+  'arctic_blue',
+  'storm_front',
+  'inferno_amber',
+  'orbital_void',
+];
+
+export const LIGHTING_MOOD_PRESETS: Record<LightingMoodId, LightingMoodPreset> = {
   midnight_port: {
     id: 'midnight_port',
     label: 'Midnight Port',
-    skyTopHex: 0x0c1e38,
-    skyMidHex: 0x1e4666,
-    skyHorizonHex: 0x456e87,
-    horizonGlowHex: 0xffa84c,
-    fogHex: 0x13283d,
-    fogDensity: 0.0085,
-    hemiSkyHex: 0x5c8fb8,
-    hemiGroundHex: 0x13202d,
-    hemiIntensity: 1.28,
-    keyHex: 0xdbeeff,
-    keyIntensity: 1.65,
-    rimHex: 0x9ad8f5,
-    rimIntensity: 1.38,
-    exposure: 1.12,
+    swatchHex: '#1f4863',
+    skyTopHex: 0x0b1d36,
+    skyMidHex: 0x1f4863,
+    skyHorizonHex: 0x456b80,
+    horizonGlowHex: 0xd19b63,
+    fogHex: 0x1d3c52,
+    fogDensity: 0.0132,
+    hemiSkyHex: 0x8bc0de,
+    hemiGroundHex: 0x1b3a4d,
+    hemiIntensity: 1.05,
+    keyHex: 0xe6f4ff,
+    keyIntensity: 1.85,
+    rimHex: 0xa8dbf5,
+    rimIntensity: 1.32,
+    exposure: 1.08,
   },
   dawn_strike: {
     id: 'dawn_strike',
     label: 'Dawn Strike',
-    skyTopHex: 0x1d2c4f,
-    skyMidHex: 0x5c5b78,
-    skyHorizonHex: 0xe39660,
-    horizonGlowHex: 0xffcf86,
-    fogHex: 0x705b63,
-    fogDensity: 0.007,
-    hemiSkyHex: 0xffd1a3,
-    hemiGroundHex: 0x262936,
-    hemiIntensity: 1.18,
-    keyHex: 0xffe4bc,
+    swatchHex: '#d98a55',
+    skyTopHex: 0x182542,
+    skyMidHex: 0x524563,
+    skyHorizonHex: 0xc2774f,
+    horizonGlowHex: 0xffc67d,
+    fogHex: 0x6f5553,
+    fogDensity: 0.0136,
+    hemiSkyHex: 0xffc99e,
+    hemiGroundHex: 0x2f2536,
+    hemiIntensity: 1.12,
+    keyHex: 0xffdfa8,
     keyIntensity: 2.05,
-    rimHex: 0x9ec4f0,
-    rimIntensity: 1.15,
-    exposure: 1.08,
+    rimHex: 0x99c8ff,
+    rimIntensity: 1.25,
+    exposure: 1.12,
   },
   desert_dust: {
     id: 'desert_dust',
     label: 'Desert Dust',
-    skyTopHex: 0x3b6891,
-    skyMidHex: 0x8ea6b8,
-    skyHorizonHex: 0xd9b88c,
-    horizonGlowHex: 0xf4cfa0,
-    fogHex: 0xc29e70,
-    fogDensity: 0.011,
-    hemiSkyHex: 0xf5dcb8,
-    hemiGroundHex: 0x6e5336,
-    hemiIntensity: 1.22,
-    keyHex: 0xfff0d4,
-    keyIntensity: 2.2,
-    rimHex: 0xc7e4ff,
-    rimIntensity: 0.95,
-    exposure: 1.05,
+    swatchHex: '#c89b6e',
+    skyTopHex: 0x2a3142,
+    skyMidHex: 0x615246,
+    skyHorizonHex: 0x9f7f5e,
+    horizonGlowHex: 0xe8c08d,
+    fogHex: 0x7a634b,
+    fogDensity: 0.016,
+    hemiSkyHex: 0xe8c69e,
+    hemiGroundHex: 0x453221,
+    hemiIntensity: 1.15,
+    keyHex: 0xffe4bc,
+    keyIntensity: 2.0,
+    rimHex: 0xd4e2f2,
+    rimIntensity: 1.05,
+    exposure: 1.1,
   },
   arctic_blue: {
     id: 'arctic_blue',
     label: 'Arctic Blue',
-    skyTopHex: 0x1a385c,
-    skyMidHex: 0x5280a6,
-    skyHorizonHex: 0xbdd6e8,
-    horizonGlowHex: 0xe1f2ff,
-    fogHex: 0x9cb9cf,
-    fogDensity: 0.0085,
-    hemiSkyHex: 0xd8eeff,
-    hemiGroundHex: 0x4b6378,
-    hemiIntensity: 1.32,
+    swatchHex: '#7eb6db',
+    skyTopHex: 0x102742,
+    skyMidHex: 0x2d587c,
+    skyHorizonHex: 0x6e9ab8,
+    horizonGlowHex: 0xd8eefc,
+    fogHex: 0x4c7391,
+    fogDensity: 0.0142,
+    hemiSkyHex: 0xcbe8ff,
+    hemiGroundHex: 0x2b4559,
+    hemiIntensity: 1.22,
     keyHex: 0xf0f8ff,
-    keyIntensity: 1.95,
-    rimHex: 0x7ecfff,
-    rimIntensity: 1.25,
-    exposure: 1.06,
+    keyIntensity: 1.92,
+    rimHex: 0x9ee6ff,
+    rimIntensity: 1.38,
+    exposure: 1.12,
   },
   storm_front: {
     id: 'storm_front',
     label: 'Storm Front',
-    skyTopHex: 0x111a24,
-    skyMidHex: 0x2a3b4c,
-    skyHorizonHex: 0x536675,
-    horizonGlowHex: 0x8ea9ba,
-    fogHex: 0x22303c,
-    fogDensity: 0.0125,
-    hemiSkyHex: 0x6f8596,
-    hemiGroundHex: 0x182026,
-    hemiIntensity: 1.2,
-    keyHex: 0xcce0ed,
-    keyIntensity: 1.5,
-    rimHex: 0xaad9f2,
-    rimIntensity: 1.45,
-    exposure: 1.15,
+    swatchHex: '#3f5260',
+    skyTopHex: 0x0e141c,
+    skyMidHex: 0x23303b,
+    skyHorizonHex: 0x435663,
+    horizonGlowHex: 0x8aa1b0,
+    fogHex: 0x2c3b47,
+    fogDensity: 0.0175,
+    hemiSkyHex: 0x89a0b0,
+    hemiGroundHex: 0x162029,
+    hemiIntensity: 0.96,
+    keyHex: 0xc7dce8,
+    keyIntensity: 1.58,
+    rimHex: 0x7fd4ff,
+    rimIntensity: 1.4,
+    exposure: 1.04,
   },
   inferno_amber: {
     id: 'inferno_amber',
     label: 'Inferno Amber',
-    skyTopHex: 0x16121c,
-    skyMidHex: 0x472324,
-    skyHorizonHex: 0xc95a2a,
-    horizonGlowHex: 0xffb347,
-    fogHex: 0x3b1f1a,
-    fogDensity: 0.01,
-    hemiSkyHex: 0xff8a4c,
-    hemiGroundHex: 0x1a1314,
-    hemiIntensity: 1.15,
-    keyHex: 0xffcba4,
-    keyIntensity: 1.95,
-    rimHex: 0xff9b54,
-    rimIntensity: 1.5,
-    exposure: 1.12,
+    swatchHex: '#cf5b2e',
+    skyTopHex: 0x1c1014,
+    skyMidHex: 0x4b1d18,
+    skyHorizonHex: 0x993e24,
+    horizonGlowHex: 0xff9a3d,
+    fogHex: 0x522218,
+    fogDensity: 0.0155,
+    hemiSkyHex: 0xffa66b,
+    hemiGroundHex: 0x2b110d,
+    hemiIntensity: 1.05,
+    keyHex: 0xffcfa1,
+    keyIntensity: 2.1,
+    rimHex: 0xff7a45,
+    rimIntensity: 1.48,
+    exposure: 1.1,
   },
   orbital_void: {
     id: 'orbital_void',
     label: 'Orbital Void',
-    skyTopHex: 0x050912,
-    skyMidHex: 0x0a162b,
-    skyHorizonHex: 0x1e5c99,
-    horizonGlowHex: 0x65c7ff,
-    fogHex: 0x050912,
-    fogDensity: 0.001,
-    hemiSkyHex: 0x4b8ec9,
-    hemiGroundHex: 0x080c14,
-    hemiIntensity: 0.95,
-    keyHex: 0xffffff,
-    keyIntensity: 2.35,
-    rimHex: 0x6cd4ff,
-    rimIntensity: 1.65,
-    exposure: 1.1,
+    swatchHex: '#0f2f5c',
+    skyTopHex: 0x02050b,
+    skyMidHex: 0x061124,
+    skyHorizonHex: 0x123866,
+    horizonGlowHex: 0x54b7ff,
+    fogHex: 0x050c18,
+    fogDensity: 0.0045,
+    hemiSkyHex: 0x7bc2ff,
+    hemiGroundHex: 0x0b1a2e,
+    hemiIntensity: 0.92,
+    keyHex: 0xf4f9ff,
+    keyIntensity: 2.2,
+    rimHex: 0x5cc6ff,
+    rimIntensity: 1.55,
+    exposure: 1.08,
   },
 };
 
-export interface CamoSkinSlotSpec {
-  id: string;
-  label: string;
-  baseHex: number;
-  accentHex: number;
-  darkHex: number;
-  metalness: number;
-  roughness: number;
-  /** Optional future pattern hint: solid | splinter | digital | woodland | ghillie_matte */
-  patternHint: 'solid' | 'splinter' | 'digital' | 'woodland' | 'ghillie_matte';
+export const LIGHTING_MOOD_LIST: ReadonlyArray<LightingMoodPreset> = LIGHTING_MOOD_ORDER.map(
+  (id) => LIGHTING_MOOD_PRESETS[id],
+);
+
+export function isLightingMoodId(value?: string | null): value is LightingMoodId {
+  if (!value) return false;
+  return Object.prototype.hasOwnProperty.call(LIGHTING_MOOD_PRESETS, value);
 }
 
-export const FUTURE_SKIN_SLOTS: CamoSkinSlotSpec[] = [
-  { id: 'naval_splinter', label: 'Naval Splinter', baseHex: 0x4a5d6e, accentHex: 0x7b91a3, darkHex: 0x263440, metalness: 0.25, roughness: 0.68, patternHint: 'splinter' },
-  { id: 'woodland_camo', label: 'Woodland Camo', baseHex: 0x4a5a3a, accentHex: 0x6e6043, darkHex: 0x263020, metalness: 0.08, roughness: 0.88, patternHint: 'woodland' },
-  { id: 'digital_urban', label: 'Digital Urban', baseHex: 0x6c757d, accentHex: 0x9aa4ad, darkHex: 0x343a40, metalness: 0.14, roughness: 0.82, patternHint: 'digital' },
-  { id: 'desert_storm', label: 'Desert Storm', baseHex: 0xc9b086, accentHex: 0x9c825d, darkHex: 0x6e5a3f, metalness: 0.08, roughness: 0.88, patternHint: 'solid' },
-  { id: 'night_ops', label: 'Night Ops', baseHex: 0x1f2733, accentHex: 0x374557, darkHex: 0x0d121a, metalness: 0.22, roughness: 0.72, patternHint: 'solid' },
-  { id: 'ghillie_matte', label: 'Ghillie Matte', baseHex: 0x3f4f2f, accentHex: 0x5c6941, darkHex: 0x242e1b, metalness: 0.02, roughness: 0.96, patternHint: 'ghillie_matte' },
-];
+export function normalizeLightingMoodId(value?: string | null): LightingMoodId | undefined {
+  if (!value) return undefined;
+  const norm = value.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return isLightingMoodId(norm) ? norm : undefined;
+}
+
+export function resolveLightingMood(
+  moodId: string | undefined,
+  fallbackAtm: WorldAtmospherePreset,
+): LightingMoodPreset {
+  const norm = normalizeLightingMoodId(moodId);
+  if (norm) return LIGHTING_MOOD_PRESETS[norm];
+  return {
+    id: 'midnight_port',
+    label: 'Midnight Port',
+    swatchHex: `#${fallbackAtm.skyMidHex.toString(16).padStart(6, '0')}`,
+    ...fallbackAtm,
+    hemiIntensity: 1.05,
+    rimHex: 0xa8dbf5,
+    rimIntensity: 1.28,
+    exposure: 1.08,
+  };
+}
+
+export function defaultMoodForTerrain(terrain: RegisteredTerrainId): LightingMoodId {
+  switch (terrain) {
+    case 'desert_dunes':
+      return 'desert_dust';
+    case 'snow_ridges':
+      return 'arctic_blue';
+    case 'orbital_earth':
+      return 'orbital_void';
+    case 'muddy_plains':
+      return 'storm_front';
+    case 'runway_tarmac':
+      return 'dawn_strike';
+    case 'ocean':
+    default:
+      return 'midnight_port';
+  }
+}
+
+export function normalizeDioramaCameraMode(
+  rawMode: string | undefined,
+  fallback: ActionCameraMode = 'auto',
+): ActionCameraMode {
+  if (!rawMode) return fallback;
+  const norm = rawMode.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (norm === 'dome') return 'orbit';
+  if (
+    norm === 'auto' ||
+    norm === 'orbit' ||
+    norm === 'chase' ||
+    norm === 'flyby' ||
+    norm === 'topdown' ||
+    norm === 'low_angle' ||
+    norm === 'manual' ||
+    norm === 'spline'
+  ) {
+    return norm;
+  }
+  return fallback;
+}
+
+export function clampDioramaSpeed(speed?: number): number {
+  if (typeof speed !== 'number' || !Number.isFinite(speed)) return 1.0;
+  return Math.max(0.5, Math.min(1.5, Number(speed.toFixed(2))));
+}
+
+export function clampDioramaDuration(durationSec?: number, fallback = 4.5): number {
+  if (typeof durationSec !== 'number' || !Number.isFinite(durationSec)) return fallback;
+  return Math.max(2.5, Math.min(8.0, Number(durationSec.toFixed(1))));
+}
+
+export function clampDioramaFov(fov?: number, fallback = 42): number {
+  if (typeof fov !== 'number' || !Number.isFinite(fov)) return fallback;
+  return Math.max(28, Math.min(65, Math.round(fov)));
+}

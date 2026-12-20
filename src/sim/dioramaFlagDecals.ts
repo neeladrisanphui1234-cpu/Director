@@ -514,6 +514,23 @@ export function applyUniversalFlagDecals(params: {
       0.4,
     );
   } else if (domain === 'infantry') {
+    // Skip floating center patch on multi-soldier squad/team groups (uniforms already re-tint)
+    if (
+      idLow.includes('squad') ||
+      idLow.includes('team') ||
+      idLow.includes('fireteam') ||
+      idLow.includes('platoon')
+    ) {
+      group.add(decalGroup);
+      group.userData.flagDecalBundle = {
+        group: decalGroup,
+        flutters,
+        dispose: () => {
+          for (const d of disposables) d.dispose();
+        },
+      };
+      return;
+    }
     // Tiny compact shoulder patch tucked flush on the upper arm (never across chest/gun)
     const pw = 0.095;
     const ph = 0.062;
@@ -545,7 +562,9 @@ export function applyUniversalFlagDecals(params: {
     const emblemGeo = new THREE.PlaneGeometry(bw, bh);
     disposables.push(emblemGeo);
     const emblem = new THREE.Mesh(emblemGeo, flagMat);
-    emblem.position.set(center.x, box.min.y + size.y * 0.62, box.max.z + 0.025);
+    // Cap height below antenna masts so emblems never clip above shelter roofs
+    const emblemY = box.min.y + Math.min(size.y * 0.42, 1.35);
+    emblem.position.set(center.x, emblemY, box.max.z + 0.025);
     decalGroup.add(emblem);
   }
 

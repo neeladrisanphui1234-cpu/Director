@@ -1800,7 +1800,7 @@ export const DioramaPreviewShell = forwardRef<DioramaPreviewShellHandle, Diorama
 
             {activeTab === 'stagelab' && (
               <div className="absolute inset-0 z-30 h-full w-full bg-[#0b1724]">
-                <StageLabPanel />
+                <StageLabPanel safeZoneVisible={safeZoneVisible} />
               </div>
             )}
 
