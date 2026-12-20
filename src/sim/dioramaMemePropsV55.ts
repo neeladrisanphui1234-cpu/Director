@@ -45,9 +45,14 @@ function buildBluePortaPotty(g: THREE.Group): (t: number) => void {
   const darkTrim = makeToonMat(0x1e252d);
   const occupiedRed = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   const sludgeMat = new THREE.MeshBasicMaterial({
+    color: 0x5c3818,
+    transparent: true,
+    opacity: 0.94,
+  });
+  const blueJuiceMat = new THREE.MeshBasicMaterial({
     color: 0x0088ff,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.88,
   });
 
   addContactShadow(g, 1.85, 1.85, 0.56);
@@ -126,8 +131,8 @@ function buildBluePortaPotty(g: THREE.Group): (t: number) => void {
 
   const dropGeo = new THREE.DodecahedronGeometry(0.14, 0);
   const drops: THREE.Mesh[] = [];
-  for (let i = 0; i < 8; i++) {
-    const d = new THREE.Mesh(dropGeo, sludgeMat);
+  for (let i = 0; i < 12; i++) {
+    const d = new THREE.Mesh(dropGeo, i % 2 === 0 ? sludgeMat : blueJuiceMat);
     jetGroup.add(d);
     drops.push(d);
   }
@@ -175,7 +180,7 @@ function buildAc130Gunship(g: THREE.Group): (t: number) => void {
   const gunMat = makeToonMat(0x161a1f);
   const glassMat = new THREE.MeshBasicMaterial({ color: 0x0f1b2b });
   const lensMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const splatMat = new THREE.MeshBasicMaterial({ color: 0x0088ff });
+  const splatMat = new THREE.MeshBasicMaterial({ color: 0x5c3818 });
   const lightConeMat = new THREE.MeshBasicMaterial({
     color: 0xfff3c4,
     transparent: true,
@@ -292,8 +297,17 @@ function buildAc130Gunship(g: THREE.Group): (t: number) => void {
   sensorGroup.add(lens);
 
   // Blue sludge lens-blackout splat (appears right on cue!)
-  const splat = new THREE.Mesh(new THREE.DodecahedronGeometry(0.21, 0), splatMat);
-  splat.scale.set(0.55, 1.15, 1.15);
+  const splat = new THREE.Group();
+  const brownBlob = new THREE.Mesh(new THREE.DodecahedronGeometry(0.21, 0), splatMat);
+  brownBlob.scale.set(0.58, 1.18, 1.18);
+  splat.add(brownBlob);
+  const blueRing = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.14, 0),
+    new THREE.MeshBasicMaterial({ color: 0x0088ff }),
+  );
+  blueRing.position.set(0.03, -0.14, 0.08);
+  blueRing.scale.set(0.55, 0.85, 0.95);
+  splat.add(blueRing);
   splat.position.set(0.24, -0.04, 0.10);
   splat.visible = false;
   sensorGroup.add(splat);

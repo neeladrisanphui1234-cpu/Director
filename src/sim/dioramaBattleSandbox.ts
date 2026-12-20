@@ -164,6 +164,22 @@ export const STARTER_BATTLES: readonly SandboxConfig[] = [
       { id: 'prop_gate', catalogId: 'v52:perimeter_blast_wall_gate', team: 'prop', x: 0.2, z: 0.0, yawRad: Math.PI / 2 },
     ],
   },
+  {
+    id: 'porta_potty_vs_ac130',
+    title: 'Porta-Potty vs. AC-130U Gunship',
+    terrain: 'desert_dunes',
+    styleLayer: 'modern_tactical',
+    blueDoctrine: 'blitz_aggressive',
+    redDoctrine: 'attrition_artillery',
+    durationSec: 7.0,
+    seed: 4207,
+    items: [
+      { id: 'blue_potty_1', catalogId: 'v55:blue_porta_potty', team: 'blue', x: -3.8, z: 0.0, yawRad: 0 },
+      { id: 'red_ac130_1', catalogId: 'v55:ac130u_spooky', team: 'red', x: 4.2, z: 0.0, yawRad: Math.PI },
+      { id: 'prop_sandbag_l', catalogId: 'v44:ww2_tobruk_mg_pit', team: 'prop', x: -6.8, z: 3.4, yawRad: 0.25 },
+      { id: 'prop_crater_r', catalogId: 'v47:mud_crater_berm', team: 'prop', x: 1.4, z: -4.4, yawRad: 0 },
+    ],
+  },
 ];
 
 export function cloneSandboxConfig(cfg: SandboxConfig): SandboxConfig {
