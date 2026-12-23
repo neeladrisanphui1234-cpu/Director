@@ -1,0 +1,301 @@
+{
+  "id": "dhaka-muslin-1700",
+  "title": "Dhaka Muslin: The Cloth That Outsold Europe",
+  "topic": "Bengal History",
+  "contentRating": "PG-13",
+  "durationSec": 30.0,
+  "sceneType": "TICKER_FLASH_CRASH",
+  "story": {
+    "stageSet": "parchment_map_table",
+    "characters": [
+      {
+        "id": "maya",
+        "name": "Ananya",
+        "baseX": 325,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": 1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#1e293b",
+        "hairStyle": "bun",
+        "shirtColor": "#be123c",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#1e293b",
+        "attire": "saree",
+        "glasses": false
+      },
+      {
+        "id": "leo",
+        "name": "Arjun",
+        "baseX": 755,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": -1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#27272a",
+        "hairStyle": "short",
+        "shirtColor": "#1e3a8a",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#334155",
+        "attire": "kurta",
+        "glasses": true
+      }
+    ],
+    "shots": [
+      {
+        "id": "s1",
+        "startSec": 0.0,
+        "durationSec": 6.0,
+        "camera": "wide",
+        "yearBadge": "1700",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "neutral",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "DHAKA MUSLIN",
+          "sublabel": "BENGAL WEARS THE WORLD",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s2",
+        "startSec": 6.0,
+        "durationSec": 6.0,
+        "camera": "left_closeup",
+        "yearBadge": "1700",
+        "characters": {
+          "maya": {
+            "gesture": "point",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "THREAD COUNT",
+          "sublabel": "FINE AS A RING",
+          "fromX": 540,
+          "fromY": 860,
+          "toX": 555,
+          "toY": 845,
+          "scale": 1.0
+        }
+      },
+      {
+        "id": "s3",
+        "startSec": 12.0,
+        "durationSec": 6.0,
+        "camera": "center_pop",
+        "yearBadge": "1710",
+        "characters": {
+          "maya": {
+            "gesture": "shock",
+            "mood": "shocked",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "point",
+            "mood": "happy",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "chart",
+          "label": "PRICE INDEX",
+          "sublabel": "MUSLIN VS EUROPE",
+          "fromX": 530,
+          "fromY": 840,
+          "toX": 565,
+          "toY": 840,
+          "scale": 1.05,
+          "bars": [
+            {
+              "label": "DHAKA",
+              "value": 92
+            },
+            {
+              "label": "LYON",
+              "value": 48
+            },
+            {
+              "label": "LONDON",
+              "value": 31
+            }
+          ]
+        }
+      },
+      {
+        "id": "s4",
+        "startSec": 18.0,
+        "durationSec": 6.0,
+        "camera": "right_closeup",
+        "yearBadge": "1750",
+        "characters": {
+          "maya": {
+            "gesture": "crossed",
+            "mood": "smug",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "chart",
+          "label": "TRADE SHARE",
+          "sublabel": "EUROPE BUYS BENGAL",
+          "fromX": 535,
+          "fromY": 845,
+          "toX": 560,
+          "toY": 845,
+          "scale": 1.0,
+          "bars": [
+            {
+              "label": "BENGAL",
+              "value": 88
+            },
+            {
+              "label": "VENICE",
+              "value": 40
+            },
+            {
+              "label": "GENOA",
+              "value": 26
+            }
+          ]
+        }
+      },
+      {
+        "id": "s5",
+        "startSec": 24.0,
+        "durationSec": 6.0,
+        "camera": "prop_zoom",
+        "yearBadge": "1850",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "sad",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "sad",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "THE SILENT LOOMS",
+          "sublabel": "INDUSTRY WINS, ART FADES",
+          "fromX": 545,
+          "fromY": 855,
+          "toX": 558,
+          "toY": 848,
+          "scale": 1.1
+        }
+      }
+    ],
+    "endCard": {
+      "startSec": 27.5,
+      "question": "Could muslin outprice silk?",
+      "subtitle": "Follow for Part 2.",
+      "ctaPills": [
+        "Like",
+        "Share",
+        "Follow"
+      ]
+    }
+  },
+  "captionLines": [
+    {
+      "t": 0.0,
+      "dur": 6.0,
+      "text": "In 1700, Dhaka wove cloth worth more than gold."
+    },
+    {
+      "t": 6.0,
+      "dur": 6.0,
+      "text": "One bolt could slip through a wedding ring."
+    },
+    {
+      "t": 12.0,
+      "dur": 6.0,
+      "text": "European courts paid triple for Bengal muslin."
+    },
+    {
+      "t": 18.0,
+      "dur": 6.0,
+      "text": "Dhaka muslin outsold Lyon silk across Europe."
+    },
+    {
+      "t": 24.0,
+      "dur": 6.0,
+      "text": "Then the looms fell silent by 1850."
+    }
+  ],
+  "sfxCues": [
+    {
+      "t": 0.1,
+      "tag": "radar_ping"
+    },
+    {
+      "t": 6.0,
+      "tag": "sub_drop"
+    },
+    {
+      "t": 12.0,
+      "tag": "sonar_ping"
+    },
+    {
+      "t": 18.0,
+      "tag": "intercept"
+    },
+    {
+      "t": 24.0,
+      "tag": "alarm"
+    }
+  ],
+  "actors": [],
+  "voLanguage": "bn-IN",
+  "voVoice": "bn-IN-BashkarNeural",
+  "voScriptBn": "শুনেন তো, ১৭০০ সালের দিকের কথা। ইউরোপের লোকে তখন মোটা কাপড় জড়িয়ে বসে ছিল। আর ঢাকায়? ভোরের স্যাঁতসেঁতে হাওয়ায়, নদীর পাড়ে বোনেরা বুনা হত সেই বিখ্যাত মাসলিন — এত মসৃণ, মুঠোয় ভাঁজ করলেই পুরো শাড়ি ঢুকে যেত একটা আঙুলের চওড়া বলটে! ব্রি",
+  "_meta": {
+    "provider": "inferway-qwen4",
+    "model": "qwen/qwen4-35b-a3b-uncensored",
+    "schemaVersion": "3.3-bengal-pure-bn",
+    "generatedAtUtc": "2026-12-23T20:09:41.294740+00:00",
+    "topicInput": "How Dhaka muslin outsold Europe in 1700",
+    "voAudioFile": "2d-drafts/20261223_200935_how-dhaka-muslin-outsold-europe-_bn.mp3"
+  }
+}
