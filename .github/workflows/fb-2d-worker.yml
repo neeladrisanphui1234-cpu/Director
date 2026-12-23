@@ -1,0 +1,47 @@
+name: FB 2D Reels Draft Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Educational 2D Reel topic"
+        required: true
+        type: string
+      duration_sec:
+        description: "Target duration in seconds"
+        required: false
+        default: "12"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  draft_reel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Director ai-studio
+        uses: actions/checkout@v4
+        with:
+          ref: ai-studio
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Generate 2D Reel Draft JSON
+        env:
+          INFERWAY_API_KEY: ${{ secrets.INFERWAY_API_KEY }}
+          MALIBU_API_KEY: ${{ secrets.MALIBU_API_KEY }}
+          REEL_TOPIC: ${{ inputs.topic }}
+          REEL_DURATION: ${{ inputs.duration_sec }}
+        run: python3 scripts/fb_2d_worker.py
+
+      - name: Commit draft to 2d-drafts/
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add 2d-drafts/
+          git diff --cached --quiet || git commit -m "draft(fb-2d): ${{ inputs.topic }}"
+          git push
