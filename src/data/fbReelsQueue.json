@@ -1,0 +1,249 @@
+{
+  "version": "3.0",
+  "reels": [
+    {
+      "id": "rush-fee-trap-story",
+      "title": "The Rush Fee Trap",
+      "topic": "Consumer Psychology",
+      "contentRating": "PG-13",
+      "durationSec": 15.0,
+      "sceneType": "TICKER_FLASH_CRASH",
+      "story": {
+        "stageSet": "desk_office",
+        "characters": [
+          {
+            "id": "maya",
+            "name": "Maya",
+            "baseX": 325,
+            "baseY": 1295,
+            "scale": 1.04,
+            "facing": 1,
+            "skinColor": "#f4c7a1",
+            "hairColor": "#27272a",
+            "hairStyle": "bob",
+            "shirtColor": "#f59e0b",
+            "accentColor": "#fef3c7",
+            "pantsColor": "#1e293b",
+            "glasses": false
+          },
+          {
+            "id": "leo",
+            "name": "Leo",
+            "baseX": 755,
+            "baseY": 1295,
+            "scale": 1.04,
+            "facing": -1,
+            "skinColor": "#e7b28a",
+            "hairColor": "#3f2e21",
+            "hairStyle": "short",
+            "shirtColor": "#0284c7",
+            "accentColor": "#bae6fd",
+            "pantsColor": "#334155",
+            "glasses": true
+          }
+        ],
+        "shots": [
+          {
+            "id": "shot-1-receipt",
+            "startSec": 0.0,
+            "durationSec": 2.6,
+            "camera": "wide",
+            "characters": {
+              "maya": {
+                "gesture": "offer",
+                "mood": "neutral",
+                "speaking": true,
+                "fx": "none"
+              },
+              "leo": {
+                "gesture": "idle",
+                "mood": "neutral",
+                "speaking": false,
+                "fx": "none"
+              }
+            },
+            "prop": {
+              "kind": "note",
+              "label": "PRINT BILL",
+              "sublabel": "$45.00",
+              "fromX": 435,
+              "fromY": 925,
+              "toX": 525,
+              "toY": 900,
+              "scale": 0.95
+            }
+          },
+          {
+            "id": "shot-2-smug-explain",
+            "startSec": 2.6,
+            "durationSec": 2.6,
+            "camera": "right_closeup",
+            "focusCharId": "leo",
+            "characters": {
+              "maya": {
+                "gesture": "idle",
+                "mood": "neutral",
+                "speaking": false,
+                "fx": "none"
+              },
+              "leo": {
+                "gesture": "crossed",
+                "mood": "smug",
+                "speaking": true,
+                "fx": "sparkle"
+              }
+            }
+          },
+          {
+            "id": "shot-3-chart-breakdown",
+            "startSec": 5.2,
+            "durationSec": 2.6,
+            "camera": "prop_zoom",
+            "characters": {
+              "maya": {
+                "gesture": "idle",
+                "mood": "neutral",
+                "speaking": false,
+                "fx": "none"
+              },
+              "leo": {
+                "gesture": "point",
+                "mood": "happy",
+                "speaking": true,
+                "fx": "none"
+              }
+            },
+            "prop": {
+              "kind": "chart",
+              "label": "WHERE YOUR $45 WENT",
+              "fromX": 540,
+              "fromY": 850,
+              "scale": 1.05,
+              "bars": [
+                { "label": "Paper ($4)", "value": 12, "color": "#38bdf8" },
+                { "label": "Ink ($6)", "value": 18, "color": "#f59e0b" },
+                { "label": "Rush Fee ($35)", "value": 92, "color": "#ef4444" }
+              ]
+            }
+          },
+          {
+            "id": "shot-4-maya-shock",
+            "startSec": 7.8,
+            "durationSec": 2.8,
+            "camera": "left_closeup",
+            "focusCharId": "maya",
+            "characters": {
+              "maya": {
+                "gesture": "shock",
+                "mood": "shocked",
+                "speaking": true,
+                "fx": "sweat",
+                "thought": "$35 FOR ONE CLICK?!"
+              },
+              "leo": {
+                "gesture": "idle",
+                "mood": "smug",
+                "speaking": false,
+                "fx": "none"
+              }
+            }
+          },
+          {
+            "id": "shot-5-takeaway",
+            "startSec": 10.6,
+            "durationSec": 2.0,
+            "camera": "center_pop",
+            "characters": {
+              "maya": {
+                "gesture": "facepalm",
+                "mood": "sad",
+                "speaking": false,
+                "fx": "tear"
+              },
+              "leo": {
+                "gesture": "point",
+                "mood": "happy",
+                "speaking": true,
+                "fx": "sparkle"
+              }
+            },
+            "prop": {
+              "kind": "falling_item",
+              "label": "$35",
+              "fromX": 540,
+              "fromY": 760,
+              "scale": 1.0
+            }
+          },
+          {
+            "id": "shot-6-cliffhanger",
+            "startSec": 12.6,
+            "durationSec": 2.4,
+            "camera": "wide",
+            "characters": {
+              "maya": {
+                "gesture": "shock",
+                "mood": "shocked",
+                "speaking": false,
+                "fx": "sweat"
+              },
+              "leo": {
+                "gesture": "offer",
+                "mood": "smug",
+                "speaking": false,
+                "fx": "sparkle"
+              }
+            }
+          }
+        ],
+        "endCard": {
+          "startSec": 12.6,
+          "question": "Ever paid a sneaky checkout rush fee?",
+          "subtitle": "Check the box before you tap pay.",
+          "ctaPills": ["Like", "Share", "Follow"]
+        }
+      },
+      "captionLines": [
+        {
+          "t": 0.0,
+          "dur": 2.6,
+          "text": "Wait, why did ten simple flyers cost forty-five bucks?!"
+        },
+        {
+          "t": 2.6,
+          "dur": 2.6,
+          "text": "Easy. Check how they quietly split the checkout bill."
+        },
+        {
+          "t": 5.2,
+          "dur": 2.6,
+          "text": "Paper and ink were ten dollars. The rest was pre-checked rush."
+        },
+        {
+          "t": 7.8,
+          "dur": 2.8,
+          "text": "Thirty-five dollars extra just for not clicking standard?!"
+        },
+        {
+          "t": 10.6,
+          "dur": 2.0,
+          "text": "Always uncheck priority shipping before hitting pay."
+        },
+        {
+          "t": 12.6,
+          "dur": 2.4,
+          "text": "Have you ever caught a sneaky default fee?"
+        }
+      ],
+      "sfxCues": [
+        { "t": 0.1, "tag": "radar_ping" },
+        { "t": 2.65, "tag": "sub_drop" },
+        { "t": 5.25, "tag": "radar_ping" },
+        { "t": 7.85, "tag": "alarm" },
+        { "t": 10.65, "tag": "intercept" },
+        { "t": 12.65, "tag": "sub_drop" }
+      ],
+      "actors": []
+    }
+  ]
+}

@@ -109,17 +109,8 @@ import {
   type SceneAuditEntry,
   type SceneAuditReport,
 } from '../capture/SceneAuditor';
-import {
-  buildDefaultYouTubeQueuePackage,
-  copyYouTubeQueuePackage,
-  downloadYouTubeQueuePackage,
-  ensureShortsSuffix,
-  serializeYouTubeQueuePackage,
-  slugifyQueueFilename,
-  type YouTubeQueuePackage,
-} from '../capture/YouTubeQueuePackage';
 import { SoundEngine, resolveSceneSfxTier, type AudioPresetId } from '../audio/SoundEngine';
-import { Check, Copy, Download, FileJson, Grid, RotateCw, X } from 'lucide-react';
+import { Check, Copy, Download, Grid, RotateCw, X } from 'lucide-react';
 import {
   CONTINUOUS_CAMPAIGNS,
   STUDIO_SEQUENCE_TEMPLATES,
@@ -142,6 +133,15 @@ import { MiniFlagSvg } from './MiniFlagSvg';
 import { ACTION_REGISTRY, type CameraKeyframe } from '../sim/dioramaRegistry';
 import { DioramaBeatCanvas, type DioramaBeatCanvasHandle } from './DioramaBeatCanvas';
 import { ErrorBoundary } from './ErrorBoundary';
+import {
+  fireReelSfxTag,
+  getTriggeredReelSfxCues,
+  loadFbReelsQueue,
+  reelEntryToShotCue,
+  renderFbReelFrame,
+  type FbReelQueueEntry,
+} from '../engine2d/fbReelsBatchLoader';
+import { FbReelsQueuePanel } from './FbReelsQueuePanel';
 
 const TRIDENT_3D_DEMO_JSON = JSON.stringify(
   {
@@ -256,7 +256,7 @@ interface ProductionTabProps {
   scenarioId?: ScenarioId;
 }
 
-type StudioTabId = 'build' | 'export';
+type StudioTabId = 'build' | 'queue' | 'export';
 type SceneFilterGroup = 'ALL' | SceneGroup;
 
 const GROUP_SHORT_LABELS: Record<SceneGroup, string> = {
@@ -573,6 +573,14 @@ export function ProductionTab({
 
   // Mobile-first 3-step studio navigation
   const [activeTab, setActiveTab] = useState<StudioTabId>('build');
+  const [queueEntries] = useState<FbReelQueueEntry[]>(() => loadFbReelsQueue());
+  const [activeQueueId, setActiveQueueId] = useState<string | null>(() => loadFbReelsQueue()[0]?.id ?? null);
+  const [queueBurnInCaptions, setQueueBurnInCaptions] = useState(true);
+  const activeReelEntry = useMemo(
+    () => queueEntries.find((e) => e.id === activeQueueId) ?? queueEntries[0] ?? null,
+    [queueEntries, activeQueueId],
+  );
+  const lastReelSfxTimeRef = useRef(-0.001);
   const [showAdvancedBuild, setShowAdvancedBuild] = useState(false);
   const [showLoadoutPanels, setShowLoadoutPanels] = useState(true);
   const [catalogVersion, setCatalogVersion] = useState(0);
@@ -704,19 +712,8 @@ export function ProductionTab({
   const auditAbortRef = useRef<AbortController | null>(null);
   const pendingAuditSeekRef = useRef<number | null>(null);
 
-  // Safe-zone preview overlay (A/B poll y=0.28..0.58 + raised caption safe line y=0.67) & YouTube Queue JSON export
+  // Safe-zone preview overlay (A/B poll y=0.28..0.58 + raised caption safe line y=0.67)
   const [showSafeZone, setShowSafeZone] = useState(false);
-  const [queueOpen, setQueueOpen] = useState(false);
-  const [queueCopied, setQueueCopied] = useState(false);
-  const [queueSlug, setQueueSlug] = useState('director-short');
-  const [queueTagsText, setQueueTagsText] = useState('');
-  const [queuePkg, setQueuePkg] = useState<YouTubeQueuePackage>(() => ({
-    title: 'Tactical Simulation Briefing',
-    description: '#Shorts',
-    tags: ['military analysis', 'geopolitics', 'shorts'],
-    categoryId: '28',
-    privacy: 'private',
-  }));
 
   // Batch extraction state (All scenes, Current Group, or Per-Beat Grid -> Clip Vault)
   const [batchScope, setBatchScope] = useState<'all' | 'group'>('all');
@@ -1008,10 +1005,12 @@ export function ProductionTab({
 
   const total = useMemo(
     () =>
-      mode === 'sequence' && pacedShots.length
-        ? shotListDuration(pacedShots, pacing)
-        : singleSceneDuration,
-    [mode, pacedShots, pacing, singleSceneDuration],
+      activeTab === 'queue' && activeReelEntry
+        ? activeReelEntry.durationSec
+        : mode === 'sequence' && pacedShots.length
+          ? shotListDuration(pacedShots, pacing)
+          : singleSceneDuration,
+    [activeReelEntry, activeTab, mode, pacedShots, pacing, singleSceneDuration],
   );
 
   const activeDioramaInfo = useMemo(() => {
@@ -1219,7 +1218,24 @@ export function ProductionTab({
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
     const t = timeRef.current;
-    if (mode === 'sequence' && pacedShots.length) {
+    if (activeTab === 'queue' && activeReelEntry) {
+      renderFbReelFrame(ctx, activeReelEntry, t, themesRef.current, {
+        burnInCaptions: queueBurnInCaptions,
+        showSafeZoneOverlay: showSafeZone,
+      });
+      if (open && playingRef.current && !exportingRef.current && !previewMutedRef.current) {
+        const sound = previewSoundRef.current;
+        const actx = previewAudioCtxRef.current;
+        if (sound && actx && actx.state === 'running') {
+          const prevT = lastReelSfxTimeRef.current;
+          const cues = getTriggeredReelSfxCues(activeReelEntry, prevT, t);
+          for (const cue of cues) {
+            fireReelSfxTag(sound, cue.tag, actx.currentTime + 0.01, 1.6);
+          }
+        }
+      }
+      lastReelSfxTimeRef.current = t;
+    } else if (mode === 'sequence' && pacedShots.length) {
       const cur = resolveActiveBeatAtTime(pacedShots, t, pacingRef.current);
       setActiveBeatCursor((prev) =>
         prev.index === cur.index && Math.abs(prev.startTime - cur.startTime) < 0.001
@@ -1266,7 +1282,20 @@ export function ProductionTab({
     const playheadSec = Math.min(total, t);
     timelineScrubberRef.current?.syncPlayhead(playheadSec);
     kargilToolbarRef.current?.syncPlayhead(playheadSec);
-  }, [burnInCaptions, mode, pacedShots, sceneId, syncPreviewVo, syncSingleSceneSfx, total]);
+  }, [
+    activeReelEntry,
+    activeTab,
+    burnInCaptions,
+    mode,
+    open,
+    pacedShots,
+    queueBurnInCaptions,
+    sceneId,
+    showSafeZone,
+    syncPreviewVo,
+    syncSingleSceneSfx,
+    total,
+  ]);
 
   useEffect(() => {
     timeRef.current = pendingAuditSeekRef.current ?? 0;
@@ -2687,10 +2716,11 @@ export function ProductionTab({
         aria-label="Production Studio Panels"
         className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#070b14] px-3 py-2 sm:px-4"
       >
-        <div className="grid flex-1 grid-cols-2 gap-1.5 sm:max-w-md">
+        <div className="grid flex-1 grid-cols-3 gap-1.5 sm:max-w-xl">
           {(
             [
               { id: 'build', label: 'Build & Storyboard' },
+              { id: 'queue', label: '2D Reels Queue' },
               { id: 'export', label: 'Render & Export' },
             ] as Array<{ id: StudioTabId; label: string }>
           ).map((tab) => {
@@ -2699,8 +2729,16 @@ export function ProductionTab({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[38px] whitespace-nowrap shrink-0 rounded-lg px-3 text-xs font-semibold transition ${
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (tab.id === 'queue') {
+                    setAspectRatio('9:16');
+                    timeRef.current = 0;
+                    lastReelSfxTimeRef.current = -0.001;
+                    setPlaying(true);
+                  }
+                }}
+                className={`min-h-[38px] whitespace-nowrap shrink-0 rounded-lg px-2.5 text-xs font-semibold transition sm:px-3 ${
                   active
                     ? 'bg-sky-600 text-white shadow-sm'
                     : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
@@ -2765,7 +2803,7 @@ export function ProductionTab({
                     : 'aspect-[9/16] h-[22vh] min-h-[144px] max-h-[192px] w-auto shrink-0 rounded-xl border border-white/15 bg-black shadow-2xl lg:h-auto lg:max-h-[min(590px,calc(100vh-250px))] lg:w-auto lg:max-w-full'
                 }
               />
-              {activeDioramaInfo && (
+              {activeTab !== 'queue' && activeDioramaInfo && (
                 <div className="absolute inset-0 z-10 overflow-hidden rounded-xl border border-amber-400/40 bg-[#071019]">
                   <ErrorBoundary label="3D Diorama">
                     <DioramaBeatCanvas
@@ -2779,7 +2817,7 @@ export function ProductionTab({
                   </ErrorBoundary>
                 </div>
               )}
-              {showSafeZone && (
+              {showSafeZone && activeTab !== 'queue' && (
                 <div
                   className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-xl font-mono select-none"
                   aria-hidden="true"
@@ -2909,30 +2947,6 @@ export function ProductionTab({
                   }`}
                 >
                   {activeTab === 'export' ? '← Back to Scenes & Beats' : 'Render & Export MP4 →'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = buildDefaultYouTubeQueuePackage({
-                      topic,
-                      pastedScript,
-                      theaterLabel: activeTheater.label,
-                      blueName: localThemes.blue.name,
-                      redName: localThemes.red.name,
-                      era,
-                      shots: pacedShots,
-                    });
-                    setQueuePkg(next);
-                    setQueueTagsText(next.tags.join(', '));
-                    setQueueSlug(slugifyQueueFilename(next.title).replace(/\.json$/i, ''));
-                    setQueueCopied(false);
-                    setQueueOpen(true);
-                  }}
-                  title="Pre-fill & export DirectorSync/_youtube_queue/<slug>.json package"
-                  className="inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-2.5 text-[11px] font-semibold text-cyan-100 transition hover:bg-cyan-500/20"
-                >
-                  <FileJson className="h-3.5 w-3.5" />
-                  <span>Queue JSON</span>
                 </button>
                 <button
                   type="button"
@@ -4560,6 +4574,45 @@ export function ProductionTab({
               </div>
             )}
 
+            {/* 2D REELS QUEUE VIEW */}
+            {activeTab === 'queue' && (
+              <FbReelsQueuePanel
+                entries={queueEntries}
+                activeId={activeReelEntry?.id ?? null}
+                themes={localThemes}
+                playing={playing}
+                burnInCaptions={queueBurnInCaptions}
+                previewCanvasRef={canvasRef}
+                onTogglePlay={togglePlayPreview}
+                onBurnInCaptionsChange={setQueueBurnInCaptions}
+                onSelectEntry={(entry, autoPlay) => {
+                  setActiveQueueId(entry.id);
+                  setAspectRatio('9:16');
+                  timeRef.current = 0;
+                  lastReelSfxTimeRef.current = -0.001;
+                  if (autoPlay) {
+                    unlockPreviewSound(previewMutedRef.current);
+                    setPlaying(true);
+                  }
+                }}
+                onSeek={(timeSec) => {
+                  const clamped = Math.max(0, Math.min(activeReelEntry?.durationSec ?? 12, timeSec));
+                  timeRef.current = clamped;
+                  lastReelSfxTimeRef.current = Math.max(-0.001, clamped - 0.01);
+                  drawFrame();
+                }}
+                onSendToStoryboard={(entry) => {
+                  const cue = reelEntryToShotCue(entry);
+                  setShots((prev) => [...prev, cue]);
+                  setMode('sequence');
+                  setActiveTab('build');
+                  setToast({ kind: 'info', message: `Added "${entry.title}" to Storyboard.` });
+                }}
+                onToast={(kind, message) => setToast({ kind, message })}
+                onExportingChange={setExporting}
+              />
+            )}
+
             {/* RENDER & EXPORT VIEW */}
             {activeTab === 'export' && (
               <div className="space-y-4">
@@ -4640,29 +4693,6 @@ export function ProductionTab({
                         : silentExport
                           ? 'Render Silent MP4'
                           : 'Render 60fps MP4'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = buildDefaultYouTubeQueuePackage({
-                          topic,
-                          pastedScript,
-                          theaterLabel: activeTheater.label,
-                          blueName: localThemes.blue.name,
-                          redName: localThemes.red.name,
-                          era,
-                          shots: pacedShots,
-                        });
-                        setQueuePkg(next);
-                        setQueueTagsText(next.tags.join(', '));
-                        setQueueSlug(slugifyQueueFilename(next.title).replace(/\.json$/i, ''));
-                        setQueueCopied(false);
-                        setQueueOpen(true);
-                      }}
-                      className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25"
-                    >
-                      <FileJson className="h-4 w-4" />
-                      Export YouTube Queue Package
                     </button>
                     {exporting && !batch.active && (
                       <button
@@ -5242,141 +5272,6 @@ export function ProductionTab({
                   Download JSON
                 </button>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {queueOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Export YouTube Queue Package"
-        >
-          <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0b111c] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-              <div>
-                <h3 className="text-sm font-semibold text-white">Export YouTube Queue Package</h3>
-                <p className="text-[11px] text-slate-400">
-                  Target: <code className="text-cyan-300">DirectorSync/_youtube_queue/&lt;slug&gt;.json</code>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setQueueOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-slate-300 transition hover:bg-white/10 hover:text-white"
-                aria-label="Close YouTube Queue Modal"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-xs">
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-lg border border-white/10 bg-black/35 px-3 py-2">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">categoryId</div>
-                  <div className="font-mono text-xs font-semibold text-cyan-300">&quot;28&quot;</div>
-                </div>
-                <div className="rounded-lg border border-white/10 bg-black/35 px-3 py-2">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">privacy</div>
-                  <div className="font-mono text-xs font-semibold text-amber-300">&quot;private&quot;</div>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] font-medium text-slate-300">File Slug</label>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={queueSlug}
-                    onChange={(e) => setQueueSlug(e.target.value)}
-                    placeholder="director-short"
-                    className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 font-mono text-xs text-white outline-none focus:border-cyan-400"
-                  />
-                  <span className="font-mono text-xs text-slate-400">.json</span>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] font-medium text-slate-300">Title</label>
-                <input
-                  type="text"
-                  value={queuePkg.title}
-                  onChange={(e) => setQueuePkg((prev) => ({ ...prev, title: e.target.value }))}
-                  className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className="block text-[11px] font-medium text-slate-300">Description</label>
-                  <span className="font-mono text-[10px] text-emerald-300">Always ends with #Shorts</span>
-                </div>
-                <textarea
-                  value={queuePkg.description}
-                  onChange={(e) => setQueuePkg((prev) => ({ ...prev, description: e.target.value }))}
-                  onBlur={() =>
-                    setQueuePkg((prev) => ({ ...prev, description: ensureShortsSuffix(prev.description) }))
-                  }
-                  rows={4}
-                  className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] font-medium text-slate-300">Tags (comma-separated)</label>
-                <input
-                  type="text"
-                  value={queueTagsText}
-                  onChange={(e) => {
-                    const text = e.target.value;
-                    setQueueTagsText(text);
-                    const tags = text
-                      .split(',')
-                      .map((s) => s.trim())
-                      .filter(Boolean);
-                    setQueuePkg((prev) => ({ ...prev, tags }));
-                  }}
-                  className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <div className="text-[11px] font-medium text-slate-400">JSON Payload Preview</div>
-                <pre className="max-h-36 overflow-auto rounded-lg border border-white/10 bg-black/60 p-2.5 font-mono text-[10px] text-slate-200">
-                  {JSON.stringify(serializeYouTubeQueuePackage(queuePkg), null, 2)}
-                </pre>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/10 bg-black/25 px-4 py-2.5">
-              <button
-                type="button"
-                onClick={async () => {
-                  const ok = await copyYouTubeQueuePackage(queuePkg);
-                  if (ok) {
-                    setQueueCopied(true);
-                    setTimeout(() => setQueueCopied(false), 2000);
-                  }
-                }}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 text-[11px] font-semibold text-slate-200 transition hover:bg-white/10"
-              >
-                {queueCopied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
-                {queueCopied ? 'Copied' : 'Copy JSON'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const savedFile = downloadYouTubeQueuePackage(queuePkg, queueSlug);
-                  setStatus(`Exported YouTube Queue JSON: ${savedFile}`);
-                  setQueueOpen(false);
-                }}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-3.5 text-[11px] font-semibold text-emerald-100 transition hover:bg-emerald-500/30"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download Queue JSON
-              </button>
             </div>
           </div>
         </div>
