@@ -2,62 +2,54 @@ name: FB 2D Reels Draft Worker
 
 on:
   schedule:
-    - cron: "30 0 * * *"   # 06:00 IST daily
+    - cron: "30 0 * * *"
   workflow_dispatch:
     inputs:
       topic:
-        description: "Topic (leave blank to use the rotating daily queue)"
+        description: "Optional Bengal history topic (blank = auto-rotate)"
         required: false
         default: ""
-        type: string
-      duration_sec:
-        description: "Target duration in seconds"
+      duration:
+        description: "Duration in seconds"
         required: false
-        default: "12"
-        type: string
-      auto_queue:
-        description: "Also append directly into src/data/fbReelsQueue.json?"
+        default: "30"
+      voice:
+        description: "Bengali neural voice"
         required: false
-        default: "false"
-        type: choice
-        options:
-          - "false"
-          - "true"
+        default: "bn-IN-BashkarNeural"
 
 permissions:
   contents: write
 
 jobs:
-  draft_reel:
+  draft_and_vo:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Director ai-studio
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           ref: ai-studio
+          persist-credentials: true
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Generate 2D Reel Draft JSON
+      - name: Install edge-tts
+        run: pip install --quiet edge-tts
+
+      - name: Generate v3.2 Bengal story JSON + Bengali VO MP3
         env:
           INFERWAY_API_KEY: ${{ secrets.INFERWAY_API_KEY }}
           MALIBU_API_KEY: ${{ secrets.MALIBU_API_KEY }}
-          REEL_TOPIC: ${{ inputs.topic || '' }}
-          REEL_DURATION: ${{ inputs.duration_sec || '12' }}
-          AUTO_QUEUE: ${{ inputs.auto_queue || 'false' }}
+          REEL_TOPIC: ${{ github.event.inputs.topic || '' }}
+          REEL_DURATION: ${{ github.event.inputs.duration || '30' }}
+          BN_VOICE: ${{ github.event.inputs.voice || 'bn-IN-BashkarNeural' }}
         run: python3 scripts/fb_2d_worker.py
 
-      - name: Commit draft to ai-studio
+      - name: Commit draft JSON + Bengali MP3 to ai-studio
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "director-2d-bot"
+          git config user.email "director-2d-bot@users.noreply.github.com"
           git add 2d-drafts/
-          if [ "${{ inputs.auto_queue || 'false' }}" = "true" ]; then
-            git add src/data/fbReelsQueue.json
-          fi
-          MSG="${{ inputs.topic || 'daily rotating topic' }}"
-          git diff --cached --quiet || git commit -m "draft(fb-2d): $MSG"
-          git push
+          git diff --cached --quiet || git commit -m "chore(2d-drafts): daily Bengal story + bn-IN voiceover"
+          git push origin HEAD:ai-studio
