@@ -3,7 +3,6 @@ import json
 import os
 import re
 import sys
-import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,95 +19,50 @@ DAILY_TOPICS = [
     "The hidden story of Achipur gunpowder magazine",
     "Why Indians Were Not Allowed at United Service Club Kolkata",
 ]
-
 if not TOPIC:
-    day_idx = datetime.now(timezone.utc).timetuple().tm_yday
-    TOPIC = DAILY_TOPICS[day_idx % len(DAILY_TOPICS)]
+    TOPIC = DAILY_TOPICS[datetime.now(timezone.utc).timetuple().tm_yday % len(DAILY_TOPICS)]
 
-PROVIDERS = [
-    {
-        "name": "inferway-qwen4",
-        "key_env": "INFERWAY_API_KEY",
-        "url": "https://api.inferway.ai/v1/chat/completions",
-        "model": "qwen/qwen4-35b-a3b-uncensored",
-    },
-    {
-        "name": "malibu-glm",
-        "key_env": "MALIBU_API_KEY",
-        "url": "https://api.malibu.tech/v1/chat/completions",
-        "model": "glm-5.3-flash-uncensored",
-    },
-]
-
-SYSTEM_PROMPT = f"""You write crisp, PG-13, Half Pant History-style Bengal micro-history detective reels (conversational adda storytelling, NOT dry textbook summaries).
-Return ONLY raw valid JSON (no markdown fences, no commentary).
-
-Exact schema:
-{{
-  "id": "kebab-slug-id",
-  "title": "Short Catchy Title",
-  "topic": "Bengal History",
-  "contentRating": "PG-13",
-  "durationSec": {DURATION}.0,
-  "sceneType": "TICKER_FLASH_CRASH",
-  "voLanguage": "bn-IN",
-  "voVoice": "{VOICE}",
-  "voScriptBn": "Full natural spoken Kolkata/West Bengal Bengali script (cholit bhasha, warm adda tone, everyday West Bengal words like জল, কিন্তু, জানেন তো?) matching the story beats and duration.",
-  "story": {{
-    "stageSet": "parchment_map_table",
-    "characters": [
-      {{"id":"maya","name":"Ananya","baseX":325,"baseY":1295,"scale":1.04,"facing":1,"skinColor":"#e7b28a","hairColor":"#1e293b","hairStyle":"bun","shirtColor":"#be123c","accentColor":"#f59e0b","pantsColor":"#1e293b","attire":"saree","glasses":false}},
-      {{"id":"leo","name":"Arjun","baseX":755,"baseY":1295,"scale":1.04,"facing":-1,"skinColor":"#e7b28a","hairColor":"#27272a","hairStyle":"short","shirtColor":"#1e3a8a","accentColor":"#f59e0b","pantsColor":"#334155","attire":"kurta","glasses":true}}
-    ],
-    "shots": [
-      {{
-        "id": "shot-1",
-        "startSec": 0.0,
-        "durationSec": 5.0,
-        "camera": "wide",
-        "yearBadge": "1700",
-        "characters": {{
-          "maya": {{"gesture": "offer", "mood": "neutral", "speaking": true, "fx": "none"}},
-          "leo": {{"gesture": "idle", "mood": "neutral", "speaking": false, "fx": "none"}}
-        }},
-        "prop": {{"kind": "scroll", "label": "SHORT LABEL", "sublabel": "KEY FACT", "fromX": 545, "fromY": 850, "toX": 560, "toY": 850, "scale": 0.95}},
-        "mapOverlay": {{"highlightLabel": "1700: BENGAL SUBAH", "showGrid": true}}
-      }}
-    ],
-    "endCard": {{
-      "startSec": {max(DURATION - 2.5, 10.0):.1f},
-      "question": "Short curiosity cliffhanger question?",
-      "subtitle": "Follow for Part 2 of Bengal's hidden history.",
-      "ctaPills": ["Like", "Share", "Follow"]
-    }}
-  }},
-  "captionLines": [{{"t": 0.0, "dur": 5.0, "text": "Short punchy subtitle line (max 12 words)."}}],
-  "sfxCues": [{{"t": 0.1, "tag": "radar_ping"}}],
-  "actors": []
-}}
-
-Allowed enums:
-- stageSet: parchment_map_table | bengal_river_ghat | terracotta_court | colonial_study
-- camera: wide | left_closeup | right_closeup | center_pop | prop_zoom
-- gesture: idle | point | offer | shock | crossed | facepalm
-- mood: neutral | happy | angry | sad | shocked | smug
-- fx: none | sweat | tear | sparkle | angry_mark
-- prop.kind: scroll | note | envelope | chart | warning_x | falling_item
-- sfxCues.tag: radar_ping | sonar_ping | sub_drop | missile_launch | intercept | alarm
-
-Rules:
-- Shots must be contiguous from 0.0 to {DURATION}.0 seconds (5–6 shots).
-- Include at least one chart prop with 3 historically grounded bars (label, value 0–100, hex color) and one scroll prop.
-- voScriptBn must be natural spoken Bengali (West Bengal cholit bhasha), concise enough to read comfortably in {DURATION}s (~2.2 Bengali words/sec).
-- captionLines must match each shot's exact t and dur."""
-
-USER_PROMPT = f"Create a {DURATION}-second Half Pant History-style Bengal history reel JSON with natural Bengali voiceover about: {TOPIC}"
+PROVIDER = {
+    "name": "inferway-qwen4",
+    "url": "https://api.inferway.ai/v1/chat/completions",
+    "model": "qwen/qwen4-35b-a3b-uncensored",
+}
+KEY = os.environ.get("INFERWAY_API_KEY", "").strip()
+if not KEY:
+    print("ERROR: INFERWAY_API_KEY missing.", file=sys.stderr)
+    sys.exit(1)
 
 
-def clean_and_parse_json(raw: str) -> dict:
-    text = raw.strip()
-    text = re.sub(r"^```(?:json)?\s*", "", text)
-    text = re.sub(r"\s*```$", "", text)
+def llm_call(system: str, user: str, temp: float = 0.5, max_tokens: int = 2048, json_mode: bool = False) -> str:
+    payload = {
+        "model": PROVIDER["model"],
+        "temperature": temp,
+        "max_tokens": max_tokens,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    req = urllib.request.Request(
+        PROVIDER["url"],
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {KEY}",
+            "Content-Type": "application/json",
+            "User-Agent": "Director-FB-2D-Worker/3.2",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=90) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    msg = data["choices"][0]["message"]
+    return (msg.get("content") or msg.get("reasoning_content") or "").strip()
+
+
+def parse_json_safe(raw: str) -> dict:
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
     s, e = text.find("{"), text.rfind("}")
     if s != -1 and e != -1:
         text = text[s : e + 1]
@@ -116,78 +70,27 @@ def clean_and_parse_json(raw: str) -> dict:
     return json.loads(text)
 
 
-def call_provider(p: dict, attempt: int) -> dict | None:
-    key = os.environ.get(p["key_env"], "").strip()
-    if not key:
-        return None
-    payload = {
-        "model": p["model"],
-        "temperature": 0.35 if attempt == 1 else 0.15,
-        "max_tokens": 3000,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": USER_PROMPT},
-        ],
-    }
-    req = urllib.request.Request(
-        p["url"],
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {key}",
-            "Content-Type": "application/json",
-            "User-Agent": "Director-FB-2D-Worker/3.1",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=75) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        parsed = clean_and_parse_json(data["choices"][0]["message"]["content"])
-        if not parsed.get("story", {}).get("shots") or not parsed.get("voScriptBn"):
-            raise ValueError("Missing story.shots or voScriptBn")
-        parsed["_meta"] = {
-            "provider": p["name"],
-            "model": p["model"],
-            "schemaVersion": "3.1-bengal-bn",
-            "generatedAtUtc": datetime.now(timezone.utc).isoformat(),
-            "topicInput": TOPIC,
-        }
-        return parsed
-    except Exception as exc:
-        print(f"FAIL {p['name']} (attempt {attempt}): {exc}")
-        return None
-
-
-async def synthesize_bengali_vo(text: str, out_mp3: Path, voice: str) -> None:
-    import edge_tts
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate="+4%")
-    await communicate.save(str(out_mp3))
-
-
-result = None
-for provider in PROVIDERS:
-    for attempt in (1, 2):
-        result = call_provider(provider, attempt)
-        if result:
-            break
-    if result:
+# 1) Plain-text natural Bengali narration
+bn_sys = (
+    "You write warm, conversational Kolkata/West Bengal Bengali narration (cholit bhasha, "
+    "Half Pant History adda style — everyday words like জল, কিন্তু, জানেন তো?). "
+    "Output ONLY the spoken Bengali text. No titles, no markdown, no notes, no English."
+)
+bn_user = f"Write a crisp {DURATION}-second spoken Bengali story (~{int(DURATION * 2.1)} words) about: {TOPIC}. End with a curiosity question."
+vo_bn = ""
+for attempt in (1, 2):
+    vo_bn = llm_call(bn_sys, bn_user, temp=0.6 if attempt == 1 else 0.4, max_tokens=1000)
+    if len(vo_bn) > 30:
         break
-
-if not result:
-    print("ERROR: All providers failed.", file=sys.stderr)
+if len(vo_bn) <= 30:
+    print("ERROR: Failed to generate Bengali script.", file=sys.stderr)
     sys.exit(1)
 
-out_dir = Path("2d-drafts")
-out_dir.mkdir(parents=True, exist_ok=True)
-slug = re.sub(r"[^a-z0-9]+", "-", TOPIC.lower()).strip("-")[:32] or "bengal-story"
-ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-stem = f"{ts}_{slug}"
-
-json_path = out_dir / f"{stem}.json"
-mp3_path = out_dir / f"{stem}_bn.mp3"
-
-asyncio.run(synthesize_bengali_vo(result["voScriptBn"], mp3_path, VOICE))
-result["_meta"]["voAudioFile"] = str(mp3_path)
-json_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-print(f"OK wrote {json_path} and {mp3_path} via {result['_meta']['provider']} ({VOICE})")
+# 2) Compact English visual story JSON
+json_sys = (
+    f"Return ONLY valid compact JSON (no markdown, no Bengali text). "
+    f"Create a 5-shot {DURATION}s Bengal history StoryReelSpec with fields: "
+    '{"id":"slug","title":"Short Title","topic":"Bengal History","contentRating":"PG-13",'
+    f'"durationSec":{DURATION}.0,"sceneType":"TICKER_FLASH_CRASH",'
+    '"story":{"stageSet":"parchment_map_table","characters":['
+    '{"id":"maya","name":"Ananya","baseX":325,"baseY":1295,"scale":1.04,"facing":1,"skinColor":"#e7b28a","hairColor":"#1e293b","hairStyle":"
