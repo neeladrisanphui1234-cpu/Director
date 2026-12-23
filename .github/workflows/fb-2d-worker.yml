@@ -70,7 +70,7 @@ def parse_json_safe(raw: str) -> dict:
     return json.loads(text)
 
 
-# 1) Plain-text natural Bengali narration (zero JSON escaping risk)
+# 1) Plain-text natural Bengali narration
 bn_sys = (
     "You write warm, conversational Kolkata/West Bengal Bengali narration (cholit bhasha, "
     "Half Pant History adda style — everyday words like জল, কিন্তু, জানেন তো?). "
@@ -86,7 +86,7 @@ if len(vo_bn) <= 30:
     print("ERROR: Failed to generate Bengali script.", file=sys.stderr)
     sys.exit(1)
 
-# 2) Compact English visual story JSON (separate call — never hits Unicode truncation)
+# 2) Compact English visual story JSON
 json_sys = (
     f"Return ONLY valid compact JSON (no markdown, no Bengali text). "
     f"Create a 5-shot {DURATION}s Bengal history StoryReelSpec with fields: "
