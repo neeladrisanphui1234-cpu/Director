@@ -1,113 +1,55 @@
-import json
-import os
-import re
-import sys
-import urllib.request
-from datetime import datetime, timezone
-from pathlib import Path
+name: FB 2D Reels Draft Worker
 
-TOPIC = os.environ.get("REEL_TOPIC", "").strip()
-DURATION = int(os.environ.get("REEL_DURATION", "12") or "12")
+on:
+  schedule:
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Optional Bengal history topic (blank = auto-rotate)"
+        required: false
+        default: ""
+      duration:
+        description: "Duration in seconds"
+        required: false
+        default: "30"
+      voice:
+        description: "Bengali neural voice"
+        required: false
+        default: "bn-IN-BashkarNeural"
 
-if not TOPIC:
-    print("ERROR: REEL_TOPIC is empty.", file=sys.stderr)
-    sys.exit(1)
+permissions:
+  contents: write
 
-PROVIDERS = [
-    {
-        "name": "inferway-qwen4",
-        "key_env": "INFERWAY_API_KEY",
-        "url": "https://api.inferway.ai/v1/chat/completions",
-        "model": "qwen/qwen4-35b-a3b-uncensored",
-    },
-    {
-        "name": "inferway-qwen38",
-        "key_env": "INFERWAY_API_KEY",
-        "url": "https://api.inferway.ai/v1/chat/completions",
-        "model": "inferway/qwen3.8-27b-uncensored",
-    },
-    {
-        "name": "malibu-glm",
-        "key_env": "MALIBU_API_KEY",
-        "url": "https://api.malibu.tech/v1/chat/completions",
-        "model": "glm-5.3-flash-uncensored",
-    },
-]
+jobs:
+  draft_and_vo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ai-studio
+          persist-credentials: true
 
-SYSTEM_PROMPT = (
-    "You write tight, PG-13, high-retention 2D educational Facebook Reel JSON entries "
-    "matching the Director fbReelsQueue.json schema. Return ONLY raw valid JSON (no markdown fences):\n"
-    '{"id":"slug-id","title":"How Something Works","topic":"Physics","contentRating":"PG-13",'
-    '"durationSec":12,"sceneType":"ASAT_ORBIT_ALIGN",'
-    '"captionLines":[{"t":0.0,"dur":3.0,"text":"Short clear fact."}],'
-    '"sfxCues":[{"t":0.1,"tag":"radar_ping"}],'
-    '"actors":[{"id":"a1","source":"vectorSilhouette","assetKey":"orb_sat",'
-    '"xNorm":0.5,"yNorm":0.38,"widthPx":300,"flipX":false,"tint":"#101826",'
-    '"rimColor":"rgba(125, 211, 252, 0.85)","driftX":18,"bobAmpPx":8,"label":"LABEL"}]}\n'
-    "Allowed sceneType examples: ASAT_ORBIT_ALIGN, SONAR_PING_CONTACT. "
-    "Allowed sfxCues tags: radar_ping, sonar_ping, sub_drop, missile_launch, intercept, alarm. "
-    "Allowed assetKey examples: orb_sat, orb_asat, ww2_battleship. "
-    "Keep captions factual, punchy, clean PG-13, fitting durationSec exactly."
-)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-USER_PROMPT = f"Create a {DURATION}-second 2D educational Facebook Reel JSON about: {TOPIC}"
+      - name: Install edge-tts
+        run: pip install --quiet edge-tts
 
-def call_provider(p):
-    key = os.environ.get(p["key_env"], "").strip()
-    if not key:
-        return None
-    body = json.dumps({
-        "model": p["model"],
-        "temperature": 0.6,
-        "max_tokens": 1200,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": USER_PROMPT},
-        ],
-    }).encode("utf-8")
-    req = urllib.request.Request(
-        p["url"],
-        data=body,
-        headers={
-            "Authorization": f"Bearer {key}",
-            "Content-Type": "application/json",
-            "User-Agent": "fb-2d-worker/1.0",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=45) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        return data["choices"][0]["message"]["content"]
+      - name: Generate v3.1 Bengal story JSON + Bengali VO MP3
+        env:
+          INFERWAY_API_KEY: ${{ secrets.INFERWAY_API_KEY }}
+          MALIBU_API_KEY: ${{ secrets.MALIBU_API_KEY }}
+          REEL_TOPIC: ${{ github.event.inputs.topic || '' }}
+          REEL_DURATION: ${{ github.event.inputs.duration || '30' }}
+          BN_VOICE: ${{ github.event.inputs.voice || 'bn-IN-BashkarNeural' }}
+        run: python3 scripts/fb_2d_worker.py
 
-def extract_json(raw):
-    raw = raw.strip()
-    if raw.startswith("```"):
-        raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
-    s, e = raw.find("{"), raw.rfind("}")
-    return json.loads(raw[s:e + 1]) if (s != -1 and e > s) else json.loads(raw)
-
-def main():
-    last_err = None
-    for p in PROVIDERS:
-        if not os.environ.get(p["key_env"], "").strip():
-            continue
-        try:
-            print(f"Trying {p['name']} ({p['model']})...")
-            parsed = extract_json(call_provider(p))
-            slug = re.sub(r"[^a-z0-9]+", "_", TOPIC.lower()).strip("_")[:48] or "reel"
-            ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-            out_dir = Path("2d-drafts")
-            out_dir.mkdir(parents=True, exist_ok=True)
-            out_path = out_dir / f"{ts}_{slug}.json"
-            parsed["_meta"] = {"provider": p["name"], "model": p["model"], "topic": TOPIC}
-            out_path.write_text(json.dumps(parsed, indent=2) + "\n", encoding="utf-8")
-            print(f"SUCCESS -> {out_path}")
-            return
-        except Exception as e:
-            last_err = f"{p['name']}: {e}"
-            print(f"FAILED {last_err}", file=sys.stderr)
-    print(f"All providers failed. Last error: {last_err}", file=sys.stderr)
-    sys.exit(1)
-
-if __name__ == "__main__":
-    main()
+      - name: Commit draft JSON + Bengali MP3 to ai-studio
+        run: |
+          git config user.name "director-2d-bot"
+          git config user.email "director-2d-bot@users.noreply.github.com"
+          git add 2d-drafts/
+          git diff --cached --quiet || git commit -m "chore(2d-drafts): daily Bengal story + bn-IN voiceover"
+          git push origin HEAD:ai-studio
