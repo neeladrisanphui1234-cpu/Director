@@ -1620,7 +1620,7 @@ export function registerHeadlessReelEngine(): void {
       renderFbReelFrame(baseCtx, entry, clampedT, undefined, { burnInCaptions: true });
 
       if (outW === FB_REELS_WIDTH && outH === FB_REELS_HEIGHT) {
-        return headlessBaseCanvas.toDataURL('image/png');
+        return headlessBaseCanvas.toDataURL('image/jpeg', 0.92);
       }
 
       if (!headlessScaledCanvas) {
@@ -1636,7 +1636,7 @@ export function registerHeadlessReelEngine(): void {
       }
       scaledCtx.clearRect(0, 0, outW, outH);
       scaledCtx.drawImage(headlessBaseCanvas, 0, 0, outW, outH);
-      return headlessScaledCanvas.toDataURL('image/png');
+      return headlessScaledCanvas.toDataURL('image/jpeg', 0.92);
     },
   });
 
