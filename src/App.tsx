@@ -41,8 +41,18 @@ import {
 import { ClipVaultDrawer } from './components/ClipVaultDrawer';
 import { DioramaPreviewShell, type PreviewShellTab } from './components/DioramaPreviewShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { FbReelsQueuePanel } from './components/FbReelsQueuePanel';
 import { OceanInterceptStage } from './components/OceanInterceptStage';
 import { ProductionTab } from './components/ProductionTab';
+import {
+  FB_REELS_HEIGHT,
+  FB_REELS_WIDTH,
+  fireReelSfxTag,
+  getTriggeredReelSfxCues,
+  loadFbReelsQueue,
+  renderFbReelFrame,
+  type FbReelQueueEntry,
+} from './engine2d/fbReelsBatchLoader';
 import { FactionColorPicker } from './components/FactionColorPicker';
 import { MiniFlagSvg } from './components/MiniFlagSvg';
 import { BattleEngine, CANVAS_H, CANVAS_W } from './sim/BattleEngine';
@@ -228,6 +238,46 @@ export default function App() {
     if (params.get('worldAssets') === '1') return 'world';
     return null;
   });
+  const [legacyViewerOpen, setLegacyViewerOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return Boolean(
+      loadInitialManifestFromUrl() ||
+        params.get('legacy') === '1' ||
+        params.get('oceanStage') === '1' ||
+        params.get('actionViewer') === '1' ||
+        params.get('diorama') === '1' ||
+        params.get('seaAssets') === '1' ||
+        params.get('airAssets') === '1' ||
+        params.get('groundAssets') === '1' ||
+        params.get('spaceAssets') === '1' ||
+        params.get('worldAssets') === '1'
+    );
+  });
+  const legacyViewerRef = useRef(legacyViewerOpen);
+  legacyViewerRef.current = legacyViewerOpen;
+
+  // Default 2D FB Reels Story Queue state (auto-selects first queue entry)
+  const [storyEntries] = useState<FbReelQueueEntry[]>(() => loadFbReelsQueue());
+  const [activeStoryId, setActiveStoryId] = useState<string | null>(() => {
+    const list = loadFbReelsQueue();
+    return list[0]?.id ?? null;
+  });
+  const activeStoryEntry =
+    storyEntries.find((e) => e.id === activeStoryId) ?? storyEntries[0] ?? null;
+  const storyCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const storySoundRef = useRef<SoundEngine | null>(null);
+  const storyTimeRef = useRef(0);
+  const storyLastSfxRef = useRef(-0.001);
+  const storyVoUrlRef = useRef<string | null>(null);
+  const storyVoAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [storyPlaying, setStoryPlaying] = useState(true);
+  const [storyBurnCaptions, setStoryBurnCaptions] = useState(true);
+  const [storyMuted, setStoryMuted] = useState(true);
+  const [storyExporting, setStoryExporting] = useState(false);
+  const [storyTimeSec, setStoryTimeSec] = useState(0);
+  const [storyToast, setStoryToast] = useState<{ kind: 'info' | 'error'; message: string } | null>(null);
+
   const [productionSceneRequest, setProductionSceneRequest] = useState<{
     sceneId: SceneId;
     nonce: number;
@@ -462,7 +512,7 @@ export default function App() {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      if (!isRecordingRef.current) {
+      if (!isRecordingRef.current && legacyViewerRef.current) {
         if (!pausedRef.current) {
           engine.update(dt);
         }
@@ -507,6 +557,123 @@ export default function App() {
       void wakeLock.disable();
     };
   }, [startClipCapture]);
+
+  // 2D Story Reels preview loop (runs when landing view is active)
+  useEffect(() => {
+    if (legacyViewerOpen || !activeStoryEntry || storyExporting) return;
+
+    const canvas = storyCanvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    let lastNow = performance.now();
+    let uiAccum = 0;
+
+    const renderAtTime = (t: number) => {
+      renderFbReelFrame(ctx, activeStoryEntry, t, undefined, {
+        burnInCaptions: storyBurnCaptions,
+      });
+    };
+
+    renderAtTime(storyTimeRef.current);
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+      lastNow = now;
+
+      if (storyPlaying) {
+        const prevT = storyTimeRef.current;
+        const nextT = (prevT + dt) % Math.max(0.5, activeStoryEntry.durationSec);
+        storyTimeRef.current = nextT;
+
+        if (!storyMuted && storySoundRef.current) {
+          const cues = getTriggeredReelSfxCues(activeStoryEntry, storyLastSfxRef.current, nextT);
+          cues.forEach((cue) => fireReelSfxTag(storySoundRef.current!, cue.tag));
+          storyLastSfxRef.current = nextT;
+        }
+
+        if (nextT < prevT && storyVoAudioRef.current) {
+          storyVoAudioRef.current.currentTime = 0;
+          if (!storyMuted) void storyVoAudioRef.current.play().catch(() => {});
+        }
+      }
+
+      renderAtTime(storyTimeRef.current);
+
+      uiAccum += dt;
+      if (uiAccum >= 0.08 || !storyPlaying) {
+        uiAccum = 0;
+        setStoryTimeSec(storyTimeRef.current);
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [legacyViewerOpen, activeStoryEntry, storyPlaying, storyBurnCaptions, storyMuted, storyExporting]);
+
+  useEffect(() => {
+    const vo = storyVoAudioRef.current;
+    if (!vo) return;
+    vo.muted = storyMuted;
+    if (storyPlaying && !legacyViewerOpen && !storyExporting && !storyMuted) {
+      vo.currentTime = storyTimeRef.current;
+      void vo.play().catch(() => {});
+    } else {
+      vo.pause();
+    }
+  }, [storyPlaying, storyMuted, legacyViewerOpen, storyExporting]);
+
+  useEffect(() => {
+    return () => {
+      if (storyVoUrlRef.current) {
+        URL.revokeObjectURL(storyVoUrlRef.current);
+        storyVoUrlRef.current = null;
+      }
+      if (storyVoAudioRef.current) {
+        storyVoAudioRef.current.pause();
+        storyVoAudioRef.current = null;
+      }
+    };
+  }, []);
+
+  const showStoryToast = useCallback((kind: 'info' | 'error', message: string) => {
+    setStoryToast({ kind, message });
+    window.setTimeout(() => {
+      setStoryToast((prev) => (prev?.message === message ? null : prev));
+    }, 3500);
+  }, []);
+
+  const handleStoryVoChange = useCallback((data: ArrayBuffer | null) => {
+    if (storyVoAudioRef.current) {
+      storyVoAudioRef.current.pause();
+      storyVoAudioRef.current = null;
+    }
+    if (storyVoUrlRef.current) {
+      URL.revokeObjectURL(storyVoUrlRef.current);
+      storyVoUrlRef.current = null;
+    }
+    if (!data) return;
+    const blob = new Blob([data]);
+    const url = URL.createObjectURL(blob);
+    storyVoUrlRef.current = url;
+    const audio = new Audio(url);
+    storyVoAudioRef.current = audio;
+  }, []);
+
+  const toggleStoryMute = () => {
+    const nextMuted = !storyMuted;
+    if (!nextMuted && !storySoundRef.current) {
+      storySoundRef.current = new SoundEngine({ startMuted: false });
+    }
+    if (storySoundRef.current) {
+      storySoundRef.current.setMuted(nextMuted);
+      if (!nextMuted) storySoundRef.current.unlock();
+    }
+    setStoryMuted(nextMuted);
+  };
 
   const togglePause = () => {
     const next = !paused;
@@ -885,6 +1052,160 @@ export default function App() {
     ? 'opacity-20 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-300'
     : 'opacity-100 transition-opacity duration-300';
 
+  if (!legacyViewerOpen) {
+    const duration = Math.max(0.5, activeStoryEntry?.durationSec ?? 15);
+    return (
+      <div className="min-h-[100dvh] bg-[#060911] text-slate-100">
+        <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#070b14]/95 px-4 py-3 backdrop-blur-md">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Film className="h-4 w-4 shrink-0 text-amber-400" />
+                <h1 className="truncate text-sm font-bold tracking-wide text-white sm:text-base">
+                  2D Story Reels Studio
+                </h1>
+              </div>
+              <p className="truncate font-mono text-[11px] text-slate-400">
+                1080×1920 · 6-Layer Puppet Engine · {activeStoryEntry?.title ?? 'Ready'}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setLegacyViewerOpen(true)}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 text-xs font-medium text-slate-300 transition hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
+              title="Open Legacy Battle / Diorama Viewer"
+            >
+              <Layers className="h-3.5 w-3.5 text-slate-400" />
+              Legacy Viewer
+            </button>
+          </div>
+        </header>
+
+        {storyToast && (
+          <div className="mx-auto max-w-6xl px-4 pt-3">
+            <div
+              className={`rounded-lg border px-3.5 py-2 text-xs font-medium ${
+                storyToast.kind === 'error'
+                  ? 'border-rose-500/50 bg-rose-950/70 text-rose-100'
+                  : 'border-cyan-500/40 bg-cyan-950/60 text-cyan-100'
+              }`}
+            >
+              {storyToast.message}
+            </div>
+          </div>
+        )}
+
+        <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 p-4 lg:grid-cols-[380px_1fr] lg:items-start">
+          {/* 9:16 Live Preview Column */}
+          <section className="space-y-3 rounded-xl border border-slate-800 bg-[#0b1120] p-3.5 lg:sticky lg:top-20">
+            <div className="mx-auto aspect-[9/16] w-full max-w-[340px] overflow-hidden rounded-xl border border-slate-800 bg-black shadow-2xl">
+              <canvas
+                ref={storyCanvasRef}
+                width={FB_REELS_WIDTH}
+                height={FB_REELS_HEIGHT}
+                className="block h-full w-full object-contain"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <input
+                type="range"
+                min={0}
+                max={duration}
+                step={0.05}
+                disabled={storyExporting}
+                value={Math.min(duration, storyTimeSec)}
+                onChange={(e) => {
+                  const nextT = Number(e.target.value);
+                  storyTimeRef.current = nextT;
+                  storyLastSfxRef.current = Math.max(-0.001, nextT - 0.01);
+                  setStoryTimeSec(nextT);
+                  if (storyVoAudioRef.current) {
+                    storyVoAudioRef.current.currentTime = nextT;
+                  }
+                  const ctx = storyCanvasRef.current?.getContext('2d');
+                  if (ctx && activeStoryEntry) {
+                    renderFbReelFrame(ctx, activeStoryEntry, nextT, undefined, {
+                      burnInCaptions: storyBurnCaptions,
+                    });
+                  }
+                }}
+                aria-label="Preview timeline scrubber"
+                className="w-full accent-amber-400"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={storyExporting}
+                    onClick={() => setStoryPlaying((p) => !p)}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-100 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                  >
+                    {storyPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                    {storyPlaying ? 'Pause' : 'Play'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleStoryMute}
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium cursor-pointer ${
+                      storyMuted
+                        ? 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                        : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200'
+                    }`}
+                  >
+                    {storyMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                    {storyMuted ? 'Muted' : 'SFX On'}
+                  </button>
+                </div>
+                <span className="font-mono text-xs tabular-nums text-slate-400">
+                  {storyTimeSec.toFixed(1)}s / {duration.toFixed(1)}s
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {/* Primary 2D Reels Queue & Export Panel */}
+          <FbReelsQueuePanel
+            entries={storyEntries}
+            activeId={activeStoryEntry?.id ?? null}
+            themes={{ blue: factionThemes.blue, red: factionThemes.red }}
+            playing={storyPlaying}
+            burnInCaptions={storyBurnCaptions}
+            previewCanvasRef={storyCanvasRef}
+            onTogglePlay={() => setStoryPlaying((p) => !p)}
+            onBurnInCaptionsChange={setStoryBurnCaptions}
+            onSelectEntry={(entry, autoPlay) => {
+              setActiveStoryId(entry.id);
+              storyTimeRef.current = 0;
+              storyLastSfxRef.current = -0.001;
+              setStoryTimeSec(0);
+              if (autoPlay) setStoryPlaying(true);
+            }}
+            onSeek={(tSec) => {
+              const clamped = Math.max(0, Math.min(duration, tSec));
+              storyTimeRef.current = clamped;
+              storyLastSfxRef.current = Math.max(-0.001, clamped - 0.01);
+              setStoryTimeSec(clamped);
+              if (storyVoAudioRef.current) {
+                storyVoAudioRef.current.currentTime = clamped;
+              }
+              const ctx = storyCanvasRef.current?.getContext('2d');
+              if (ctx && activeStoryEntry) {
+                renderFbReelFrame(ctx, activeStoryEntry, clamped, undefined, {
+                  burnInCaptions: storyBurnCaptions,
+                });
+              }
+            }}
+            onVoiceoverChange={(data) => handleStoryVoChange(data)}
+            onToast={showStoryToast}
+            onExportingChange={setStoryExporting}
+          />
+        </main>
+      </div>
+    );
+  }
+
   return (
     <main className="relative w-full h-[100dvh] bg-[#06080e] flex items-center justify-center overflow-hidden">
       {/* 9:16 1080x1920 Battle Canvas Frame */}
@@ -904,9 +1225,16 @@ export default function App() {
           <header
             className={`pointer-events-none absolute top-0 inset-x-0 px-3 sm:px-4 pt-3 pb-5 bg-gradient-to-b from-black/80 via-black/45 to-transparent flex flex-col gap-2 ${peripheralHudFadeClass}`}
           >
-            <div className="flex items-baseline justify-between gap-3">
+            <div className="flex items-baseline justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setLegacyViewerOpen(false)}
+                    className="pointer-events-auto shrink-0 rounded-md border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-400/25 cursor-pointer"
+                  >
+                    ← 2D Reels Studio
+                  </button>
                   <h1 className="font-display text-lg sm:text-xl font-bold tracking-wide text-white truncate drop-shadow">
                     {hud.scenarioName}
                   </h1>

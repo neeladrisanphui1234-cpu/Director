@@ -25,7 +25,37 @@ export type StoryCameraTarget =
   | 'center_pop'
   | 'prop_zoom';
 
-export type StoryStageSetId = 'room_day' | 'room_night' | 'desk_office' | 'open_sky';
+export type StoryStageSetId =
+  | 'room_day'
+  | 'room_night'
+  | 'desk_office'
+  | 'open_sky'
+  | 'bengal_river_ghat'
+  | 'terracotta_court'
+  | 'colonial_study'
+  | 'parchment_map_table';
+
+export const STORY_STAGE_SETS: readonly StoryStageSetId[] = [
+  'room_day',
+  'room_night',
+  'desk_office',
+  'open_sky',
+  'bengal_river_ghat',
+  'terracotta_court',
+  'colonial_study',
+  'parchment_map_table',
+] as const;
+
+export function isBengalStageSet(setId: StoryStageSetId): boolean {
+  return (
+    setId === 'bengal_river_ghat' ||
+    setId === 'terracotta_court' ||
+    setId === 'colonial_study' ||
+    setId === 'parchment_map_table'
+  );
+}
+
+export type StoryAttireStyle = 'plain' | 'kurta' | 'saree' | 'shawl';
 
 export type PuppetGesture =
   | 'idle'
@@ -50,7 +80,8 @@ export type StoryPropKind =
   | 'envelope'
   | 'chart'
   | 'warning_x'
-  | 'falling_item';
+  | 'falling_item'
+  | 'scroll';
 
 export interface StoryCharacterSpec {
   id: string;
@@ -68,6 +99,7 @@ export interface StoryCharacterSpec {
   accentColor: string;
   pantsColor?: string;
   glasses?: boolean;
+  attire?: StoryAttireStyle;
 }
 
 export interface StoryCharacterBeatState {
@@ -91,11 +123,44 @@ export interface StoryPropSpec {
   bars?: Array<{ label: string; value: number; color: string }>;
 }
 
+export interface StoryMapPinSpec {
+  id: string;
+  label: string;
+  xNorm: number;
+  yNorm: number;
+  color?: string;
+  delaySec?: number;
+}
+
+export interface StoryMapRouteSpec {
+  from: [number, number];
+  to: [number, number];
+  curve?: number;
+  color?: string;
+  delaySec?: number;
+  durSec?: number;
+}
+
+export interface StoryMapOverlaySpec {
+  pins?: StoryMapPinSpec[];
+  routes?: StoryMapRouteSpec[];
+  highlightLabel?: string;
+  panTo?: [number, number];
+  zoom?: number;
+  showGrid?: boolean;
+}
+
 export interface StoryShotSpec {
   id: string;
   startSec: number;
   durationSec: number;
   camera: StoryCameraTarget;
+  /** Optional per-shot backdrop override (falls back to reel stageSet). */
+  stageSet?: StoryStageSetId;
+  /** Optional heritage top-right year pill (e.g. "1700", "1757", "1905"). */
+  yearBadge?: string;
+  /** Optional Vox-style animated cartography overlay (routes, pins, highlight banner). */
+  mapOverlay?: StoryMapOverlaySpec;
   /** Character ID kept sharp during close-up shots while others receive DOF blur. */
   focusCharId?: string;
   characters: Record<string, StoryCharacterBeatState>;
@@ -253,6 +318,13 @@ function cameraPresetCoords(
         zoom: 1.24,
       };
     case 'prop_zoom':
+      if (prop?.kind === 'chart') {
+        return {
+          focusX: 540,
+          focusY: 890,
+          zoom: 1.0,
+        };
+      }
       return {
         focusX: prop ? prop.toX ?? prop.fromX : 540,
         focusY: prop ? prop.toY ?? prop.fromY : 860,
@@ -282,9 +354,9 @@ function computeSmoothCamera(
   const transitionDur = shotIdx === 0 ? 0.01 : Math.min(0.68, currShot.durationSec * 0.45);
   const ease = easeInOutCubic(localT / transitionDur);
 
-  // Subtle living handheld drift so no camera hold ever feels dead
-  const driftX = Math.sin(tSec * 0.85) * 8;
-  const driftY = Math.cos(tSec * 0.65) * 6;
+  // Subtle living handheld drift (±4px) so shot holds feel alive without distracting
+  const driftX = Math.sin(tSec * 0.72) * 4;
+  const driftY = Math.cos(tSec * 0.56) * 3.5;
   const focusX = lerp(fromPose.focusX, toPose.focusX, ease) + driftX;
   const focusY = lerp(fromPose.focusY, toPose.focusY, ease) + driftY;
   const zoom = lerp(fromPose.zoom, toPose.zoom, ease);
@@ -475,11 +547,302 @@ function drawDriftingClouds(
   ctx.restore();
 }
 
+let cachedPaperTile: HTMLCanvasElement | null = null;
+
+function renderParchmentGrainOverlay(ctx: CanvasRenderingContext2D): void {
+  if (!cachedPaperTile && typeof document !== 'undefined') {
+    const tile = document.createElement('canvas');
+    tile.width = 256;
+    tile.height = 256;
+    const tctx = tile.getContext('2d');
+    if (tctx) {
+      let s = 1337;
+      const rand = () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+      tctx.clearRect(0, 0, 256, 256);
+      for (let i = 0; i < 620; i++) {
+        const x = rand() * 256;
+        const y = rand() * 256;
+        const w = 1 + rand() * 3.5;
+        const h = 1 + rand() * 1.8;
+        tctx.fillStyle = rand() > 0.45 ? '#78350f' : '#ffffff';
+        tctx.fillRect(x, y, w, h);
+      }
+      tctx.strokeStyle = '#92400e';
+      tctx.lineWidth = 0.8;
+      for (let i = 0; i < 45; i++) {
+        const x = rand() * 256;
+        const y = rand() * 256;
+        tctx.beginPath();
+        tctx.moveTo(x, y);
+        tctx.lineTo(x + (rand() - 0.5) * 28, y + (rand() - 0.5) * 14);
+        tctx.stroke();
+      }
+    }
+    cachedPaperTile = tile;
+  }
+  if (!cachedPaperTile) return;
+  ctx.save();
+  ctx.globalAlpha = 0.042;
+  const pat = ctx.createPattern(cachedPaperTile, 'repeat');
+  if (pat) {
+    ctx.fillStyle = pat;
+    ctx.fillRect(0, 0, STORY_WIDTH, STORY_HEIGHT);
+  }
+  ctx.restore();
+}
+
+function drawBengalNoukaBoat(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  tSec: number,
+): void {
+  const bobY = Math.sin(tSec * 2.1) * 5;
+  const rock = Math.sin(tSec * 1.5) * 0.035;
+  ctx.save();
+  ctx.translate(x, y + bobY);
+  ctx.rotate(rock);
+
+  // Arched bamboo canopy (chhoi)
+  ctx.fillStyle = '#b45309';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-48, -10);
+  ctx.quadraticCurveTo(0, -64, 48, -10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Weave lines on canopy
+  ctx.strokeStyle = '#fde68a';
+  ctx.lineWidth = 2;
+  for (let i = -24; i <= 24; i += 16) {
+    ctx.beginPath();
+    ctx.moveTo(i, -12);
+    ctx.lineTo(i * 0.7, -42);
+    ctx.stroke();
+  }
+
+  // Crescent wooden hull
+  ctx.fillStyle = '#451a03';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.moveTo(-125, -24);
+  ctx.quadraticCurveTo(-72, 22, 0, 22);
+  ctx.quadraticCurveTo(72, 22, 125, -26);
+  ctx.quadraticCurveTo(64, -4, 0, -4);
+  ctx.quadraticCurveTo(-64, -4, -125, -24);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Gentle trailing boatman oar
+  ctx.strokeStyle = '#d97706';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-64, -8);
+  ctx.lineTo(-96 + Math.sin(tSec * 2.1) * 10, 28);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function mapNormToPx(pt: [number, number]): [number, number] {
+  return [pt[0] * STORY_WIDTH, pt[1] * 1100];
+}
+
+function drawVoxAnimatedMapLayers(
+  ctx: CanvasRenderingContext2D,
+  mapOverlay: StoryMapOverlaySpec | undefined,
+  localT: number,
+  tSec: number,
+): void {
+  const hasRoutes = Boolean(mapOverlay?.routes && mapOverlay.routes.length > 0);
+  const hasPins = Boolean(mapOverlay?.pins && mapOverlay.pins.length > 0);
+
+  // 1. Progressive draw-on routes (`easeInOutCubic`) with moving arrowheads
+  if (hasRoutes && mapOverlay?.routes) {
+    mapOverlay.routes.forEach((route, idx) => {
+      const delay = route.delaySec ?? idx * 0.45;
+      const dur = Math.max(0.2, route.durSec ?? 0.65);
+      const rawP = clamp01((localT - delay) / dur);
+      if (rawP <= 0.005) return;
+      const p = easeInOutCubic(rawP);
+
+      const [x0, y0] = mapNormToPx(route.from);
+      const [x2, y2] = mapNormToPx(route.to);
+      const dx = x2 - x0;
+      const dy = y2 - y0;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const curveAmt = (route.curve ?? 0.08) * len;
+      const cx = (x0 + x2) * 0.5 + nx * curveAmt;
+      const cy = (y0 + y2) * 0.5 + ny * curveAmt;
+
+      const color = route.color ?? '#be123c';
+      const steps = 28;
+      const maxStep = Math.max(1, Math.round(steps * p));
+
+      const qPt = (u: number): [number, number] => {
+        const inv = 1 - u;
+        return [
+          inv * inv * x0 + 2 * inv * u * cx + u * u * x2,
+          inv * inv * y0 + 2 * inv * u * cy + u * u * y2,
+        ];
+      };
+
+      ctx.save();
+      // Subtle warm glow under route
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.25)';
+      ctx.lineWidth = 12;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      for (let s = 1; s <= maxStep; s++) {
+        const [px, py] = qPt((s / steps) * p + (s === maxStep ? 0 : 0));
+        const u = (s / maxStep) * p;
+        const [ux, uy] = qPt(u);
+        void px;
+        void py;
+        ctx.lineTo(ux, uy);
+      }
+      ctx.stroke();
+
+      // Main crisp ink route stroke
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      for (let s = 1; s <= maxStep; s++) {
+        const u = (s / maxStep) * p;
+        const [ux, uy] = qPt(u);
+        ctx.lineTo(ux, uy);
+      }
+      ctx.stroke();
+
+      // Moving arrowhead at current tip
+      const [tipX, tipY] = qPt(p);
+      const [prevX, prevY] = qPt(Math.max(0, p - 0.04));
+      const ang = Math.atan2(tipY - prevY, tipX - prevX);
+      ctx.translate(tipX, tipY);
+      ctx.rotate(ang);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#f5ecd7';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-12, -9);
+      ctx.lineTo(-7, 0);
+      ctx.lineTo(-12, 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    });
+  } else {
+    // Default animated dashed curved trade route arrows into Bay of Bengal
+    ctx.save();
+    ctx.strokeStyle = '#be123c';
+    ctx.lineWidth = 5;
+    ctx.setLineDash([14, 10]);
+    ctx.lineDashOffset = -tSec * 44;
+    ctx.beginPath();
+    ctx.moveTo(645, 515);
+    ctx.quadraticCurveTo(790, 760, 560, 910);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(395, 615);
+    ctx.quadraticCurveTo(220, 780, 360, 920);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 2. Sequential pulsing sonar pins + ink/parchment pill labels (`backOut`)
+  const defaultPins: StoryMapPinSpec[] = [
+    { id: 'murshidabad', label: 'Murshidabad', xNorm: 405 / STORY_WIDTH, yNorm: 390 / 1100, delaySec: 0 },
+    { id: 'dhaka', label: 'Dhaka', xNorm: 650 / STORY_WIDTH, yNorm: 500 / 1100, delaySec: 0.12 },
+    { id: 'kolkata', label: 'Kolkata', xNorm: 395 / STORY_WIDTH, yNorm: 615 / 1100, delaySec: 0.24 },
+    { id: 'tamralipta', label: 'Tamralipta', xNorm: 285 / STORY_WIDTH, yNorm: 700 / 1100, delaySec: 0.36 },
+  ];
+  const pins = hasPins && mapOverlay?.pins ? mapOverlay.pins : defaultPins;
+
+  pins.forEach((pt, idx) => {
+    const delay = pt.delaySec ?? idx * 0.24;
+    const age = localT - delay;
+    if (hasPins && age < 0) return;
+
+    const pop = hasPins ? backOut(clamp01(age / 0.32)) : 1;
+    const [px, py] = mapNormToPx([pt.xNorm, pt.yNorm]);
+    const pinColor = pt.color ?? '#be123c';
+
+    // Expanding pulsing sonar ring(s)
+    const sonarCycle = ((Math.max(0, tSec + idx * 0.55) * 0.9) % 1);
+    const sonarR = 12 + sonarCycle * 30;
+    const sonarAlpha = (1 - sonarCycle) * 0.52;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(pop, pop);
+
+    ctx.strokeStyle = pinColor;
+    ctx.globalAlpha = sonarAlpha;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, sonarR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.25;
+    ctx.fillStyle = '#d97706';
+    const glowPulse = 1 + 0.28 * Math.sin(tSec * 3.4 + idx * 1.1);
+    ctx.beginPath();
+    ctx.arc(0, 0, 17 * glowPulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Pin dot
+    ctx.fillStyle = pinColor;
+    ctx.strokeStyle = '#f5ecd7';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp ink/parchment pill label
+    ctx.font = '800 20px "Plus Jakarta Sans", sans-serif';
+    const textW = ctx.measureText(pt.label).width;
+    const pillW = textW + 22;
+    const pillH = 34;
+    const pillX = px > STORY_WIDTH * 0.68 ? -16 - pillW : 16;
+
+    ctx.fillStyle = '#f5ecd7';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    roundedRect(ctx, pillX, -pillH / 2, pillW, pillH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = INK;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pt.label, pillX + pillW / 2, 1);
+    ctx.restore();
+  });
+}
+
 function renderStageBackground(
   ctx: CanvasRenderingContext2D,
   setId: StoryStageSetId,
   cam: CameraPose,
   tSec: number,
+  localT = 0,
+  mapOverlay?: StoryMapOverlaySpec,
 ): void {
   ctx.save();
   // Layer 3A: Back Wall / Sky (0.28x parallax)
@@ -518,6 +881,320 @@ function renderStageBackground(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  } else if (setId === 'bengal_river_ghat') {
+    // Golden-hour Bengal sky
+    const sky = ctx.createLinearGradient(0, -180, 0, 1050);
+    sky.addColorStop(0, '#d97706');
+    sky.addColorStop(0.45, '#fbbf24');
+    sky.addColorStop(1, '#f5ecd7');
+    ctx.fillStyle = sky;
+    ctx.fillRect(-500, -300, 2080, 1800);
+
+    // Sun disc
+    ctx.fillStyle = '#fef08a';
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(600, 420, 92 + Math.sin(tSec * 1.8) * 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Distant banyan tree silhouette on far bank
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.moveTo(-420, 760);
+    ctx.lineTo(1520, 760);
+    ctx.lineTo(1520, 820);
+    ctx.lineTo(-420, 820);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(210, 640, 120, 0, Math.PI * 2);
+    ctx.arc(320, 670, 92, 0, Math.PI * 2);
+    ctx.arc(105, 680, 84, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(195, 690, 32, 80);
+
+    // Shimmering river water
+    const water = ctx.createLinearGradient(0, 770, 0, 1280);
+    water.addColorStop(0, '#1e293b');
+    water.addColorStop(0.45, '#334155');
+    water.addColorStop(1, '#0f172a');
+    ctx.fillStyle = water;
+    ctx.fillRect(-500, 770, 2080, 560);
+
+    // Animated golden ripples
+    for (let i = 0; i < 12; i++) {
+      const ry = 815 + i * 28;
+      const rx = 260 + ((i * 117 + tSec * (22 + (i % 3) * 8)) % 920) - 180;
+      const rw = 90 + (i % 4) * 42;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(251, 191, 36, 0.45)' : 'rgba(245, 236, 215, 0.3)';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx + rw, ry);
+      ctx.stroke();
+    }
+
+    // Gently bobbing wooden nouka boat gliding across center-right river band
+    const boatX = 600 + Math.sin(tSec * 0.35) * 140;
+    drawBengalNoukaBoat(ctx, boatX, 965, tSec);
+  } else if (setId === 'terracotta_court') {
+    const wall = ctx.createLinearGradient(0, -200, 0, 1300);
+    wall.addColorStop(0, '#f5ecd7');
+    wall.addColorStop(1, '#e7d3ad');
+    ctx.fillStyle = wall;
+    ctx.fillRect(-500, -300, 2080, 1800);
+
+    // Terracotta lotus/frieze band
+    ctx.fillStyle = '#b45309';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = INK_W;
+    ctx.fillRect(-500, 190, 2080, 56);
+    ctx.strokeRect(-500, 190, 2080, 56);
+
+    for (let dx = -240; dx <= 1320; dx += 72) {
+      ctx.fillStyle = '#d97706';
+      ctx.beginPath();
+      ctx.moveTo(dx, 202);
+      ctx.lineTo(dx + 18, 218);
+      ctx.lineTo(dx, 234);
+      ctx.lineTo(dx - 18, 218);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Curved Pala / Bishnupur bangla terracotta archways
+    const archCenters = [220, 540, 860];
+    archCenters.forEach((ax) => {
+      ctx.fillStyle = '#9a3412';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = INK_W;
+      ctx.beginPath();
+      ctx.moveTo(ax - 130, 1245);
+      ctx.lineTo(ax - 130, 510);
+      ctx.quadraticCurveTo(ax - 120, 390, ax, 355);
+      ctx.quadraticCurveTo(ax + 120, 390, ax + 130, 510);
+      ctx.lineTo(ax + 130, 1245);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner courtyard sky/shade alcove
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.moveTo(ax - 92, 1245);
+      ctx.lineTo(ax - 92, 535);
+      ctx.quadraticCurveTo(ax - 75, 430, ax, 404);
+      ctx.quadraticCurveTo(ax + 75, 430, ax + 92, 535);
+      ctx.lineTo(ax + 92, 1245);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Fluttering cloth pennant banners (alta crimson + brass gold)
+    [380, 700].forEach((px, idx) => {
+      const wave = Math.sin(tSec * 2.8 + idx * 1.4) * 14;
+      ctx.fillStyle = idx === 0 ? '#be123c' : '#d97706';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(px - 26, 246);
+      ctx.lineTo(px + 26, 246);
+      ctx.quadraticCurveTo(px + 28 + wave, 360, px + wave, 455);
+      ctx.lineTo(px - 18 + wave * 0.6, 395);
+      ctx.quadraticCurveTo(px - 28, 330, px - 26, 246);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Warm floating sunlit dust motes
+    for (let m = 0; m < 16; m++) {
+      const mx = 110 + ((m * 143 + Math.sin(tSec * 0.7 + m) * 28) % 900);
+      const my = 280 + ((m * 97 - tSec * 14 + 900) % 680);
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.45)';
+      ctx.beginPath();
+      ctx.arc(mx, my, 3 + (m % 3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (setId === 'colonial_study') {
+    const wall = ctx.createLinearGradient(0, -200, 0, 1260);
+    wall.addColorStop(0, '#f5ecd7');
+    wall.addColorStop(1, '#e8dcc2');
+    ctx.fillStyle = wall;
+    ctx.fillRect(-500, -300, 2080, 1800);
+
+    // Deep indigo wainscoting
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = INK_W;
+    ctx.fillRect(-500, 890, 2080, 420);
+    ctx.strokeRect(-500, 890, 2080, 420);
+
+    // Tall green louvered khorkhori shutters window
+    const kx = 120;
+    const ky = 220;
+    const kw = 280;
+    const kh = 470;
+    ctx.fillStyle = '#fef3c7';
+    roundedRect(ctx, kx, ky, kw, kh, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Left & right green louvered panels
+    [kx - 82, kx + kw - 8].forEach((sx) => {
+      ctx.fillStyle = '#14532d';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4;
+      roundedRect(ctx, sx, ky, 90, kh, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#166534';
+      for (let ly = ky + 24; ly < ky + kh - 18; ly += 22) {
+        ctx.beginPath();
+        ctx.moveTo(sx + 10, ly);
+        ctx.lineTo(sx + 80, ly + 6);
+        ctx.stroke();
+      }
+    });
+
+    // Teak bookshelves with heritage volumes
+    const bx = 560;
+    const by = 230;
+    const bw = 380;
+    const bh = 460;
+    ctx.fillStyle = '#451a03';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = INK_W;
+    roundedRect(ctx, bx, by, bw, bh, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    const bookColors = ['#be123c', '#d97706', '#1e293b', '#b45309', '#f5ecd7'];
+    for (let shelf = 0; shelf < 3; shelf++) {
+      const sy = by + 132 + shelf * 145;
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(bx + 12, sy, bw - 24, 16);
+      for (let b = 0; b < 9; b++) {
+        const bkx = bx + 22 + b * 38;
+        const bkh = 78 + ((b + shelf) % 3) * 14;
+        ctx.fillStyle = bookColors[(b + shelf) % bookColors.length];
+        ctx.fillRect(bkx, sy - bkh, 30, bkh);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(bkx, sy - bkh, 30, bkh);
+      }
+    }
+  } else if (setId === 'parchment_map_table') {
+    // Aged flat map backdrop of undivided Bengal & Bay of Bengal
+    const mapGrad = ctx.createLinearGradient(0, -100, 0, 1400);
+    mapGrad.addColorStop(0, '#f5ecd7');
+    mapGrad.addColorStop(0.7, '#ead8b4');
+    mapGrad.addColorStop(1, '#dcc496');
+    ctx.fillStyle = mapGrad;
+    ctx.fillRect(-500, -300, 2080, 1900);
+
+    // Optional Vox map focus pan/zoom
+    ctx.save();
+    if (mapOverlay?.panTo || mapOverlay?.zoom) {
+      const mEase = easeInOutCubic(clamp01(localT / 1.1));
+      const mZoom = lerp(1, mapOverlay.zoom ?? 1.06, mEase);
+      const targetPx = mapOverlay.panTo ? mapNormToPx(mapOverlay.panTo) : [540, 560];
+      const fx = lerp(540, targetPx[0], mEase);
+      const fy = lerp(560, targetPx[1], mEase);
+      ctx.translate(540, 560);
+      ctx.scale(mZoom, mZoom);
+      ctx.translate(-fx, -fy);
+    }
+
+    // Subtle editorial lat/lon cartography grid (~6% opacity)
+    if (mapOverlay?.showGrid !== false) {
+      ctx.strokeStyle = 'rgba(120, 53, 15, 0.06)';
+      ctx.lineWidth = 2;
+      for (let gx = -200; gx <= 1280; gx += 120) {
+        ctx.beginPath();
+        ctx.moveTo(gx, -100);
+        ctx.lineTo(gx, 1400);
+        ctx.stroke();
+      }
+      for (let gy = 0; gy <= 1300; gy += 120) {
+        ctx.beginPath();
+        ctx.moveTo(-300, gy);
+        ctx.lineTo(1380, gy);
+        ctx.stroke();
+      }
+    }
+
+    // Bay of Bengal sea tint at lower-middle map + double coast ink line
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.88)';
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-400, 740);
+    ctx.quadraticCurveTo(180, 780, 320, 690);
+    ctx.quadraticCurveTo(460, 650, 610, 695);
+    ctx.quadraticCurveTo(790, 740, 1480, 680);
+    ctx.lineTo(1480, 1360);
+    ctx.lineTo(-400, 1360);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Soft outer coast ink hatch stroke
+    ctx.strokeStyle = 'rgba(120, 53, 15, 0.35)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-400, 728);
+    ctx.quadraticCurveTo(180, 768, 320, 678);
+    ctx.quadraticCurveTo(460, 638, 610, 683);
+    ctx.quadraticCurveTo(790, 728, 1480, 668);
+    ctx.stroke();
+
+    // Soft Ganga / Padma / Hooghly river ink strokes + animated flow dashes
+    ctx.strokeStyle = 'rgba(120, 53, 15, 0.42)';
+    ctx.lineWidth = 10;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(160, 290);
+    ctx.quadraticCurveTo(420, 380, 560, 495);
+    ctx.quadraticCurveTo(640, 575, 690, 700);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(410, 385);
+    ctx.quadraticCurveTo(400, 520, 380, 685);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([18, 12]);
+    ctx.lineDashOffset = -tSec * 36;
+    ctx.beginPath();
+    ctx.moveTo(160, 290);
+    ctx.quadraticCurveTo(420, 380, 560, 495);
+    ctx.quadraticCurveTo(640, 575, 690, 700);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(410, 385);
+    ctx.quadraticCurveTo(400, 520, 380, 685);
+    ctx.stroke();
+    ctx.restore();
+
+    // Animated trade routes + pulsing Bengal ports
+    drawVoxAnimatedMapLayers(ctx, mapOverlay, localT, tSec);
+    ctx.restore();
+
+    // Warm parchment radial vignette
+    const vig = ctx.createRadialGradient(540, 620, 240, 540, 620, 960);
+    vig.addColorStop(0, 'rgba(245, 236, 215, 0)');
+    vig.addColorStop(1, 'rgba(120, 53, 15, 0.22)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(-500, -300, 2080, 1900);
   } else {
     const isNight = setId === 'room_night';
     const wallGrad = ctx.createLinearGradient(0, -200, 0, 1400);
@@ -630,7 +1307,7 @@ function renderStageBackground(
   }
   ctx.restore();
 
-  // Layer 3B: Midground floor & desk surface (0.65x parallax)
+  // Layer 3B: Midground floor & props (0.65x parallax)
   ctx.save();
   applyCameraTransform(ctx, { ...cam, focusX: 540 + cam.panDeltaX * 0.65 });
   if (setId === 'open_sky') {
@@ -641,6 +1318,94 @@ function renderStageBackground(
     ctx.beginPath();
     ctx.moveTo(-500, 1255);
     ctx.lineTo(1580, 1255);
+    ctx.stroke();
+  } else if (setId === 'bengal_river_ghat') {
+    // Brick terracotta ghat steps descending toward river
+    const stepColors = ['#9a3412', '#b45309', '#c26d27', '#d6b48c'];
+    stepColors.forEach((col, idx) => {
+      const sy = 1090 + idx * 44;
+      ctx.fillStyle = col;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4;
+      ctx.fillRect(-500, sy, 2080, 48);
+      ctx.strokeRect(-500, sy, 2080, 48);
+    });
+    ctx.fillStyle = '#d6b48c';
+    ctx.fillRect(-500, 1255, 2080, 700);
+  } else if (setId === 'terracotta_court') {
+    ctx.fillStyle = '#d9b991';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = INK_W;
+    ctx.fillRect(-500, 1245, 2080, 700);
+    ctx.beginPath();
+    ctx.moveTo(-500, 1245);
+    ctx.lineTo(1580, 1245);
+    ctx.stroke();
+
+    // Carved low sandstone balustrade wall
+    ctx.fillStyle = '#b45309';
+    roundedRect(ctx, 180, 1135, 720, 48, 10);
+    ctx.fill();
+    ctx.stroke();
+  } else if (setId === 'colonial_study') {
+    ctx.fillStyle = '#c09c72';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = INK_W;
+    ctx.fillRect(-500, 1245, 2080, 700);
+
+    // Teak study desk + stacked manuscripts + glowing brass desk lamp
+    ctx.fillStyle = '#78350f';
+    roundedRect(ctx, 200, 1085, 680, 44, 12);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(240, 1129, 28, 125);
+    ctx.fillRect(812, 1129, 28, 125);
+
+    // Stacked parchment manuscripts tied with alta crimson ribbon
+    for (let m = 0; m < 3; m++) {
+      ctx.fillStyle = '#f5ecd7';
+      roundedRect(ctx, 470, 1068 - m * 16, 130, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#be123c';
+    ctx.fillRect(528, 1036, 14, 48);
+
+    // Brass desk lamp + warm glow cone
+    ctx.save();
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.2)';
+    ctx.beginPath();
+    ctx.moveTo(325, 995);
+    ctx.lineTo(445, 1085);
+    ctx.lineTo(255, 1085);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#d97706';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(295, 1085);
+    ctx.lineTo(318, 995);
+    ctx.lineTo(348, 995);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(308, 995);
+    ctx.lineTo(372, 995);
+    ctx.lineTo(356, 955);
+    ctx.lineTo(324, 955);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  } else if (setId === 'parchment_map_table') {
+    ctx.fillStyle = '#78350f';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = INK_W;
+    ctx.fillRect(-500, 1245, 2080, 700);
+    ctx.beginPath();
+    ctx.moveTo(-500, 1245);
+    ctx.lineTo(1580, 1245);
     ctx.stroke();
   } else {
     const isNight = setId === 'room_night';
@@ -703,7 +1468,12 @@ function renderStageForeground(
   ctx.save();
   applyCameraTransform(ctx, { ...cam, focusX: 540 + cam.panDeltaX * 1.18 });
   const sway = Math.sin(tSec * 1.6) * 8;
-  ctx.fillStyle = setId === 'open_sky' ? '#15803d' : '#1e293b';
+  ctx.fillStyle =
+    setId === 'open_sky'
+      ? '#15803d'
+      : isBengalStageSet(setId)
+        ? '#451a03'
+        : '#1e293b';
   ctx.strokeStyle = INK;
   ctx.lineWidth = INK_W;
   ctx.globalAlpha = 0.88;
@@ -745,56 +1515,56 @@ function gestureAngles(gesture: PuppetGesture): ResolvedArmAngles {
   switch (gesture) {
     case 'point':
       return {
-        frontShoulder: -1.15,
-        frontElbow: -0.25,
-        backShoulder: 0.45,
-        backElbow: 0.55,
+        frontShoulder: 0.52,
+        frontElbow: 1.02,
+        backShoulder: 0.08,
+        backElbow: 0.22,
         headTilt: 0.06,
-        bodyLean: 0.06,
+        bodyLean: 0.05,
       };
     case 'offer':
       return {
-        frontShoulder: -0.78,
-        frontElbow: -0.55,
-        backShoulder: -0.55,
-        backElbow: -0.6,
+        frontShoulder: 0.42,
+        frontElbow: 0.96,
+        backShoulder: 0.52,
+        backElbow: 0.92,
         headTilt: 0.04,
-        bodyLean: 0.05,
+        bodyLean: 0.04,
       };
     case 'shock':
       return {
-        frontShoulder: -2.05,
-        frontElbow: -1.25,
-        backShoulder: -2.15,
-        backElbow: 1.25,
+        frontShoulder: 0.72,
+        frontElbow: 1.82,
+        backShoulder: 0.85,
+        backElbow: 1.68,
         headTilt: -0.09,
-        bodyLean: -0.08,
+        bodyLean: -0.07,
       };
     case 'crossed':
       return {
-        frontShoulder: 0.52,
-        frontElbow: -1.75,
-        backShoulder: -0.45,
-        backElbow: 1.65,
+        frontShoulder: 0.24,
+        frontElbow: 1.28,
+        backShoulder: -0.18,
+        backElbow: -1.18,
         headTilt: -0.05,
         bodyLean: -0.03,
       };
     case 'facepalm':
       return {
-        frontShoulder: -2.35,
-        frontElbow: -1.75,
-        backShoulder: 0.35,
-        backElbow: 0.45,
+        frontShoulder: 0.95,
+        frontElbow: 2.08,
+        backShoulder: 0.1,
+        backElbow: 0.25,
         headTilt: 0.14,
         bodyLean: 0.04,
       };
     case 'idle':
     default:
       return {
-        frontShoulder: 0.34,
-        frontElbow: -0.36,
-        backShoulder: -0.26,
-        backElbow: -0.28,
+        frontShoulder: 0.12,
+        frontElbow: 0.28,
+        backShoulder: 0.16,
+        backElbow: 0.24,
         headTilt: 0,
         bodyLean: 0,
       };
@@ -904,14 +1674,29 @@ function drawPuppetCharacter(
   localT: number,
   tSec: number,
   blurred: boolean,
+  lookTiltRad = 0,
 ): void {
   const seed = hashSeed(char.id);
   const scale = char.scale ?? 1.0;
   const facing = char.facing ?? 1;
-  const breathBob = Math.sin(tSec * 2.2 + seed) * 5;
-  const pose = interpolatePose(prevState, currState, localT, tSec, seed);
   const mood = currState.mood ?? 'neutral';
   const speaking = Boolean(currState.speaking);
+  const gesture = currState.gesture ?? 'idle';
+  const isIdle = !speaking && gesture === 'idle';
+  const breathBob = Math.sin(tSec * 2.2 + seed) * (isIdle ? 2.2 : 4.2);
+  const pose = interpolatePose(prevState, currState, localT, tSec, seed);
+
+  // Subtle damped squash-and-stretch (±6% over 0.25s with backOut) when gesture changes
+  const gestureChanged = (prevState.gesture ?? 'idle') !== gesture;
+  let popScaleX = 1;
+  let popScaleY = 1;
+  if (gestureChanged && localT < 0.26) {
+    const p = clamp01(localT / 0.25);
+    const pulse = Math.sin(p * Math.PI) * (backOut(p) * 0.9 - 0.35);
+    const delta = Math.max(-0.06, Math.min(0.06, pulse * 0.08));
+    popScaleY = 1 + delta;
+    popScaleX = 1 / popScaleY;
+  }
 
   // Auto eye-blink every 2.6 - 4.0s deterministically per puppet
   const blinkCycle = 2.6 + (seed % 140) * 0.01;
@@ -925,12 +1710,17 @@ function drawPuppetCharacter(
   }
 
   ctx.translate(char.baseX, char.baseY);
-  ctx.scale(scale * facing, scale);
+  ctx.scale(scale * facing * popScaleX, scale * popScaleY);
 
-  // Contact shadow
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+  // Ground ambient + dual foot contact shadows
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
   ctx.beginPath();
-  ctx.ellipse(0, 0, 74, 16, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 2, 76, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(-26, -1, 22, 8, 0, 0, Math.PI * 2);
+  ctx.ellipse(26, -1, 22, 8, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Legs
@@ -943,45 +1733,220 @@ function drawPuppetCharacter(
   ctx.translate(0, -130 + breathBob);
   ctx.rotate(pose.bodyLean);
 
-  // Back arm (behind torso)
-  const shBackX = -42;
-  const shBackY = -128;
-  const elBackX = shBackX + Math.sin(pose.backShoulder) * 68;
-  const elBackY = shBackY + Math.cos(pose.backShoulder) * 68;
-  const hdBackX = elBackX + Math.sin(pose.backShoulder + pose.backElbow) * 60;
-  const hdBackY = elBackY + Math.cos(pose.backShoulder + pose.backElbow) * 60;
-  drawCapsuleLimb(ctx, shBackX, shBackY, elBackX, elBackY, 22, char.accentColor);
-  drawCapsuleLimb(ctx, elBackX, elBackY, hdBackX, hdBackY, 20, char.accentColor);
-  ctx.fillStyle = char.skinColor;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = INK_W;
-  ctx.beginPath();
-  ctx.arc(hdBackX, hdBackY, 15, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  const drawArticulatedArm = (
+    shX: number,
+    shY: number,
+    shoulderAngle: number,
+    elbowAngle: number,
+    isFront: boolean,
+  ): void => {
+    const upperLen = 62;
+    const foreLen = 58;
+    const elX = shX + Math.sin(shoulderAngle) * upperLen;
+    const elY = shY + Math.cos(shoulderAngle) * upperLen;
+    const foreAng = shoulderAngle + elbowAngle;
+    const hdX = elX + Math.sin(foreAng) * foreLen;
+    const hdY = elY + Math.cos(foreAng) * foreLen;
+    const cuffX = lerp(elX, hdX, 0.3);
+    const cuffY = lerp(elY, hdY, 0.3);
+    const sleeveThick = isFront ? 24 : 22;
+    const foreThick = isFront ? 17 : 16;
 
-  // Torso (bold flat cartoon sweater/jacket)
+    // 1. Clean forearm + hand segment (skin tone, torso stroke width)
+    drawCapsuleLimb(ctx, cuffX, cuffY, hdX, hdY, foreThick, char.skinColor);
+
+    ctx.save();
+    ctx.fillStyle = char.skinColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = INK_W;
+    ctx.beginPath();
+    ctx.arc(hdX, hdY, isFront ? 15.5 : 14.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. Continuous shirtColor sleeve covering shoulder -> elbow -> cuff (no pale tube elbow)
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = sleeveThick + INK_W * 2;
+    ctx.beginPath();
+    ctx.moveTo(shX, shY);
+    ctx.lineTo(elX, elY);
+    ctx.lineTo(cuffX, cuffY);
+    ctx.stroke();
+
+    // Solid rounded shoulder cap anchored inside torso silhouette (eliminates shoulder gap/ring)
+    if (isFront) {
+      ctx.fillStyle = char.shirtColor;
+      ctx.beginPath();
+      ctx.arc(shX, shY, sleeveThick * 0.5 + INK_W + 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = char.shirtColor;
+    ctx.lineWidth = sleeveThick;
+    ctx.beginPath();
+    ctx.moveTo(shX, shY);
+    ctx.lineTo(elX, elY);
+    ctx.lineTo(cuffX, cuffY);
+    ctx.stroke();
+
+    // Anime-lite 2-tone cel shadow crescent & thin sunlit rim along sleeve
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.18)';
+    ctx.lineWidth = sleeveThick * 0.32;
+    ctx.beginPath();
+    ctx.moveTo(shX - 2, shY + 3);
+    ctx.lineTo(elX - 2, elY + 3);
+    ctx.lineTo(cuffX - 2, cuffY + 3);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 251, 235, 0.36)';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(shX + 3, shY - 4);
+    ctx.lineTo(elX + 3, elY - 4);
+    ctx.lineTo(cuffX + 3, cuffY - 4);
+    ctx.stroke();
+
+    // Subtle outer shoulder cap seam matching torso stroke width
+    if (isFront) {
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = INK_W;
+      ctx.beginPath();
+      ctx.arc(shX, shY, sleeveThick * 0.5 + 1.5, Math.PI * 0.9, Math.PI * 1.55);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  // Back arm (anchored behind far torso shoulder)
+  drawArticulatedArm(44, -124, pose.backShoulder, pose.backElbow, false);
+
+  // Torso (bold flat cartoon sweater/jacket/kurta/saree + 2-tone cel shading)
   ctx.fillStyle = char.shirtColor;
   ctx.strokeStyle = INK;
   ctx.lineWidth = INK_W;
   roundedRect(ctx, -56, -152, 112, 162, 34);
   ctx.fill();
+
+  ctx.save();
+  roundedRect(ctx, -56, -152, 112, 162, 34);
+  ctx.clip();
+  // Hard 2-tone shadow crescent along back/bottom edge
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+  ctx.beginPath();
+  ctx.ellipse(-28, -56, 48, 92, 0.12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(-58, -14, 116, 28);
+  // Thin sunlit rim edge on facing/upper contour
+  ctx.strokeStyle = 'rgba(255, 251, 235, 0.34)';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(22, -148);
+  ctx.quadraticCurveTo(54, -144, 52, -48);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = INK_W;
+  roundedRect(ctx, -56, -152, 112, 162, 34);
   ctx.stroke();
 
-  // Collar / accent stripe
-  ctx.fillStyle = char.accentColor;
-  ctx.beginPath();
-  ctx.moveTo(-26, -152);
-  ctx.lineTo(26, -152);
-  ctx.lineTo(0, -118);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  // Attire trim & heritage details (backwards-compatible default 'plain')
+  const attire = char.attire ?? 'plain';
+  if (attire === 'kurta') {
+    // Crisp standing collar + embroidered central placket + hem trim
+    ctx.fillStyle = char.accentColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    roundedRect(ctx, -18, -154, 36, 16, 6);
+    ctx.fill();
+    ctx.stroke();
+    roundedRect(ctx, -8, -138, 16, 56, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    [-126, -112, -98].forEach((by) => {
+      ctx.beginPath();
+      ctx.arc(0, by, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(-48, -6, 96, 8);
+  } else if (attire === 'saree') {
+    // Diagonal pleated saree pallu drape + crimson/gold border trim
+    ctx.save();
+    roundedRect(ctx, -56, -152, 112, 162, 34);
+    ctx.clip();
+    ctx.fillStyle = char.accentColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-48, -152);
+    ctx.lineTo(-10, -152);
+    ctx.lineTo(58, -18);
+    ctx.lineTo(58, 12);
+    ctx.lineTo(14, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Gold-and-crimson border edge (par)
+    ctx.strokeStyle = '#be123c';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-44, -152);
+    ctx.lineTo(22, 12);
+    ctx.stroke();
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-36, -152);
+    ctx.lineTo(30, 12);
+    ctx.stroke();
+    ctx.restore();
+    // Re-stroke torso outline cleanly
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = INK_W;
+    roundedRect(ctx, -56, -152, 112, 162, 34);
+    ctx.stroke();
+  } else if (attire === 'shawl') {
+    // Cozy folded uttariya shawl across shoulders + striped border
+    ctx.fillStyle = char.accentColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-54, -138);
+    ctx.quadraticCurveTo(0, -108, 54, -138);
+    ctx.lineTo(54, -104);
+    ctx.quadraticCurveTo(0, -76, -54, -104);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    roundedRect(ctx, 18, -110, 26, 98, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#be123c';
+    ctx.fillRect(20, -28, 22, 8);
+  } else {
+    // Default clean collar / accent stripe
+    ctx.fillStyle = char.accentColor;
+    ctx.beginPath();
+    ctx.moveTo(-26, -152);
+    ctx.lineTo(26, -152);
+    ctx.lineTo(0, -118);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
 
   // Neck + Head
   ctx.save();
   ctx.translate(0, -162);
-  ctx.rotate(pose.headTilt);
+  ctx.rotate(pose.headTilt + lookTiltRad);
 
   // Neck
   ctx.fillStyle = char.skinColor;
@@ -1006,13 +1971,35 @@ function drawPuppetCharacter(
     ctx.stroke();
   }
 
-  // Head oval
+  // Head oval with anime-lite 2-tone cel shadow crescent & thin sunlit rim edge
   ctx.fillStyle = char.skinColor;
   ctx.strokeStyle = INK;
   ctx.lineWidth = INK_W;
   ctx.beginPath();
   ctx.ellipse(0, -76, 62, 68, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(0, -76, 62, 68, 0, 0, Math.PI * 2);
+  ctx.clip();
+  // Hard cel-shadow crescent on lower-back cheek/jaw
+  ctx.fillStyle = 'rgba(120, 53, 15, 0.14)';
+  ctx.beginPath();
+  ctx.ellipse(-28, -56, 46, 58, 0.25, 0, Math.PI * 2);
+  ctx.fill();
+  // Thin sunlit rim along front-upper face contour
+  ctx.strokeStyle = 'rgba(255, 251, 235, 0.42)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.ellipse(-3, -78, 59, 65, 0, -Math.PI * 0.45, Math.PI * 0.28);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = INK_W;
+  ctx.beginPath();
+  ctx.ellipse(0, -76, 62, 68, 0, 0, Math.PI * 2);
   ctx.stroke();
 
   // Warm cheek blush
@@ -1068,40 +2055,63 @@ function drawPuppetCharacter(
       ctx.stroke();
 
       // Pupil
-      const pupilR = mood === 'shocked' ? 4.2 : 6.2;
+      const pupilR = mood === 'shocked' ? 4.4 : 6.4;
       ctx.fillStyle = INK;
       ctx.beginPath();
       ctx.arc(ex + 3, ey + (mood === 'sad' ? 2 : 0), pupilR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Crisp eye sparkle highlight
+      // 2 crisp white anime specular shine dots
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(ex + 5, ey - 3, 2.2, 0, Math.PI * 2);
+      ctx.arc(ex + 5.2, ey - 3.6, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ex + 0.6, ey + 2.8, 1.35, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Eyebrows per mood
+    // Sharp anime-lite eyebrows per mood + slight speaking bounce
+    const speakBrowBounce = speaking ? -Math.abs(Math.sin(tSec * 13.5 + seed)) * 3.8 : Math.sin(tSec * 2.2 + seed) * 0.8;
+    const moodBrowOffset =
+      mood === 'shocked'
+        ? -5.5
+        : mood === 'happy'
+          ? -2.5
+          : mood === 'angry'
+            ? 2.5
+            : mood === 'sad'
+              ? 1.5
+              : 0;
+    const browY = ey + speakBrowBounce + moodBrowOffset;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 4.2;
+    ctx.lineWidth = mood === 'angry' || mood === 'smug' ? 4.8 : 4.2;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
     if (mood === 'angry') {
-      const tilt = ex < 0 ? 7 : -7;
-      ctx.moveTo(ex - 12, ey - 20 - tilt * 0.5);
-      ctx.lineTo(ex + 12, ey - 20 + tilt * 0.5);
+      const tilt = ex < 0 ? 10 : -10;
+      ctx.moveTo(ex - 13, browY - 21 - tilt * 0.55);
+      ctx.lineTo(ex + 13, browY - 21 + tilt * 0.55);
     } else if (mood === 'shocked') {
-      ctx.arc(ex, ey - 22, 12, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.moveTo(ex - 12, browY - 19);
+      ctx.lineTo(ex + 1, browY - 29);
+      ctx.lineTo(ex + 12, browY - 20);
     } else if (mood === 'sad') {
       const tilt = ex < 0 ? -6 : 6;
-      ctx.moveTo(ex - 12, ey - 18 - tilt * 0.5);
-      ctx.lineTo(ex + 12, ey - 18 + tilt * 0.5);
-    } else if (mood === 'smug' && ex > 0) {
-      ctx.moveTo(ex - 11, ey - 24);
-      ctx.lineTo(ex + 11, ey - 21);
+      ctx.moveTo(ex - 12, browY - 18 - tilt * 0.5);
+      ctx.lineTo(ex + 12, browY - 18 + tilt * 0.5);
+    } else if (mood === 'smug') {
+      if (ex > 0) {
+        ctx.moveTo(ex - 12, browY - 26);
+        ctx.lineTo(ex + 13, browY - 19);
+      } else {
+        ctx.moveTo(ex - 11, browY - 18);
+        ctx.lineTo(ex + 11, browY - 21);
+      }
     } else {
-      ctx.moveTo(ex - 10, ey - 20);
-      ctx.lineTo(ex + 10, ey - 20);
+      ctx.moveTo(ex - 10, browY - 20);
+      ctx.lineTo(ex + 10, browY - 20);
     }
     ctx.stroke();
   });
@@ -1127,19 +2137,29 @@ function drawPuppetCharacter(
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
   if (speaking) {
-    const ph = Math.abs(Math.sin(tSec * 22 + seed)) * 0.7 + Math.abs(Math.cos(tSec * 13)) * 0.3;
-    const openH = 4 + ph * 14;
-    const openW = 10 + (1 - ph * 0.35) * 8;
-    ctx.fillStyle = '#7f1d1d';
-    ctx.beginPath();
-    ctx.ellipse(mx, my, openW, openH, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Little tongue hint when wide open
-    if (openH > 10) {
+    // 3-shape phoneme lip-sync cycling cleanly: closed -> medium oval -> wide open
+    const step = Math.floor(tSec * 12.5 + seed * 0.7) % 4;
+    const shapeIdx = step === 3 ? 1 : step; // 0: closed, 1: medium, 2: wide, 3: medium
+    if (shapeIdx === 0) {
+      ctx.beginPath();
+      ctx.moveTo(mx - 10, my);
+      ctx.lineTo(mx + 11, my);
+      ctx.stroke();
+    } else if (shapeIdx === 1) {
+      ctx.fillStyle = '#7f1d1d';
+      ctx.beginPath();
+      ctx.ellipse(mx, my, 12, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#7f1d1d';
+      ctx.beginPath();
+      ctx.ellipse(mx, my + 1, 14.5, 13.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = '#fb7185';
       ctx.beginPath();
-      ctx.ellipse(mx, my + openH * 0.42, openW * 0.52, openH * 0.3, 0, 0, Math.PI * 2);
+      ctx.ellipse(mx, my + 6.5, 8, 4.2, 0, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (mood === 'happy' || mood === 'smug') {
@@ -1168,22 +2188,8 @@ function drawPuppetCharacter(
 
   ctx.restore(); // end head
 
-  // Front arm (in front of torso)
-  const shFrontX = 34;
-  const shFrontY = -126;
-  const elFrontX = shFrontX + Math.sin(pose.frontShoulder) * 68;
-  const elFrontY = shFrontY + Math.cos(pose.frontShoulder) * 68;
-  const hdFrontX = elFrontX + Math.sin(pose.frontShoulder + pose.frontElbow) * 62;
-  const hdFrontY = elFrontY + Math.cos(pose.frontShoulder + pose.frontElbow) * 62;
-  drawCapsuleLimb(ctx, shFrontX, shFrontY, elFrontX, elFrontY, 24, char.shirtColor);
-  drawCapsuleLimb(ctx, elFrontX, elFrontY, hdFrontX, hdFrontY, 22, char.shirtColor);
-  ctx.fillStyle = char.skinColor;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = INK_W;
-  ctx.beginPath();
-  ctx.arc(hdFrontX, hdFrontY, 16, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  // Front arm (anchored inside solid rounded shoulder cap on torso)
+  drawArticulatedArm(-26, -118, pose.frontShoulder, pose.frontElbow, true);
 
   ctx.restore(); // end upper body
   ctx.restore(); // end puppet
@@ -1223,25 +2229,30 @@ function drawThoughtBubble(
   tSec: number,
 ): void {
   const scale = backOut(clamp01(localT / 0.36));
+  const sqP = clamp01(localT / 0.25);
+  const sqDelta = localT < 0.26 ? Math.sin(sqP * Math.PI) * (backOut(sqP) * 0.9 - 0.35) * 0.06 : 0;
   const floatY = Math.sin(tSec * 2.8) * 5;
+  const charScale = char.scale ?? 1.0;
+  const headTopY = char.baseY - 454 * charScale;
+  const bubbleCenterY = Math.max(240, headTopY - 125);
   const bx = Math.max(210, Math.min(870, char.baseX + (char.facing ?? 1) * 45));
-  const by = char.baseY - 468 + floatY;
+  const by = bubbleCenterY + floatY;
 
   ctx.save();
   ctx.translate(bx, by);
-  ctx.scale(scale, scale);
+  ctx.scale(scale * (1 - sqDelta), scale * (1 + sqDelta));
 
   // Leading thought cloud dots
   ctx.fillStyle = '#fffdf7';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(-28, 102, 10, 0, Math.PI * 2);
+  ctx.arc(-28, 108, 9, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(-14, 72, 15, 0, Math.PI * 2);
+  ctx.arc(-14, 78, 13, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
@@ -1272,49 +2283,140 @@ function drawAnimatedProp(
   localT: number,
   durationSec: number,
   tSec: number,
+  bengalTheme = false,
 ): void {
   const spring = backOut(clamp01(localT / 0.35));
+  const sqP = clamp01(localT / 0.25);
+  const sqDelta = localT < 0.26 ? Math.sin(sqP * Math.PI) * (backOut(sqP) * 0.9 - 0.35) * 0.06 : 0;
   const travel = easeInOutCubic(localT / Math.max(0.4, durationSec * 0.72));
-  const px = prop.toX !== undefined ? lerp(prop.fromX, prop.toX, travel) : prop.fromX;
-  const py =
-    (prop.toY !== undefined ? lerp(prop.fromY, prop.toY, travel) : prop.fromY) +
-    Math.sin(tSec * 3.1) * 5;
-  const baseScale = (prop.scale ?? 1.0) * spring;
+  const isChart = prop.kind === 'chart';
+  if (isChart) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+    ctx.fillRect(-1500, -1500, 4200, 4200);
+    ctx.restore();
+  }
+
+  const px = isChart ? 540 : prop.toX !== undefined ? lerp(prop.fromX, prop.toX, travel) : prop.fromX;
+  const py = isChart
+    ? 980 + Math.sin(tSec * 3.1) * 4
+    : (prop.toY !== undefined ? lerp(prop.fromY, prop.toY, travel) : prop.fromY) +
+      Math.sin(tSec * 3.1) * 5;
+  const chartScale = isChart ? Math.min(760 / 310, (prop.scale ?? 1.0) * 1.68) : prop.scale ?? 1.0;
+  const baseScale = chartScale * spring;
 
   ctx.save();
   ctx.translate(px, py);
-  ctx.scale(baseScale, baseScale);
+  ctx.scale(baseScale * (1 - sqDelta), baseScale * (1 + sqDelta));
 
   if (prop.kind === 'note') {
     ctx.rotate(-0.08 + Math.sin(tSec * 2.5) * 0.03);
     ctx.fillStyle = '#fef9c3';
     ctx.strokeStyle = INK;
     ctx.lineWidth = INK_W;
-    roundedRect(ctx, -84, -104, 168, 208, 16);
+    roundedRect(ctx, -108, -114, 216, 228, 16);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#f59e0b';
-    roundedRect(ctx, -64, -84, 128, 36, 8);
+    roundedRect(ctx, -88, -94, 176, 38, 8);
     ctx.fill();
 
+    const noteLabel = prop.label ?? 'NOTE';
+    let labelSize = 23;
+    ctx.font = `700 ${labelSize}px "JetBrains Mono", monospace`;
+    while (labelSize > 14 && ctx.measureText(noteLabel).width > 158) {
+      labelSize -= 1;
+      ctx.font = `700 ${labelSize}px "JetBrains Mono", monospace`;
+    }
     ctx.fillStyle = INK;
-    ctx.font = '700 24px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(prop.label ?? 'INVOICE', 0, -65);
-    ctx.font = '800 38px "Barlow Condensed", sans-serif';
+    ctx.fillText(noteLabel, 0, -74);
+
+    const noteSublabel = prop.sublabel ?? '';
+    let subSize = 36;
+    ctx.font = `800 ${subSize}px "Barlow Condensed", sans-serif`;
+    while (subSize > 18 && ctx.measureText(noteSublabel).width > 180) {
+      subSize -= 1;
+      ctx.font = `800 ${subSize}px "Barlow Condensed", sans-serif`;
+    }
     ctx.fillStyle = '#dc2626';
-    ctx.fillText(prop.sublabel ?? '$45.00', 0, 12);
+    ctx.fillText(noteSublabel, 0, 8);
 
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(-54, 54);
-    ctx.lineTo(54, 54);
-    ctx.moveTo(-54, 74);
-    ctx.lineTo(24, 74);
+    ctx.moveTo(-72, 58);
+    ctx.lineTo(72, 58);
+    ctx.moveTo(-72, 80);
+    ctx.lineTo(36, 80);
     ctx.stroke();
+  } else if (prop.kind === 'scroll') {
+    // Unrolling aged parchment decree with brass/wood rollers & crimson wax seal
+    const unroll = easeOutCubic(clamp01(localT / 0.48));
+    const halfH = 44 + unroll * 68;
+    ctx.rotate(-0.03 + Math.sin(tSec * 2.1) * 0.015);
+
+    ctx.fillStyle = '#f5ecd7';
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = INK_W;
+    roundedRect(ctx, -126, -halfH, 252, halfH * 2, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top & bottom turned wooden/brass scroll rollers
+    [-halfH, halfH].forEach((ry) => {
+      ctx.fillStyle = '#b45309';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4;
+      roundedRect(ctx, -144, ry - 12, 288, 24, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#d97706';
+      roundedRect(ctx, -152, ry - 8, 16, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+      roundedRect(ctx, 136, ry - 8, 16, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    if (unroll > 0.35) {
+      ctx.fillStyle = '#451a03';
+      ctx.font = '800 26px "Barlow Condensed", "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(prop.label ?? 'ROYAL DECREE', 0, -28);
+
+      if (prop.sublabel) {
+        ctx.fillStyle = '#be123c';
+        ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(prop.sublabel, 0, 8);
+      }
+
+      // Crimson wax seal stamped in lower right
+      const sealPop = backOut(clamp01((localT - 0.22) / 0.28));
+      if (sealPop > 0.05) {
+        ctx.save();
+        ctx.translate(76, 48);
+        ctx.scale(sealPop, sealPop);
+        ctx.fillStyle = '#be123c';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
   } else if (prop.kind === 'envelope') {
     ctx.fillStyle = '#fffbeb';
     ctx.strokeStyle = INK;
@@ -1333,38 +2435,47 @@ function drawAnimatedProp(
     ctx.fill();
     ctx.stroke();
   } else if (prop.kind === 'chart') {
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = INK;
+    ctx.fillStyle = bengalTheme ? '#f5ecd7' : '#ffffff';
+    ctx.strokeStyle = bengalTheme ? '#451a03' : INK;
     ctx.lineWidth = INK_W;
     roundedRect(ctx, -155, -135, 310, 270, 20);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = INK;
-    ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = bengalTheme ? '#1e1b18' : INK;
+    const headerText = prop.label ?? 'COST BREAKDOWN';
+    const maxHeaderW = 238;
+    let headerSize = 20;
+    ctx.font = `700 ${headerSize}px "Plus Jakarta Sans", sans-serif`;
+    while (headerSize > 14 && ctx.measureText(headerText).width > maxHeaderW) {
+      headerSize -= 1;
+      ctx.font = `700 ${headerSize}px "Plus Jakarta Sans", sans-serif`;
+    }
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(prop.label ?? 'COST BREAKDOWN', -126, -112);
+    ctx.fillText(headerText, -126, -110);
 
-    const bars = prop.bars ?? [
-      { label: 'Materials', value: 18, color: '#38bdf8' },
-      { label: 'Ink', value: 24, color: '#f59e0b' },
-      { label: 'Rush Fee', value: 92, color: '#ef4444' },
-    ];
+    const heritagePalette = ['#1e293b', '#d97706', '#be123c'];
+    const bars = Array.isArray(prop.bars) ? prop.bars : [];
     bars.slice(0, 3).forEach((b, idx) => {
       const yRow = -58 + idx * 62;
       const grow = easeOutCubic((localT - idx * 0.14) / 0.55);
-      ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
-      ctx.fillStyle = '#334155';
+      let barLabelSize = 20;
+      ctx.font = `600 ${barLabelSize}px "Plus Jakarta Sans", sans-serif`;
+      while (barLabelSize > 14 && ctx.measureText(b.label).width > 248) {
+        barLabelSize -= 1;
+        ctx.font = `600 ${barLabelSize}px "Plus Jakarta Sans", sans-serif`;
+      }
+      ctx.fillStyle = bengalTheme ? '#451a03' : '#334155';
       ctx.fillText(b.label, -126, yRow);
 
-      ctx.fillStyle = '#e2e8f0';
+      ctx.fillStyle = bengalTheme ? '#e4d1aa' : '#e2e8f0';
       roundedRect(ctx, -126, yRow + 26, 252, 22, 11);
       ctx.fill();
-      ctx.fillStyle = b.color;
+      ctx.fillStyle = bengalTheme ? (b.color || heritagePalette[idx % heritagePalette.length]) : b.color;
       roundedRect(ctx, -126, yRow + 26, Math.max(22, 252 * (b.value / 100) * grow), 22, 11);
       ctx.fill();
-      ctx.strokeStyle = INK;
+      ctx.strokeStyle = bengalTheme ? '#451a03' : INK;
       ctx.lineWidth = 3;
       ctx.stroke();
     });
@@ -1390,21 +2501,135 @@ function drawAnimatedProp(
   } else if (prop.kind === 'falling_item') {
     const fallDrop = easeInOutCubic(localT / Math.max(0.5, durationSec * 0.8)) * 180;
     ctx.translate(0, fallDrop);
-    ctx.rotate(localT * 3.8);
-    ctx.fillStyle = '#fbbf24';
+    const flipAngle = localT * 4.2;
+    const cosFlip = Math.cos(flipAngle);
+    const absScaleX = Math.max(0.14, Math.abs(cosFlip));
+    const isBackFace = cosFlip < 0;
+
+    ctx.save();
+    ctx.scale(absScaleX, 1);
+    ctx.fillStyle = isBackFace ? '#f59e0b' : '#fbbf24';
     ctx.strokeStyle = INK;
     ctx.lineWidth = INK_W;
     ctx.beginPath();
     ctx.arc(0, 0, 44, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = INK;
-    ctx.font = '800 38px "Barlow Condensed", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(prop.label ?? '$', 0, 2);
+
+    ctx.strokeStyle = isBackFace ? '#fef3c7' : '#d97706';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 35, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (absScaleX > 0.24) {
+      ctx.fillStyle = INK;
+      ctx.font = '800 36px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(prop.label ?? '$', 0, 2);
+    }
+    ctx.restore();
   }
 
+  ctx.restore();
+}
+
+function drawYearBadge(
+  ctx: CanvasRenderingContext2D,
+  yearBadge: string,
+  localT: number,
+): void {
+  const pop = backOut(clamp01(localT / 0.3));
+  const sweep = easeOutCubic(clamp01((localT - 0.08) / 0.38));
+  ctx.save();
+  ctx.translate(STORY_WIDTH - 156, 152);
+  ctx.scale(pop, pop);
+
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = '#d97706';
+  ctx.lineWidth = 4;
+  roundedRect(ctx, -96, -34, 192, 68, 34);
+  ctx.fill();
+  ctx.stroke();
+
+  // Animated brass/amber marker highlighter sweep under yearBadge
+  if (sweep > 0.01) {
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.36)';
+    roundedRect(ctx, -70, 8, 140 * sweep, 10, 5);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#f5ecd7';
+  ctx.font = '800 34px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(yearBadge, 0, 1);
+  ctx.restore();
+}
+
+function drawMapHighlightBanner(
+  ctx: CanvasRenderingContext2D,
+  highlightLabel: string,
+  localT: number,
+): void {
+  const pop = backOut(clamp01(localT / 0.32));
+  const sweep = easeOutCubic(clamp01((localT - 0.1) / 0.42));
+  ctx.save();
+  ctx.font = '800 28px "Barlow Condensed", "Plus Jakarta Sans", sans-serif';
+  const textW = ctx.measureText(highlightLabel).width;
+  const pillW = Math.min(640, textW + 52);
+  const pillH = 64;
+
+  ctx.translate(54 + pillW / 2, 152);
+  ctx.scale(pop, pop);
+
+  ctx.fillStyle = '#f5ecd7';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4;
+  roundedRect(ctx, -pillW / 2, -pillH / 2, pillW, pillH, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  // Animated brass/amber marker highlighter sweep under highlightLabel
+  if (sweep > 0.01) {
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.52)';
+    const barW = (textW + 12) * sweep;
+    roundedRect(ctx, -(textW + 12) / 2, 6, barW, 13, 5);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = INK;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(highlightLabel, 0, 0);
+  ctx.restore();
+}
+
+function drawAnimeShockSpeedLines(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  localT: number,
+  tSec: number,
+): void {
+  const fade = localT < 0.9 ? 1 - clamp01((localT - 0.45) / 0.45) * 0.45 : 0.55;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.48)';
+  ctx.lineCap = 'round';
+  const rays = 14;
+  for (let i = 0; i < rays; i++) {
+    const angle = (i / rays) * Math.PI * 2 + 0.14 * Math.sin(tSec * 9 + i);
+    const r0 = 135 + (i % 3) * 26;
+    const r1 = 360 + (i % 2) * 85;
+    ctx.lineWidth = i % 2 === 0 ? 5.5 : 3.5;
+    ctx.globalAlpha = fade * (i % 2 === 0 ? 0.72 : 0.45);
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(angle) * r0, Math.sin(angle) * r0);
+    ctx.lineTo(Math.cos(angle) * r1, Math.sin(angle) * r1);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -1639,9 +2864,14 @@ export function renderStoryStageFrame(
 
   const { shot, prevShot, index, localT } = getActiveStoryShot(story, clampedT);
   const cam = computeSmoothCamera(story, clampedT, index, localT);
+  const activeStageSet = shot.stageSet ?? story.stageSet;
+  const bengalTheme = isBengalStageSet(activeStageSet);
 
   // Layer 3A + 3B: Parallax stage set background & midground
-  renderStageBackground(ctx, story.stageSet, cam, clampedT);
+  renderStageBackground(ctx, activeStageSet, cam, clampedT, localT, shot.mapOverlay);
+
+  // Identify active speaker so idle listeners tilt subtly toward them
+  const speakerChar = story.characters.find((c) => shot.characters[c.id]?.speaking);
 
   // Determine close-up focus character (for DOF background blur)
   const isCloseUp = shot.camera === 'left_closeup' || shot.camera === 'right_closeup';
@@ -1664,16 +2894,39 @@ export function renderStoryStageFrame(
     return aFocus - bFocus;
   });
 
+  // Anime-lite radial speed lines behind focal/shocked character when shocked or warning_x active
+  const shockedChar = orderedChars.find((c) => shot.characters[c.id]?.mood === 'shocked');
+  const hasShockImpact = Boolean(shockedChar || shot.prop?.kind === 'warning_x');
+  if (hasShockImpact) {
+    const focalChar =
+      shockedChar ??
+      orderedChars.find((c) => c.id === inferredFocusId) ??
+      orderedChars[0];
+    if (focalChar) {
+      drawAnimeShockSpeedLines(
+        ctx,
+        focalChar.baseX,
+        focalChar.baseY - 270 * (focalChar.scale ?? 1),
+        localT,
+        clampedT,
+      );
+    }
+  }
+
   orderedChars.forEach((char) => {
     const currState = shot.characters[char.id] ?? {};
     const prevState = prevShot.characters[char.id] ?? currState;
     const blurred = Boolean(isCloseUp && inferredFocusId && char.id !== inferredFocusId);
-    drawPuppetCharacter(ctx, char, prevState, currState, localT, clampedT, blurred);
+    const lookTiltRad =
+      !currState.speaking && speakerChar && speakerChar.id !== char.id
+        ? Math.sign(speakerChar.baseX - char.baseX) * (char.facing ?? 1) * 0.055
+        : 0;
+    drawPuppetCharacter(ctx, char, prevState, currState, localT, clampedT, blurred, lookTiltRad);
   });
 
   // Layer 4A: Animated Props
   if (shot.prop) {
-    drawAnimatedProp(ctx, shot.prop, localT, shot.durationSec, clampedT);
+    drawAnimatedProp(ctx, shot.prop, localT, shot.durationSec, clampedT, bengalTheme);
   }
 
   // Layer 4B: Thought Bubbles (spring backOut pop-in above character)
@@ -1687,15 +2940,38 @@ export function renderStoryStageFrame(
   ctx.restore(); // end world camera
 
   // Layer 3C: Foreground framing parallax
-  renderStageForeground(ctx, story.stageSet, cam, clampedT);
+  renderStageForeground(ctx, activeStageSet, cam, clampedT);
+
+  // Cached procedural parchment paper grain overlay (~4% opacity) for Bengal Heritage sets
+  if (bengalTheme) {
+    renderParchmentGrainOverlay(ctx);
+  }
+
+  // Optional Vox highlight header banner + top-right heritage brass/ink year pill
+  if (shot.mapOverlay?.highlightLabel) {
+    drawMapHighlightBanner(ctx, shot.mapOverlay.highlightLabel, localT);
+  }
+  if (shot.yearBadge) {
+    drawYearBadge(ctx, shot.yearBadge, localT);
+  }
+
+  // Subtle 100ms white/gold anime impact flash on shot entry when shocked or warning_x triggers
+  if (hasShockImpact && localT >= 0 && localT < 0.1) {
+    const flashAlpha = (1 - localT / 0.1) * 0.34;
+    ctx.save();
+    ctx.fillStyle = `rgba(254, 240, 138, ${flashAlpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, STORY_WIDTH, STORY_HEIGHT);
+    ctx.restore();
+  }
 
   // Layer 6: Cliffhanger Blur End-Card (draws over scene when reached)
-  if (story.endCard && clampedT >= story.endCard.startSec) {
+  const isEndCardActive = Boolean(story.endCard && clampedT >= story.endCard.startSec);
+  if (isEndCardActive && story.endCard) {
     drawCliffhangerEndCard(ctx, story.endCard, clampedT, ctx.canvas);
   }
 
-  // Layer 5: Word-by-word Dark-Pill Captions (always cleanly inside MarginV=315 safe zone)
-  if (burnInCaptions) {
+  // Layer 5: Word-by-word Dark-Pill Captions (hidden during blurred cliffhanger end-card)
+  if (burnInCaptions && !isEndCardActive) {
     drawWordByWordPillCaption(ctx, captions, clampedT);
   }
 

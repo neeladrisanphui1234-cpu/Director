@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
-import { Download, Pause, Play, PlusSquare, RotateCcw, X } from 'lucide-react';
+import { AlertTriangle, Download, Mic, Pause, Play, PlusSquare, RotateCcw, Upload, X } from 'lucide-react';
 import type { ProductionThemes } from '../capture/ProductionRenderer';
 import {
   FB_REELS_CAPTION_MAX_BOTTOM_Y,
@@ -25,7 +25,8 @@ export interface FbReelsQueuePanelProps {
   onBurnInCaptionsChange: (val: boolean) => void;
   onSelectEntry: (entry: FbReelQueueEntry, autoPlay?: boolean) => void;
   onSeek: (timeSec: number) => void;
-  onSendToStoryboard: (entry: FbReelQueueEntry) => void;
+  onSendToStoryboard?: (entry: FbReelQueueEntry) => void;
+  onVoiceoverChange?: (voiceoverData: ArrayBuffer | null, name: string | null) => void;
   onToast: (kind: 'info' | 'error', message: string) => void;
   onExportingChange?: (exporting: boolean) => void;
 }
@@ -57,18 +58,22 @@ export function FbReelsQueuePanel({
   onSelectEntry,
   onSeek,
   onSendToStoryboard,
+  onVoiceoverChange,
   onToast,
   onExportingChange,
 }: FbReelsQueuePanelProps) {
-  const [format, setFormat] = useState<FbReelExportFormat>('webm');
-  const [fps, setFps] = useState<30 | 60>(30);
+  const [format, setFormat] = useState<FbReelExportFormat>('mp4');
+  const [fps, setFps] = useState<30 | 60>(60);
   const [includeAudio, setIncludeAudio] = useState(true);
+  const [voiceoverFile, setVoiceoverFile] = useState<{ name: string; data: ArrayBuffer } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportLabel, setExportLabel] = useState('');
+  const [exportWarning, setExportWarning] = useState<string | null>(null);
   const [progress, setProgress] = useState<FbReelExportProgress | null>(null);
   const [lastDownload, setLastDownload] = useState<{ url: string; filename: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const lastDownloadUrlRef = useRef<string | null>(null);
+  const voInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedEntry = entries.find((e) => e.id === activeId) ?? entries[0] ?? null;
 
@@ -87,13 +92,39 @@ export function FbReelsQueuePanel({
     onExportingChange?.(busy);
   };
 
+  const handleVoiceoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const data = await file.arrayBuffer();
+      setVoiceoverFile({ name: file.name, data });
+      onVoiceoverChange?.(data, file.name);
+      setExportWarning(null);
+      onToast('info', `Loaded voiceover "${file.name}" (0 dB over -10 dB SFX).`);
+    } catch {
+      onToast('error', `Could not read audio file "${file.name}".`);
+    }
+  };
+
+  const clearVoiceover = () => {
+    setVoiceoverFile(null);
+    onVoiceoverChange?.(null, null);
+  };
+
   const runExport = async (targets: FbReelQueueEntry[]) => {
     if (!targets.length || exporting) return;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setExportBusy(true);
     setProgress(null);
+    setExportWarning(
+      format === 'webm' && voiceoverFile
+        ? 'WebM export is video-only in browser capture; switch format to MP4 to mux your Voiceover and SFX audio.'
+        : null,
+    );
     let completed = 0;
+    let firstAudioWarning: string | null = null;
     try {
       for (let i = 0; i < targets.length; i++) {
         const entry = targets[i];
@@ -107,11 +138,20 @@ export function FbReelsQueuePanel({
           format,
           fps,
           burnInCaptions,
-          includeAudio: format === 'mp4' && includeAudio,
+          includeAudio: format === 'mp4' && (includeAudio || Boolean(voiceoverFile)),
+          voiceoverData: format === 'mp4' ? (voiceoverFile?.data ?? null) : null,
           previewCanvas: previewCanvasRef?.current ?? null,
           signal: ctrl.signal,
           onProgress: (p) => setProgress(p),
+          onWarning: (msg) => {
+            if (!firstAudioWarning) firstAudioWarning = msg;
+            setExportWarning(msg);
+          },
         });
+        if (result.audioWarning && !firstAudioWarning) {
+          firstAudioWarning = result.audioWarning;
+          setExportWarning(result.audioWarning);
+        }
         const url = downloadFbReelResult(result);
         if (lastDownloadUrlRef.current) {
           URL.revokeObjectURL(lastDownloadUrlRef.current);
@@ -247,8 +287,55 @@ export function FbReelsQueuePanel({
                 onChange={(e) => setIncludeAudio(e.target.checked)}
                 className="accent-cyan-400"
               />
-              SFX Audio
+              SFX Audio (-14 LUFS)
             </label>
+          )}
+        </div>
+
+        {/* Optional Voiceover Track (.mp3/.wav) */}
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800/90 bg-slate-950/70 px-3 py-2.5">
+          <input
+            ref={voInputRef}
+            type="file"
+            accept=".mp3,.wav,audio/mpeg,audio/wav,audio/*"
+            disabled={exporting}
+            onChange={(e) => void handleVoiceoverUpload(e)}
+            className="hidden"
+            aria-label="Upload Voiceover (.mp3/.wav)"
+          />
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={() => voInputRef.current?.click()}
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-100 transition hover:border-cyan-500/50 hover:bg-slate-800 disabled:opacity-40"
+          >
+            <Upload className="h-3.5 w-3.5 text-cyan-300" />
+            Upload Voiceover (.mp3/.wav)
+          </button>
+
+          {voiceoverFile ? (
+            <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 text-xs text-cyan-100">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Mic className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                <span className="truncate font-medium">{voiceoverFile.name}</span>
+                <span className="hidden shrink-0 font-mono text-[11px] text-cyan-300/90 sm:inline">
+                  (0 dB over -10 dB SFX)
+                </span>
+              </span>
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={clearVoiceover}
+                aria-label="Remove voiceover"
+                className="shrink-0 rounded p-0.5 text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <span className="text-xs text-slate-400">
+              Optional: mix spoken voiceover at 0 dB over ducked SFX (-10 dB).
+            </span>
           )}
         </div>
 
@@ -283,6 +370,26 @@ export function FbReelsQueuePanel({
             </button>
           )}
         </div>
+
+        {exportWarning && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <span>{exportWarning}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExportWarning(null)}
+              aria-label="Dismiss audio warning"
+              className="shrink-0 rounded p-0.5 text-amber-300 hover:bg-amber-500/20"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {exporting && (
           <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950 p-3">
@@ -359,15 +466,17 @@ export function FbReelsQueuePanel({
                     <Play className="h-3.5 w-3.5" />
                     Preview
                   </button>
-                  <button
-                    type="button"
-                    disabled={exporting}
-                    onClick={() => onSendToStoryboard(entry)}
-                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-40"
-                  >
-                    <PlusSquare className="h-3.5 w-3.5" />
-                    Storyboard
-                  </button>
+                  {onSendToStoryboard && (
+                    <button
+                      type="button"
+                      disabled={exporting}
+                      onClick={() => onSendToStoryboard(entry)}
+                      className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-40"
+                    >
+                      <PlusSquare className="h-3.5 w-3.5" />
+                      Storyboard
+                    </button>
+                  )}
                 </div>
               </div>
             );

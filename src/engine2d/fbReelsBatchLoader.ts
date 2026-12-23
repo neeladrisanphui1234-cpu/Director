@@ -21,8 +21,10 @@ import {
   STORY_CAPTION_BOTTOM_MAX,
   STORY_HEIGHT,
   STORY_MARGIN_V,
+  STORY_STAGE_SETS,
   STORY_WIDTH,
   renderStoryStageFrame,
+  type StoryAttireStyle,
   type StoryCameraTarget,
   type StoryCharacterSpec,
   type StoryReelSpec,
@@ -185,6 +187,8 @@ export interface FbReelExportResult {
   filename: string;
   format: FbReelExportFormat;
   durationSec: number;
+  audioIncluded: boolean;
+  audioWarning?: string;
 }
 
 export interface FbReelRenderOptions {
@@ -197,10 +201,12 @@ export interface FbReelExportOptions {
   fps?: number;
   burnInCaptions?: boolean;
   includeAudio?: boolean;
+  voiceoverData?: ArrayBuffer | null;
   sampleRate?: number;
   previewCanvas?: HTMLCanvasElement | null;
   signal?: AbortSignal;
   onProgress?: (p: FbReelExportProgress) => void;
+  onWarning?: (message: string) => void;
 }
 
 function clamp01(v: number): number {
@@ -253,7 +259,7 @@ function normalizeStorySpec(raw: unknown): StoryReelSpec | undefined {
   if (!Array.isArray(obj.shots) || obj.shots.length === 0) return undefined;
   if (!Array.isArray(obj.characters) || obj.characters.length === 0) return undefined;
 
-  const validSets = new Set<StoryStageSetId>(['room_day', 'room_night', 'desk_office', 'open_sky']);
+  const validSets = new Set<StoryStageSetId>(STORY_STAGE_SETS);
   const stageSet: StoryStageSetId =
     typeof obj.stageSet === 'string' && validSets.has(obj.stageSet as StoryStageSetId)
       ? (obj.stageSet as StoryStageSetId)
@@ -265,6 +271,10 @@ function normalizeStorySpec(raw: unknown): StoryReelSpec | undefined {
       ch.hairStyle === 'short' || ch.hairStyle === 'bun' || ch.hairStyle === 'cap'
         ? ch.hairStyle
         : 'bob';
+    const attire: StoryAttireStyle =
+      ch.attire === 'kurta' || ch.attire === 'saree' || ch.attire === 'shawl'
+        ? ch.attire
+        : 'plain';
     return {
       id: typeof ch.id === 'string' ? ch.id : `char_${idx}`,
       name: typeof ch.name === 'string' ? ch.name : `Character ${idx + 1}`,
@@ -279,6 +289,7 @@ function normalizeStorySpec(raw: unknown): StoryReelSpec | undefined {
       accentColor: typeof ch.accentColor === 'string' ? ch.accentColor : '#fef3c7',
       pantsColor: typeof ch.pantsColor === 'string' ? ch.pantsColor : '#1e293b',
       glasses: Boolean(ch.glasses),
+      attire,
     };
   });
 
@@ -292,11 +303,21 @@ function normalizeStorySpec(raw: unknown): StoryReelSpec | undefined {
         s.camera === 'prop_zoom'
           ? s.camera
           : 'wide';
+      const shotStageSet: StoryStageSetId | undefined =
+        typeof s.stageSet === 'string' && validSets.has(s.stageSet as StoryStageSetId)
+          ? (s.stageSet as StoryStageSetId)
+          : undefined;
       return {
         id: typeof s.id === 'string' ? s.id : `shot_${idx + 1}`,
         startSec: Math.max(0, Number(s.startSec) || 0),
         durationSec: Math.max(0.4, Number(s.durationSec) || 2.5),
         camera,
+        stageSet: shotStageSet,
+        yearBadge: typeof s.yearBadge === 'string' ? s.yearBadge : undefined,
+        mapOverlay:
+          s.mapOverlay && typeof s.mapOverlay === 'object'
+            ? (s.mapOverlay as StoryShotSpec['mapOverlay'])
+            : undefined,
         focusCharId: typeof s.focusCharId === 'string' ? s.focusCharId : undefined,
         characters: (s.characters && typeof s.characters === 'object' ? s.characters : {}) as StoryShotSpec['characters'],
         prop: (s.prop && typeof s.prop === 'object' ? s.prop : undefined) as StoryShotSpec['prop'],
@@ -306,7 +327,7 @@ function normalizeStorySpec(raw: unknown): StoryReelSpec | undefined {
 
   const rawEnd = obj.endCard as Record<string, unknown> | undefined;
   const endCard =
-    rawEnd && typeof rawEnd.question === 'string'
+    rawEnd && typeof rawEnd.question === 'string' && rawEnd.question.trim().length > 0
       ? {
           startSec: Math.max(0, Number(rawEnd.startSec) || 12),
           question: rawEnd.question,
@@ -828,11 +849,115 @@ async function pickVideoEncoderConfig(
   return null;
 }
 
+function normalizeSfxBufferToTargetLufs(
+  buffer: AudioBuffer,
+  targetLufs = -14,
+  ceilingDbfs = -1.0,
+): AudioBuffer {
+  const numCh = buffer.numberOfChannels;
+  const len = buffer.length;
+  if (numCh === 0 || len === 0) return buffer;
+
+  const ch0 = buffer.getChannelData(0);
+  const ch1 = numCh > 1 ? buffer.getChannelData(1) : ch0;
+
+  const ceiling = Math.pow(10, ceilingDbfs / 20); // ~0.89125 for -1.0 dBFS
+  const knee = ceiling * 0.62;
+  const softLimit = (x: number): number => {
+    const ax = Math.abs(x);
+    if (ax <= knee) return x;
+    const head = ceiling - knee;
+    const limited = knee + head * Math.tanh((ax - knee) / head);
+    return x < 0 ? -limited : limited;
+  };
+
+  const measureGatedMeanSq = (): number => {
+    const blockLen = Math.max(1, Math.round(buffer.sampleRate * 0.4));
+    const hopLen = Math.max(1, Math.round(buffer.sampleRate * 0.1));
+    const blockPowers: number[] = [];
+
+    for (let start = 0; start < len; start += hopLen) {
+      const end = Math.min(len, start + blockLen);
+      const count = end - start;
+      if (count <= 0) break;
+      let sum = 0;
+      for (let i = start; i < end; i++) {
+        const l = ch0[i];
+        const r = ch1[i];
+        sum += l * l + r * r;
+      }
+      const meanSq = sum / count;
+      const lufs = -0.691 + 10 * Math.log10(Math.max(1e-12, meanSq));
+      if (lufs > -70) {
+        blockPowers.push(meanSq);
+      }
+    }
+
+    if (blockPowers.length === 0) return 0;
+    const ungated = blockPowers.reduce((a, b) => a + b, 0) / blockPowers.length;
+    const ungatedLufs = -0.691 + 10 * Math.log10(Math.max(1e-12, ungated));
+    const relThresh = ungatedLufs - 10;
+    const gated = blockPowers.filter(
+      (p) => -0.691 + 10 * Math.log10(Math.max(1e-12, p)) >= relThresh,
+    );
+    const active = gated.length > 0 ? gated : blockPowers;
+    return active.reduce((a, b) => a + b, 0) / active.length;
+  };
+
+  const targetMeanSq = Math.pow(10, (targetLufs + 0.691) / 10);
+
+  for (let pass = 0; pass < 3; pass++) {
+    const meanSq = measureGatedMeanSq();
+    if (meanSq < 1e-10) break;
+    const ratio = Math.sqrt(targetMeanSq / meanSq);
+    const gain = Math.min(pass === 0 ? 28 : 4, Math.max(0.25, ratio));
+    if (Math.abs(gain - 1) < 0.04) {
+      // Still enforce ceiling soft-limiter
+      for (let c = 0; c < numCh; c++) {
+        const ch = buffer.getChannelData(c);
+        for (let i = 0; i < len; i++) ch[i] = softLimit(ch[i]);
+      }
+      break;
+    }
+    for (let c = 0; c < numCh; c++) {
+      const ch = buffer.getChannelData(c);
+      for (let i = 0; i < len; i++) {
+        ch[i] = softLimit(ch[i] * gain);
+      }
+    }
+  }
+
+  return buffer;
+}
+
+function enforceSoftPeakCeiling(buffer: AudioBuffer, ceilingDbfs = -1.0): AudioBuffer {
+  const numCh = buffer.numberOfChannels;
+  const len = buffer.length;
+  const ceiling = Math.pow(10, ceilingDbfs / 20);
+  const knee = ceiling * 0.62;
+  const head = ceiling - knee;
+  for (let c = 0; c < numCh; c++) {
+    const ch = buffer.getChannelData(c);
+    for (let i = 0; i < len; i++) {
+      const x = ch[i];
+      const ax = Math.abs(x);
+      if (ax > knee) {
+        const limited = knee + head * Math.tanh((ax - knee) / head);
+        ch[i] = x < 0 ? -limited : limited;
+      }
+    }
+  }
+  return buffer;
+}
+
 async function renderReelAudioBuffer(
   entry: FbReelQueueEntry,
   sampleRate: number,
-): Promise<AudioBuffer | null> {
-  if (typeof OfflineAudioContext === 'undefined') return null;
+  voiceoverData?: ArrayBuffer | null,
+): Promise<AudioBuffer> {
+  if (typeof OfflineAudioContext === 'undefined') {
+    throw new Error('OfflineAudioContext is not supported in this browser.');
+  }
   const totalSamples = Math.max(1, Math.ceil(entry.durationSec * sampleRate));
   const offline = new OfflineAudioContext(2, totalSamples, sampleRate);
   const sound = new SoundEngine({ context: offline, offline: true, startMuted: false });
@@ -844,7 +969,48 @@ async function renderReelAudioBuffer(
       sound.scheduleSceneSfx('AIR_ORBITAL', cue.tag.toUpperCase(), cue.t, 1.8, false, cue.tag);
     }
   }
-  return offline.startRendering();
+  const rawBuffer = await offline.startRendering();
+  const sfxNormalized = normalizeSfxBufferToTargetLufs(rawBuffer, -14, -1.0);
+
+  if (!voiceoverData || voiceoverData.byteLength === 0) {
+    return sfxNormalized;
+  }
+
+  // Decode optional voiceover and mix at 0 dB over ducked SFX (-10 dB) with master gain + limiter
+  const mixCtx = new OfflineAudioContext(2, totalSamples, sampleRate);
+  const voBuffer = await mixCtx.decodeAudioData(voiceoverData.slice(0));
+
+  const masterGain = mixCtx.createGain();
+  masterGain.gain.value = 1.0;
+
+  const limiter = mixCtx.createDynamicsCompressor();
+  limiter.threshold.value = -2.0;
+  limiter.knee.value = 4.0;
+  limiter.ratio.value = 16;
+  limiter.attack.value = 0.001;
+  limiter.release.value = 0.06;
+
+  masterGain.connect(limiter);
+  limiter.connect(mixCtx.destination);
+
+  const voSource = mixCtx.createBufferSource();
+  voSource.buffer = voBuffer;
+  const voGain = mixCtx.createGain();
+  voGain.gain.value = 1.0; // 0 dB voiceover
+  voSource.connect(voGain);
+  voGain.connect(masterGain);
+  voSource.start(0);
+
+  const sfxSource = mixCtx.createBufferSource();
+  sfxSource.buffer = sfxNormalized;
+  const sfxDuckGain = mixCtx.createGain();
+  sfxDuckGain.gain.value = Math.pow(10, -10 / 20); // -10 dB ducked SFX
+  sfxSource.connect(sfxDuckGain);
+  sfxDuckGain.connect(masterGain);
+  sfxSource.start(0);
+
+  const mixed = await mixCtx.startRendering();
+  return enforceSoftPeakCeiling(mixed, -1.0);
 }
 
 /**
@@ -1050,13 +1216,15 @@ export async function exportFbReel(
 ): Promise<FbReelExportResult> {
   const {
     format,
-    fps = 30,
+    fps = 60,
     burnInCaptions = true,
     includeAudio = true,
+    voiceoverData = null,
     sampleRate = 48000,
     previewCanvas,
     signal,
     onProgress,
+    onWarning,
   } = opts;
 
   const canvas = document.createElement('canvas');
@@ -1067,7 +1235,7 @@ export async function exportFbReel(
 
   const totalFrames = Math.max(1, Math.round(entry.durationSec * fps));
   const filename = `${sanitizeFilename(entry.id)}.${format}`;
-  const videoBitrate = fps >= 50 ? 11_000_000 : 8_000_000;
+  const videoBitrate = fps >= 50 ? 9_500_000 : 8_000_000;
 
   const encCfg = await pickVideoEncoderConfig(format, fps, videoBitrate);
   if (!encCfg) {
@@ -1092,21 +1260,18 @@ export async function exportFbReel(
         totalFrames,
         message: `Done (${entry.durationSec.toFixed(1)}s)`,
       });
-      return { blob, filename, format, durationSec: entry.durationSec };
+      return { blob, filename, format, durationSec: entry.durationSec, audioIncluded: false };
     }
     throw new Error(
       'WebCodecs H.264 encoder is unavailable in this browser. Switch export format to WebM.',
     );
   }
 
-  let audioBuffer: AudioBuffer | null = null;
-  let encodeAudio = false;
-  if (
-    format === 'mp4' &&
-    includeAudio &&
-    typeof AudioEncoder !== 'undefined' &&
-    typeof AudioData !== 'undefined'
-  ) {
+  let audioWarning: string | undefined;
+  const encodedAudioChunks: Array<{ chunk: EncodedAudioChunk; meta?: EncodedAudioChunkMetadata }> = [];
+  const wantsAudio = format === 'mp4' && (includeAudio || Boolean(voiceoverData));
+
+  if (wantsAudio) {
     onProgress?.({
       phase: 'audio',
       progress: 0.03,
@@ -1114,24 +1279,96 @@ export async function exportFbReel(
       durationSec: entry.durationSec,
       frame: 0,
       totalFrames,
-      message: 'Rendering SFX audio track...',
+      message: voiceoverData
+        ? 'Mixing voiceover & -10 dB SFX track...'
+        : 'Rendering SFX audio track (-14 LUFS)...',
     });
-    try {
-      const support = await AudioEncoder.isConfigSupported({
-        codec: 'mp4a.40.2',
-        sampleRate,
-        numberOfChannels: 2,
-        bitrate: 128_000,
-      });
-      if (support.supported) {
-        audioBuffer = await renderReelAudioBuffer(entry, sampleRate);
-        encodeAudio = Boolean(audioBuffer);
+
+    const emitAudioWarning = (reason: string) => {
+      audioWarning = `${reason} Exported MP4 as video-only.`;
+      onWarning?.(audioWarning);
+    };
+
+    if (typeof OfflineAudioContext === 'undefined') {
+      emitAudioWarning('OfflineAudioContext is unavailable in this browser.');
+    } else if (typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') {
+      emitAudioWarning('WebCodecs AudioEncoder is unavailable in this browser.');
+    } else {
+      try {
+        let aacBitrate = 160_000;
+        let support = await AudioEncoder.isConfigSupported({
+          codec: 'mp4a.40.2',
+          sampleRate,
+          numberOfChannels: 2,
+          bitrate: aacBitrate,
+        });
+        if (!support.supported) {
+          aacBitrate = 128_000;
+          support = await AudioEncoder.isConfigSupported({
+            codec: 'mp4a.40.2',
+            sampleRate,
+            numberOfChannels: 2,
+            bitrate: aacBitrate,
+          });
+        }
+        if (!support.supported) {
+          emitAudioWarning('AAC AudioEncoder (mp4a.40.2) is not supported in this browser.');
+        } else {
+          const audioBuffer = await renderReelAudioBuffer(entry, sampleRate, voiceoverData);
+          let audioEncoderError: Error | null = null;
+          const audioEncoder = new AudioEncoder({
+            output: (chunk, meta) => {
+              encodedAudioChunks.push({ chunk, meta });
+            },
+            error: (err) => {
+              audioEncoderError = err instanceof Error ? err : new Error(String(err));
+            },
+          });
+          audioEncoder.configure({
+            codec: 'mp4a.40.2',
+            sampleRate,
+            numberOfChannels: 2,
+            bitrate: aacBitrate,
+          });
+          try {
+            const ch0 = audioBuffer.getChannelData(0);
+            const ch1 = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : ch0;
+            const chunkFrames = 1024;
+            for (let offset = 0; offset < audioBuffer.length; offset += chunkFrames) {
+              if (audioEncoderError) throw audioEncoderError;
+              const len = Math.min(chunkFrames, audioBuffer.length - offset);
+              const planar = new Float32Array(len * 2);
+              planar.set(ch0.subarray(offset, offset + len), 0);
+              planar.set(ch1.subarray(offset, offset + len), len);
+              const ad = new AudioData({
+                format: 'f32-planar',
+                sampleRate,
+                numberOfFrames: len,
+                numberOfChannels: 2,
+                timestamp: Math.round((offset / sampleRate) * 1_000_000),
+                data: planar,
+              });
+              audioEncoder.encode(ad);
+              ad.close();
+            }
+            await audioEncoder.flush();
+            if (audioEncoderError) throw audioEncoderError;
+          } finally {
+            if (audioEncoder.state !== 'closed') audioEncoder.close();
+          }
+          if (encodedAudioChunks.length === 0) {
+            emitAudioWarning('AudioEncoder produced zero audio chunks.');
+          }
+        }
+      } catch (err) {
+        encodedAudioChunks.length = 0;
+        const detail = err instanceof Error ? err.message : String(err);
+        emitAudioWarning(`Audio pipeline failed (${detail}).`);
       }
-    } catch {
-      encodeAudio = false;
     }
   }
 
+  const encodeAudio = encodedAudioChunks.length > 0;
   let videoEncoderError: Error | null = null;
 
   if (format === 'mp4') {
@@ -1189,40 +1426,10 @@ export async function exportFbReel(
       if (videoEncoder.state !== 'closed') videoEncoder.close();
     }
 
-    if (encodeAudio && audioBuffer) {
-      const audioEncoder = new AudioEncoder({
-        output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
-        error: () => {
-          // keep video track even if audio chunk fails
-        },
-      });
-      audioEncoder.configure({
-        codec: 'mp4a.40.2',
-        sampleRate,
-        numberOfChannels: 2,
-        bitrate: 128_000,
-      });
-      const ch0 = audioBuffer.getChannelData(0);
-      const ch1 = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : ch0;
-      const chunkFrames = 1024;
-      for (let offset = 0; offset < audioBuffer.length; offset += chunkFrames) {
-        const len = Math.min(chunkFrames, audioBuffer.length - offset);
-        const planar = new Float32Array(len * 2);
-        planar.set(ch0.subarray(offset, offset + len), 0);
-        planar.set(ch1.subarray(offset, offset + len), len);
-        const ad = new AudioData({
-          format: 'f32-planar',
-          sampleRate,
-          numberOfFrames: len,
-          numberOfChannels: 2,
-          timestamp: Math.round((offset / sampleRate) * 1_000_000),
-          data: planar,
-        });
-        audioEncoder.encode(ad);
-        ad.close();
+    if (encodeAudio) {
+      for (const { chunk, meta } of encodedAudioChunks) {
+        muxer.addAudioChunk(chunk, meta);
       }
-      await audioEncoder.flush();
-      audioEncoder.close();
     }
 
     onProgress?.({
@@ -1243,9 +1450,16 @@ export async function exportFbReel(
       durationSec: entry.durationSec,
       frame: totalFrames,
       totalFrames,
-      message: `Done (${entry.durationSec.toFixed(1)}s)`,
+      message: encodeAudio ? `Done (${entry.durationSec.toFixed(1)}s + Audio)` : `Done (${entry.durationSec.toFixed(1)}s Video-Only)`,
     });
-    return { blob, filename, format: 'mp4', durationSec: entry.durationSec };
+    return {
+      blob,
+      filename,
+      format: 'mp4',
+      durationSec: entry.durationSec,
+      audioIncluded: encodeAudio,
+      audioWarning,
+    };
   }
 
   // WebM via WebCodecs + webm-muxer
@@ -1313,7 +1527,7 @@ export async function exportFbReel(
     totalFrames,
     message: `Done (${entry.durationSec.toFixed(1)}s)`,
   });
-  return { blob, filename, format: 'webm', durationSec: entry.durationSec };
+  return { blob, filename, format: 'webm', durationSec: entry.durationSec, audioIncluded: false };
 }
 
 /** Downloads an exported Reel Blob via a temporary object URL. */
@@ -1327,3 +1541,116 @@ export function downloadFbReelResult(result: FbReelExportResult): string {
   document.body.removeChild(a);
   return url;
 }
+
+// ---------------------------------------------------------------------------
+// Headless Playwright + FFmpeg Deterministic Frame Stepper (`window.__FB_REEL_ENGINE__`)
+// ---------------------------------------------------------------------------
+
+export interface FbReelHeadlessApi {
+  readonly getReels: () => readonly FbReelQueueEntry[];
+  readonly renderFrameAt: (
+    reelJsonOrId: string | Partial<FbReelQueueEntry>,
+    timeSec: number,
+    width?: number,
+    height?: number,
+  ) => string;
+}
+
+declare global {
+  interface Window {
+    __FB_REEL_ENGINE__?: FbReelHeadlessApi;
+  }
+}
+
+let headlessBaseCanvas: HTMLCanvasElement | null = null;
+let headlessScaledCanvas: HTMLCanvasElement | null = null;
+
+function resolveHeadlessReelEntry(
+  reelJsonOrId: string | Partial<FbReelQueueEntry>,
+): FbReelQueueEntry {
+  if (typeof reelJsonOrId === 'string') {
+    const trimmed = reelJsonOrId.trim();
+    const byId = getFbReelById(trimmed);
+    if (byId) return byId;
+    if (trimmed.startsWith('{')) {
+      const parsed = JSON.parse(trimmed) as Partial<FbReelQueueEntry>;
+      const normalized = normalizeEntry(parsed);
+      if (normalized) return normalized;
+    }
+    throw new Error(`Reel not found or invalid JSON: "${trimmed.slice(0, 64)}"`);
+  }
+  const normalized = normalizeEntry(reelJsonOrId);
+  if (!normalized) {
+    throw new Error('Invalid reel object passed to renderFrameAt.');
+  }
+  return normalized;
+}
+
+export function registerHeadlessReelEngine(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  const api: FbReelHeadlessApi = Object.freeze({
+    getReels: (): readonly FbReelQueueEntry[] => Object.freeze(loadFbReelsQueue()),
+    renderFrameAt: (
+      reelJsonOrId: string | Partial<FbReelQueueEntry>,
+      timeSec: number,
+      width = FB_REELS_WIDTH,
+      height = FB_REELS_HEIGHT,
+    ): string => {
+      const entry = resolveHeadlessReelEntry(reelJsonOrId);
+      const outW = Math.max(64, Math.round(Number(width) || FB_REELS_WIDTH));
+      const outH = Math.max(64, Math.round(Number(height) || FB_REELS_HEIGHT));
+
+      if (!headlessBaseCanvas) {
+        headlessBaseCanvas = document.createElement('canvas');
+      }
+      if (
+        headlessBaseCanvas.width !== FB_REELS_WIDTH ||
+        headlessBaseCanvas.height !== FB_REELS_HEIGHT
+      ) {
+        headlessBaseCanvas.width = FB_REELS_WIDTH;
+        headlessBaseCanvas.height = FB_REELS_HEIGHT;
+      }
+      const baseCtx = headlessBaseCanvas.getContext('2d');
+      if (!baseCtx) {
+        throw new Error('Could not initialize 2D canvas context for headless frame render.');
+      }
+
+      const clampedT = Math.max(0, Math.min(entry.durationSec, Number(timeSec) || 0));
+      renderFbReelFrame(baseCtx, entry, clampedT, undefined, { burnInCaptions: true });
+
+      if (outW === FB_REELS_WIDTH && outH === FB_REELS_HEIGHT) {
+        return headlessBaseCanvas.toDataURL('image/png');
+      }
+
+      if (!headlessScaledCanvas) {
+        headlessScaledCanvas = document.createElement('canvas');
+      }
+      if (headlessScaledCanvas.width !== outW || headlessScaledCanvas.height !== outH) {
+        headlessScaledCanvas.width = outW;
+        headlessScaledCanvas.height = outH;
+      }
+      const scaledCtx = headlessScaledCanvas.getContext('2d');
+      if (!scaledCtx) {
+        throw new Error('Could not initialize scaled 2D canvas context.');
+      }
+      scaledCtx.clearRect(0, 0, outW, outH);
+      scaledCtx.drawImage(headlessBaseCanvas, 0, 0, outW, outH);
+      return headlessScaledCanvas.toDataURL('image/png');
+    },
+  });
+
+  try {
+    Object.defineProperty(window, '__FB_REEL_ENGINE__', {
+      value: api,
+      writable: false,
+      configurable: true,
+      enumerable: true,
+    });
+  } catch {
+    window.__FB_REEL_ENGINE__ = api;
+  }
+}
+
+registerHeadlessReelEngine();
+

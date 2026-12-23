@@ -1,6 +1,280 @@
 {
-  "version": "3.0",
+  "version": "3.1",
   "reels": [
+    {
+      "id": "bengal-muslin-1700",
+      "title": "How Bengal's Muslin Outsold Europe",
+      "topic": "Bengal Heritage",
+      "contentRating": "PG-13",
+      "durationSec": 15.0,
+      "sceneType": "TICKER_FLASH_CRASH",
+      "story": {
+        "stageSet": "parchment_map_table",
+        "characters": [
+          {
+            "id": "tara",
+            "name": "Tara",
+            "baseX": 325,
+            "baseY": 1295,
+            "scale": 1.04,
+            "facing": 1,
+            "skinColor": "#d9a074",
+            "hairColor": "#1c1917",
+            "hairStyle": "bun",
+            "shirtColor": "#991b1b",
+            "accentColor": "#f59e0b",
+            "pantsColor": "#7f1d1d",
+            "glasses": false,
+            "attire": "saree"
+          },
+          {
+            "id": "farid",
+            "name": "Farid",
+            "baseX": 755,
+            "baseY": 1295,
+            "scale": 1.04,
+            "facing": -1,
+            "skinColor": "#cfa078",
+            "hairColor": "#27272a",
+            "hairStyle": "short",
+            "shirtColor": "#1e3a5f",
+            "accentColor": "#fbbf24",
+            "pantsColor": "#334155",
+            "glasses": false,
+            "attire": "kurta"
+          }
+        ],
+        "shots": [
+          {
+            "id": "shot-1-scroll",
+            "startSec": 0.0,
+            "durationSec": 2.6,
+            "camera": "wide",
+            "stageSet": "parchment_map_table",
+            "yearBadge": "1700",
+            "mapOverlay": {
+              "showGrid": true,
+              "highlightLabel": "1700: BENGAL SUBAH",
+              "pins": [
+                { "id": "dhaka", "label": "Dhaka", "xNorm": 0.6, "yNorm": 0.45, "color": "#be123c", "delaySec": 0.06 },
+                { "id": "murshidabad", "label": "Murshidabad", "xNorm": 0.38, "yNorm": 0.35, "color": "#be123c", "delaySec": 0.38 },
+                { "id": "kolkata", "label": "Kolkata", "xNorm": 0.36, "yNorm": 0.56, "color": "#be123c", "delaySec": 0.72 },
+                { "id": "bay", "label": "Bay of Bengal", "xNorm": 0.58, "yNorm": 0.78, "color": "#d97706", "delaySec": 1.05 }
+              ],
+              "routes": [
+                { "from": [0.6, 0.45], "to": [0.38, 0.35], "curve": -0.07, "color": "#be123c", "delaySec": 0.14, "durSec": 0.52 },
+                { "from": [0.38, 0.35], "to": [0.36, 0.56], "curve": -0.05, "color": "#be123c", "delaySec": 0.64, "durSec": 0.52 },
+                { "from": [0.36, 0.56], "to": [0.58, 0.78], "curve": 0.08, "color": "#d97706", "delaySec": 1.14, "durSec": 0.74 }
+              ]
+            },
+            "characters": {
+              "tara": {
+                "gesture": "offer",
+                "mood": "smug",
+                "speaking": true,
+                "fx": "sparkle"
+              },
+              "farid": {
+                "gesture": "idle",
+                "mood": "neutral",
+                "speaking": false
+              }
+            },
+            "prop": {
+              "kind": "scroll",
+              "label": "DHAKA MUSLIN LEDGER",
+              "sublabel": "WOVEN AIR OF BENGAL",
+              "fromX": 545,
+              "fromY": 850,
+              "toX": 560,
+              "toY": 850,
+              "scale": 1.0
+            }
+          },
+          {
+            "id": "shot-2-river-ghat",
+            "startSec": 2.6,
+            "durationSec": 2.6,
+            "camera": "left_closeup",
+            "stageSet": "bengal_river_ghat",
+            "yearBadge": "DHAKA 1700",
+            "focusCharId": "tara",
+            "characters": {
+              "tara": {
+                "gesture": "point",
+                "mood": "happy",
+                "speaking": true,
+                "fx": "sparkle"
+              },
+              "farid": {
+                "gesture": "idle",
+                "mood": "neutral",
+                "speaking": false
+              }
+            }
+          },
+          {
+            "id": "shot-3-trade-chart",
+            "startSec": 5.2,
+            "durationSec": 2.8,
+            "camera": "prop_zoom",
+            "stageSet": "parchment_map_table",
+            "yearBadge": "1700",
+            "characters": {
+              "tara": {
+                "gesture": "crossed",
+                "mood": "smug",
+                "speaking": false
+              },
+              "farid": {
+                "gesture": "point",
+                "mood": "happy",
+                "speaking": true
+              }
+            },
+            "prop": {
+              "kind": "chart",
+              "label": "1700 TEXTILE EXPORTS",
+              "sublabel": "SHARES OF EUROPEAN IMPORTS",
+              "fromX": 540,
+              "fromY": 680,
+              "toX": 540,
+              "toY": 545,
+              "scale": 1.0,
+              "bars": [
+                { "label": "Bengal Share (50%)", "value": 50, "color": "#b91c1c" },
+                { "label": "Rest of India", "value": 25, "color": "#d97706" },
+                { "label": "Europe", "value": 25, "color": "#1e293b" }
+              ]
+            }
+          },
+          {
+            "id": "shot-4-shock",
+            "startSec": 8.0,
+            "durationSec": 2.4,
+            "camera": "right_closeup",
+            "stageSet": "terracotta_court",
+            "yearBadge": "1700",
+            "focusCharId": "farid",
+            "characters": {
+              "tara": {
+                "gesture": "idle",
+                "mood": "neutral",
+                "speaking": false
+              },
+              "farid": {
+                "gesture": "shock",
+                "mood": "shocked",
+                "speaking": true,
+                "fx": "sweat",
+                "thought": "SIXTY FIVE?!"
+              }
+            }
+          },
+          {
+            "id": "shot-5-secret",
+            "startSec": 10.4,
+            "durationSec": 2.2,
+            "camera": "center_pop",
+            "stageSet": "bengal_river_ghat",
+            "yearBadge": "1700",
+            "focusCharId": "tara",
+            "characters": {
+              "tara": {
+                "gesture": "point",
+                "mood": "happy",
+                "speaking": true,
+                "fx": "sparkle"
+              },
+              "farid": {
+                "gesture": "crossed",
+                "mood": "smug",
+                "speaking": false
+              }
+            },
+            "prop": {
+              "kind": "note",
+              "label": "RARE COTTON",
+              "sublabel": "PHUTI KARPAS SEED",
+              "fromX": 540,
+              "fromY": 720,
+              "toX": 540,
+              "toY": 520,
+              "scale": 1.0
+            }
+          },
+          {
+            "id": "shot-6-cliffhanger",
+            "startSec": 12.6,
+            "durationSec": 2.4,
+            "camera": "wide",
+            "stageSet": "terracotta_court",
+            "yearBadge": "1700",
+            "characters": {
+              "tara": {
+                "gesture": "offer",
+                "mood": "smug",
+                "speaking": false,
+                "fx": "sparkle"
+              },
+              "farid": {
+                "gesture": "shock",
+                "mood": "shocked",
+                "speaking": false,
+                "fx": "sweat"
+              }
+            }
+          }
+        ],
+        "endCard": {
+          "startSec": 12.6,
+          "question": "Why did Dhaka's 600-count muslin vanish?",
+          "subtitle": "Follow for Part 2 of Bengal's lost weave.",
+          "ctaPills": ["Like", "Share", "Follow"]
+        }
+      },
+      "captionLines": [
+        {
+          "t": 0.0,
+          "dur": 2.6,
+          "text": "In 1700, Bengal wove cotton lighter than silk."
+        },
+        {
+          "t": 2.6,
+          "dur": 2.6,
+          "text": "Dhaka weavers spun it in humid river mist by hand."
+        },
+        {
+          "t": 5.2,
+          "dur": 2.8,
+          "text": "Soon Bengal supplied over half of Europe's textile ships."
+        },
+        {
+          "t": 8.0,
+          "dur": 2.4,
+          "text": "Wait, no loom in Europe could match that thread?!"
+        },
+        {
+          "t": 10.4,
+          "dur": 2.2,
+          "text": "Not even close. It grew along one single river."
+        },
+        {
+          "t": 12.6,
+          "dur": 2.4,
+          "text": "So how did this priceless craft disappear?"
+        }
+      ],
+      "sfxCues": [
+        { "t": 0.1, "tag": "radar_ping" },
+        { "t": 2.65, "tag": "sub_drop" },
+        { "t": 5.25, "tag": "radar_ping" },
+        { "t": 8.05, "tag": "alarm" },
+        { "t": 10.45, "tag": "intercept" },
+        { "t": 12.65, "tag": "sub_drop" }
+      ],
+      "actors": []
+    },
     {
       "id": "rush-fee-trap-story",
       "title": "The Rush Fee Trap",
@@ -66,9 +340,9 @@
               "kind": "note",
               "label": "PRINT BILL",
               "sublabel": "$45.00",
-              "fromX": 435,
+              "fromX": 470,
               "fromY": 925,
-              "toX": 525,
+              "toX": 550,
               "toY": 900,
               "scale": 0.95
             }
