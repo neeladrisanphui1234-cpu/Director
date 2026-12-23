@@ -1,0 +1,305 @@
+{
+  "id": "dhaka-muslin-1700",
+  "title": "Dhaka Muslin: Woven Wind",
+  "topic": "Bengal History",
+  "contentRating": "PG-13",
+  "durationSec": 30.0,
+  "sceneType": "TICKER_FLASH_CRASH",
+  "story": {
+    "stageSet": "parchment_map_table",
+    "characters": [
+      {
+        "id": "maya",
+        "name": "Ananya",
+        "baseX": 325,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": 1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#1e293b",
+        "hairStyle": "bun",
+        "shirtColor": "#be123c",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#1e293b",
+        "attire": "saree",
+        "glasses": false
+      },
+      {
+        "id": "leo",
+        "name": "Arjun",
+        "baseX": 755,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": -1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#27272a",
+        "hairStyle": "short",
+        "shirtColor": "#1e3a8a",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#334155",
+        "attire": "kurta",
+        "glasses": true
+      }
+    ],
+    "shots": [
+      {
+        "id": "s1",
+        "startSec": 0.0,
+        "durationSec": 6.0,
+        "camera": "wide",
+        "yearBadge": "1700",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "neutral",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "DHAKA MUSLIN",
+          "sublabel": "BENGAL 1700",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s2",
+        "startSec": 6.0,
+        "durationSec": 6.0,
+        "camera": "left_closeup",
+        "yearBadge": "1700",
+        "characters": {
+          "maya": {
+            "gesture": "point",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "point",
+            "mood": "neutral",
+            "speaking": true,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "chart",
+          "label": "CLOTH VALUE INDEX",
+          "sublabel": "3 MARKETS",
+          "fromX": 540,
+          "fromY": 840,
+          "toX": 555,
+          "toY": 840,
+          "scale": 0.95,
+          "bars": [
+            {
+              "label": "DHAKA",
+              "value": 92
+            },
+            {
+              "label": "LYON",
+              "value": 58
+            },
+            {
+              "label": "VENICE",
+              "value": 44
+            }
+          ]
+        }
+      },
+      {
+        "id": "s3",
+        "startSec": 12.0,
+        "durationSec": 6.0,
+        "camera": "right_closeup",
+        "yearBadge": "1725",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "smug",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "RING TEST",
+          "sublabel": "ULTRA-FINE YARN",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s4",
+        "startSec": 18.0,
+        "durationSec": 6.0,
+        "camera": "center_pop",
+        "yearBadge": "1750",
+        "characters": {
+          "maya": {
+            "gesture": "shock",
+            "mood": "shocked",
+            "speaking": false,
+            "fx": "flash"
+          },
+          "leo": {
+            "gesture": "shock",
+            "mood": "shocked",
+            "speaking": false,
+            "fx": "flash"
+          }
+        },
+        "prop": {
+          "kind": "chart",
+          "label": "EXPORT SHARE",
+          "sublabel": "EUROPE TRADE",
+          "fromX": 540,
+          "fromY": 840,
+          "toX": 555,
+          "toY": 840,
+          "scale": 0.95,
+          "bars": [
+            {
+              "label": "DHAKA",
+              "value": 70
+            },
+            {
+              "label": "VENICE",
+              "value": 20
+            },
+            {
+              "label": "LYON",
+              "value": 10
+            }
+          ]
+        }
+      },
+      {
+        "id": "s5",
+        "startSec": 24.0,
+        "durationSec": 6.0,
+        "camera": "prop_zoom",
+        "yearBadge": "1800",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "happy",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "WOVEN WIND",
+          "sublabel": "LEGACY LIVES ON",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 1.0
+        }
+      }
+    ],
+    "endCard": {
+      "startSec": 27.5,
+      "question": "Could muslin survive the factory age?",
+      "subtitle": "Follow for Part 2.",
+      "ctaPills": [
+        "Like",
+        "Share",
+        "Follow"
+      ]
+    }
+  },
+  "captionLines": [
+    {
+      "t": 0.0,
+      "dur": 6.0,
+      "text": "In 1700, Bengal's finest cloth was worth its weight in silver."
+    },
+    {
+      "t": 6.0,
+      "dur": 6.0,
+      "text": "Dhaka weavers spun yarn finer than Europe could match."
+    },
+    {
+      "t": 12.0,
+      "dur": 6.0,
+      "text": "One muslin sari could slip through a wedding ring."
+    },
+    {
+      "t": 18.0,
+      "dur": 6.0,
+      "text": "Paris and London paid fortunes for Bengal's woven wind."
+    },
+    {
+      "t": 24.0,
+      "dur": 6.0,
+      "text": "Dhaka muslin outsold Europe, then nearly vanished."
+    }
+  ],
+  "sfxCues": [
+    {
+      "t": 0.1,
+      "tag": "radar_ping"
+    },
+    {
+      "t": 6.0,
+      "tag": "sonar_ping"
+    },
+    {
+      "t": 12.0,
+      "tag": "sub_drop"
+    },
+    {
+      "t": 18.0,
+      "tag": "intercept"
+    },
+    {
+      "t": 24.0,
+      "tag": "alarm"
+    },
+    {
+      "t": 27.5,
+      "tag": "radar_ping"
+    }
+  ],
+  "actors": [],
+  "voLanguage": "bn-IN",
+  "voVoice": "bn-IN-BashkarNeural",
+  "voScriptBn": "\"১৭০০ সালে ইউরোপের বাজারে ঢাকার মসলিনের জৌলুশ ছিল অন্যরকম। চটের সেই সুতো এত সরু, হাওয়া ঢুকে যেত কাপড়ের ভেতর দিয়ে — তাই বলতে গেলে কাপড় নয়, পবিত্র হাওয়া পরা হত! ফরাসি সম্রাটের পোশাকে ঢুকত ঢাকার মসলিন, ইংরেজ ব্যবসায়ীরা হাজার হাজার কোর পুঁতে দিত। ইউরোপের নিজস্ব তাঁত সেখানে হার মেনে বসে ছিল। জানেন তো, সেই মসলিন সুতোর জন্ম হত কীভাবে? Hmm, the question at the end should be about curiosity. Maybe better: \"জানেন তো, সেই মসলিন বুনত কী রকম আঙুলের কাজ?\" Or \"সেই মসলিন সুতো আজ কেন হারিয়ে গেল, জানেন? শুনুন তো, ১৭০০ সালের কথা।\" (4) ইউরোপের বাজারে ঢাকার মসলিন ছিল রাজা।\" (6) → 10 চটের ওই সুতো এত সরু, এত কুয়াশা-মতো, যে কাপড়টা পরলে হাওয়া শরীর ছুঁয়ে যেত।\" (about 14) → 24 ফরাসি সম্রাটের আলমারিতে ঢুকত ঢাকার মসলিন, ইংরেজ-ডাচ জাহাজে ভরে আসত।\" (about 11) → 35 ইউরোপের নিজের তাঁত-ঘরে তখন হার মানতে হয়েছিল।\" (7) → 42 জানেন তো, সেই অদ্ভুত সরু সুতো তৈরি হত শুধু ঢাকার একটি নির্দিষ্ট আখের চট-তুলো থেকে?\" (about 14) → 56 শুনুন তো, ১৭০০ সালের কথা। ইউরোপের বাজারে ঢাকার মসলিন তখন সত্যিকারের রাজা। ওই চটের সুতো এত সরু, এত কুয়াশা-মতো, যে কাপড়টা পরলে মনে হত গায়ে হাওয়া জড়ানো! ফরাসি সম্রাটের আলমারিতে ঢুকত, ইংরেজ-ডাচ জাহাজে ভরে আসত ঢাকার কোর। ইউরোপের নিজের তাঁত-ঘরে তখন শুধু হার মানা ছাড়া কিছুই ছিল না। জানেন তো, সেই অদ্ভুত সরু সুতো জন্মাত কীভাবে? Count: শুনুন(1) তো(2) ১৭০০(3) সালের(4) কথা(5)। ইউরোপের(6) বাজারে(7) ঢাকার(8) মসলিন(9) তখন(10) সত্যিকারের(11) রাজা(12)। ওই(13) চটের(14) সুতো(15) এত(16) সরু(17), এত(18) কুয়াশা-মতো(19), যে(20) কাপড়টা(21) পরলে(22) মনে(23) হত(24) গায়ে(25) হাওয়া(26) জড়ানো(27)! ফরাসি(28) সম্রাটের(29) আলমারিতে(30) ঢুকত(31), ইংরেজ-ডাচ(32) জাহাজে(33) ভরে(34) আসত(35) ঢাকার(36) কোর(37)। ইউরোপের(38) নিজের(39) তাঁত-ঘরে(40) তখন(41) শুধু(42) হার(43) মানা(44) ছাড়া(45) কিছুই(46) ছিল(47) না(48)। জানেন(49) তো(50), সেই(51) অদ্ভুত(52) সরু(53) সুতো(54) জন্মাত(55) কীভাবে(56)?",
+  "_meta": {
+    "provider": "inferway-qwen4",
+    "model": "qwen/qwen4-35b-a3b-uncensored",
+    "schemaVersion": "3.3-bengal-pure-bn",
+    "generatedAtUtc": "2026-12-23T19:57:35.285167+00:00",
+    "topicInput": "How Dhaka muslin outsold Europe in 1700",
+    "voAudioFile": "2d-drafts/20261223_195648_how-dhaka-muslin-outsold-europe-_bn.mp3"
+  }
+}
