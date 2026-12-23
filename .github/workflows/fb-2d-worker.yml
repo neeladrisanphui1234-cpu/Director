@@ -1,17 +1,28 @@
 name: FB 2D Reels Draft Worker
 
 on:
+  schedule:
+    - cron: "30 0 * * *"   # 06:00 IST daily
   workflow_dispatch:
     inputs:
       topic:
-        description: "Educational 2D Reel topic"
-        required: true
+        description: "Topic (leave blank to use the rotating daily queue)"
+        required: false
+        default: ""
         type: string
       duration_sec:
         description: "Target duration in seconds"
         required: false
         default: "12"
         type: string
+      auto_queue:
+        description: "Also append directly into src/data/fbReelsQueue.json?"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 permissions:
   contents: write
@@ -34,14 +45,19 @@ jobs:
         env:
           INFERWAY_API_KEY: ${{ secrets.INFERWAY_API_KEY }}
           MALIBU_API_KEY: ${{ secrets.MALIBU_API_KEY }}
-          REEL_TOPIC: ${{ inputs.topic }}
-          REEL_DURATION: ${{ inputs.duration_sec }}
+          REEL_TOPIC: ${{ inputs.topic || '' }}
+          REEL_DURATION: ${{ inputs.duration_sec || '12' }}
+          AUTO_QUEUE: ${{ inputs.auto_queue || 'false' }}
         run: python3 scripts/fb_2d_worker.py
 
-      - name: Commit draft to 2d-drafts/
+      - name: Commit draft to ai-studio
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add 2d-drafts/
-          git diff --cached --quiet || git commit -m "draft(fb-2d): ${{ inputs.topic }}"
+          if [ "${{ inputs.auto_queue || 'false' }}" = "true" ]; then
+            git add src/data/fbReelsQueue.json
+          fi
+          MSG="${{ inputs.topic || 'daily rotating topic' }}"
+          git diff --cached --quiet || git commit -m "draft(fb-2d): $MSG"
           git push
