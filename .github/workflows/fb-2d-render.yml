@@ -1,0 +1,73 @@
+name: FB 2D Reels Render to Drive
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft_json:
+        description: "Optional path like 2d-drafts/foo.json (blank = latest draft)"
+        required: false
+        default: ""
+      fps:
+        description: "Frame rate (30 or 60)"
+        required: false
+        default: "30"
+
+permissions:
+  contents: read
+
+jobs:
+  render_and_upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ai-studio
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install ffmpeg, rclone, npm deps, and Playwright Chromium
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg rclone
+          npm ci --silent || npm install --silent
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Build Vite app
+        run: npm run build
+
+      - name: Render 1080x1920 MP4 with Bengali VO (-14 LUFS)
+        env:
+          DRAFT_JSON: ${{ github.event.inputs.draft_json || '' }}
+          RENDER_FPS: ${{ github.event.inputs.fps || '30' }}
+        run: |
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
+          SERVER_PID=$!
+          sleep 4
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          node scripts/fb_2d_render.mjs
+
+      - name: Upload MP4 as GitHub Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: thanda-cha-mp4
+          path: fb_render_out/*.mp4
+          retention-days: 14
+
+      - name: Upload finished MP4 to Google Drive (2D_Assets/Thanda_Cha_Reels)
+        if: ${{ env.GDRIVE_SA_JSON != '' }}
+        env:
+          GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SA_JSON }}
+        run: |
+          mkdir -p ~/.config/rclone
+          printf '%s' "$GDRIVE_SA_JSON" > /tmp/sa.json
+          cat > ~/.config/rclone/rclone.conf << 'EOF'
+          [gdrive]
+          type = drive
+          scope = drive
+          service_account_file = /tmp/sa.json
+          EOF
+          rclone copy fb_render_out/ gdrive:Thanda_Cha_Reels --drive-root-folder-id 1r5Dp6F5_nL1xiFJPNaOb3MVm9OKhmXhL --include "*.mp4"
+          rm -f /tmp/sa.json
