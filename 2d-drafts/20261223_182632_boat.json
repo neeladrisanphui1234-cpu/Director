@@ -1,0 +1,301 @@
+{
+  "id": "bengal-land-of-boats",
+  "title": "Bengal: Land of Boats",
+  "topic": "Bengal History",
+  "contentRating": "PG-13",
+  "durationSec": 30.0,
+  "sceneType": "TICKER_FLASH_CRASH",
+  "story": {
+    "stageSet": "parchment_map_table",
+    "characters": [
+      {
+        "id": "maya",
+        "name": "Ananya",
+        "baseX": 325,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": 1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#1e293b",
+        "hairStyle": "bun",
+        "shirtColor": "#be123c",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#1e293b",
+        "attire": "saree",
+        "glasses": false
+      },
+      {
+        "id": "leo",
+        "name": "Arjun",
+        "baseX": 755,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": -1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#27272a",
+        "hairStyle": "short",
+        "shirtColor": "#1e3a8a",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#334155",
+        "attire": "kurta",
+        "glasses": true
+      }
+    ],
+    "shots": [
+      {
+        "id": "s1",
+        "startSec": 0.0,
+        "durationSec": 6.0,
+        "camera": "wide",
+        "yearBadge": "1600",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "neutral",
+            "speaking": true,
+            "fx": "glow"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "RIVER ROADS",
+          "sublabel": "Delta first, roads later",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s2",
+        "startSec": 6.0,
+        "durationSec": 6.0,
+        "camera": "left_closeup",
+        "yearBadge": "1750",
+        "characters": {
+          "maya": {
+            "gesture": "point",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "chart",
+          "label": "BOAT TYPES",
+          "sublabel": "Cargo reach",
+          "bars": [
+            {
+              "label": "Dinghi",
+              "value": 45
+            },
+            {
+              "label": "Nouka",
+              "value": 70
+            },
+            {
+              "label": "Mal boat",
+              "value": 95
+            }
+          ],
+          "fromX": 540,
+          "fromY": 840,
+          "toX": 565,
+          "toY": 840,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s3",
+        "startSec": 12.0,
+        "durationSec": 6.0,
+        "camera": "right_closeup",
+        "yearBadge": "1905",
+        "characters": {
+          "maya": {
+            "gesture": "point",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "pulse"
+          },
+          "leo": {
+            "gesture": "crossed",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "SWADESHI FLEET",
+          "sublabel": "Boatmen joined boycott",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 570,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s4",
+        "startSec": 18.0,
+        "durationSec": 6.0,
+        "camera": "center_pop",
+        "yearBadge": "1971",
+        "characters": {
+          "maya": {
+            "gesture": "shock",
+            "mood": "shocked",
+            "speaking": true,
+            "fx": "pulse"
+          },
+          "leo": {
+            "gesture": "point",
+            "mood": "angry",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "chart",
+          "label": "RIVER WAR",
+          "sublabel": "Shrimp trawlers",
+          "bars": [
+            {
+              "label": "Trawlers",
+              "value": 90
+            },
+            {
+              "label": "Paddle boats",
+              "value": 55
+            },
+            {
+              "label": "Ferry lifts",
+              "value": 75
+            }
+          ],
+          "fromX": 540,
+          "fromY": 840,
+          "toX": 565,
+          "toY": 840,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s5",
+        "startSec": 24.0,
+        "durationSec": 6.0,
+        "camera": "prop_zoom",
+        "yearBadge": "2025",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "glow"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "smug",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "LAUNCH CULTURE",
+          "sublabel": "Ghats to launches",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 1.0
+        }
+      }
+    ],
+    "endCard": {
+      "startSec": 27.5,
+      "question": "Which Bengal boat would you sail first?",
+      "subtitle": "Follow for Part 2.",
+      "ctaPills": [
+        "Like",
+        "Share",
+        "Follow"
+      ]
+    }
+  },
+  "captionLines": [
+    {
+      "t": 0.0,
+      "dur": 6.0,
+      "text": "Bengal started as a river civilization - boats were the roads."
+    },
+    {
+      "t": 6.0,
+      "dur": 6.0,
+      "text": "Dinghis, noukas and mal boats moved Bengal's grain."
+    },
+    {
+      "t": 12.0,
+      "dur": 6.0,
+      "text": "Swadeshi era: boatmen carried goods and a boycott too."
+    },
+    {
+      "t": 18.0,
+      "dur": 6.0,
+      "text": "1971: shrimp trawlers became river warships."
+    },
+    {
+      "t": 24.0,
+      "dur": 6.0,
+      "text": "Today Bengal still measures distance in ghats and launches."
+    }
+  ],
+  "sfxCues": [
+    {
+      "t": 0.1,
+      "tag": "radar_ping"
+    },
+    {
+      "t": 6.2,
+      "tag": "sonar_ping"
+    },
+    {
+      "t": 12.2,
+      "tag": "sub_drop"
+    },
+    {
+      "t": 18.2,
+      "tag": "alarm"
+    },
+    {
+      "t": 24.2,
+      "tag": "intercept"
+    }
+  ],
+  "actors": [],
+  "voLanguage": "bn-IN",
+  "voVoice": "bn-IN-BashkarNeural",
+  "voScriptBn": "The user wants a ~63 word spoken Bengali story about a boat, warm conversational Kolkata cholit bhasha, Half Pant History style. End with curiosity question. Output only Bengali text.\n\nLet me write something about a boat — maybe a ferry boat across the Hooghly, or a small wooden boat. Keep it around 63 words.\n\nDraft:\n\n\"কলকাতার কাঁচাবাজারে এক বুড়ো মাঝি, ডাঙায় দাঁড়িয়ে ছিলে, হাতে একটা ছোট্ট কাঠের নৌকা। জানেন তো, সেই নৌকায় সারাদিন শত শত মানুষ বসে গঙ্গাপাড় পেরোয়। কেউ বলে, নৌকা তো পুরনো, বদলে ফেলো না? মাঝি হেসে বলে, পুরনো নকুশি নয়, পুরনো গাছ — ডাল গুছিয়ে দিলেই আবার ডগা ফোটে...\"\n\nHmm, let me make it crisper and add curiosity question at the end.\n\nLet me count words roughly and craft a nice story.\n\nStory idea: A boatman's boat that has carried generations; ends with question like \"জানেন তো, একটা নৌকাকে নৌকা বানায় কী?\" or \"মালিক জানেন — নৌকা ভাসে জলে, না হাওয়ায়?\"\n\nLet me write:\n\n\"শিয়ালদহের পাড়ে এক বুড়ো মাঝি, রোজ ভোরে ডাঙায় ঠেসে দেয় হাত। তার নৌকাটা তিরিশ বছরের, তবু জল দেখলেই যেন চোখ দীপ্তি ওঠে। জানেন তো, লোকে বলে নৌকা ভাসে জলে? সে বলে, না বাবা, ভাসে বিশ্বাসে — একজন উঠলেই যেন নতুন শক্তি জোগায়। তা হলে বলুন তো, সেই নৌকাকে সত্যি ভাসিয়ে রাখে কোনটা?\"\n\nCount: শিয়ালদহের(1) পাড়ে2 এক3 বুড়ো4 মাঝি5 রোজ6 ভোরে7 ডাঙায়8 ঠেসে9 দেয়10 হাত11 তার12 নৌকাটা13 তিরিশ14 বছরের15 তবু16 জল17 দেখলেই18 যেন19 চোখ20 দীপ্তি21 ওঠে22 জানেন23 তো24 লোকে25 বলে26 নৌকা27 ভাসে28 জলে29 সে30 বলে31 না32 বাবা33 ভাসে34 বিশ্বাসে35 একজন36 উঠলেই37 যেন38 নতুন39 শক্তি40 জোগায়41 তা42 হলে43 বলুন44 তো45 সেই46 নৌকাকে47 সত্যি48 ভাসিয়ে49 রাখে50 কোনটা51\n\nNeed ~63 words. Add a bit more. Add \"শিয়ালদহ\" — actually Shyaldah isn't a river ghat. Better use \"বাবুঘাট\" or \"মুল্লাজি ঘাট\" or \"হাওড়ার ধারে\". Let's say \"হাওড়ার ধারে\".\n\nLet me expand:\n\n\"হাওড়ার ধারে এক বুড়ো মাঝি, রোজ ভোরে ডাঙায় ঠেসে দেয় হাত, ছেঁড়া চটি পরা। তার নৌকাটা তিরিশ বছরের পুরনো, তবু জল দেখলেই যেন তার চোখ দীপ্তি ওঠে। লোকে বলে, নৌকা তো জলে ভাসে, সে হাসে আর বলে, না বাবা, ভাসে বিশ্বাসে — একজন শিশু উঠলেই যেন নতুন শক্তি জোগায়। তা হলে বলুন তো, সেই নৌকাকে আসলে ভাসিয়ে রাখে কোনটা?\"\n\nCount: হাওড়ার1 ধারে2 এক3 বুড়ো4 মাঝি5 রোজ6 ভোরে7 ডাঙায়8 ঠেসে9 দেয়10 হাত11 ছেঁড়া12 চটি13 পরা14 তার15 নৌকাটা16 তিরিশ17 বছরের1",
+  "_meta": {
+    "provider": "inferway-qwen4",
+    "model": "qwen/qwen4-35b-a3b-uncensored",
+    "schemaVersion": "3.2-bengal-bn-split",
+    "generatedAtUtc": "2026-12-23T18:27:03.531612+00:00",
+    "topicInput": "boat",
+    "voAudioFile": "2d-drafts/20261223_182632_boat_bn.mp3"
+  }
+}
