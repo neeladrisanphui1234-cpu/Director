@@ -1,5 +1,3 @@
-scripts/fb_2d_worker.py
-Python
 import asyncio
 import json
 import os
