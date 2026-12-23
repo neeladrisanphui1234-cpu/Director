@@ -1,0 +1,91 @@
+name: Render Short Previews (QA Queue)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/shorts/*.json'
+      - '.github/workflows/render-short.yml'
+  workflow_dispatch:
+    inputs:
+      script_slug:
+        description: "Specific slug in scripts/shorts/ (or 'ALL' to render every JSON)"
+        required: true
+        default: "ALL"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  render-previews:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout main repo
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install FFmpeg, rclone & Playwright
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg unzip
+          curl -s https://rclone.org/install.sh | sudo bash
+          npm ci --prefer-offline || npm install
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Build Director preview bundle
+        run: npm run build
+
+      - name: Render <5 MB QA preview + contact sheet for queued JSONs
+        run: |
+          mkdir -p review_out
+          SLUG="${{ github.event.inputs.script_slug || 'ALL' }}"
+          if [ "$SLUG" = "ALL" ]; then
+            FILES=$(ls -1 scripts/shorts/CI_*.json 2>/dev/null || true)
+          else
+            FILES="scripts/shorts/${SLUG}.json"
+          fi
+          if [ -z "$FILES" ]; then
+            echo "[INFO] No matching scripts/shorts/*.json files found."
+            exit 0
+          fi
+          for f in $FILES; do
+            echo "=== Rendering QA preview for: $f ==="
+            node tests/render_short.mjs --script "$f" --out-dir review_out
+          done
+          ls -lh review_out/
+
+      - name: Upload previews directly to Google Drive _previews
+        env:
+          GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SA_JSON }}
+        run: |
+          printf '%s' "$GDRIVE_SA_JSON" > /tmp/sa.json
+          mkdir -p ~/.config/rclone
+          cat > ~/.config/rclone/rclone.conf << 'EOF'
+          [gdrive]
+          type = drive
+          scope = drive
+          service_account_file = /tmp/sa.json
+          root_folder_id = 1oBhCg10gzfqIGdukQs1hWfVwqyHZ6Uqd
+          EOF
+          rclone copy review_out/ gdrive: --include "*_qa_under5mb.mp4" --include "*_contact_sheet.jpg" --include "*_qa_report.json" --transfers 4
+          rm -f /tmp/sa.json ~/.config/rclone/rclone.conf
+
+      - name: Upload GitHub Actions backup artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-short-previews-${{ github.run_number }}
+          path: |
+            review_out/*_qa_under5mb.mp4
+            review_out/*_contact_sheet.jpg
+            review_out/*_qa_report.json
+          retention-days: 14

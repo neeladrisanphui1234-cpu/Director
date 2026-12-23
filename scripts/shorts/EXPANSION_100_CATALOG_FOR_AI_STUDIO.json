@@ -1,0 +1,1019 @@
+{
+  "version": "v20",
+  "totalScenes": 100,
+  "pillars": [
+    "GEOPOLITICS_CHOKEPOINTS",
+    "SEMICONDUCTORS_AI_SPACE",
+    "NAVAL_SUBSEA",
+    "AIR_MISSILE_RECON",
+    "COVERT_INTEL_NUCLEAR",
+    "LOGISTICS_ECONOMICS",
+    "HISTORICAL_FLASHPOINTS",
+    "CYBER_ELECTRONIC_WARFARE",
+    "ENERGY_CLIMATE_RESOURCES",
+    "FUTURE_TECH_AUTONOMY"
+  ],
+  "styleLock": "2.5D dark painted 9:16 keyframes (#0b1220 slate shadows, #f5c542 amber highlights) + clean geometric vectors",
+  "scenes": [
+    {
+      "id": "STRAIT_LOCKDOWN_ARC",
+      "pillar": "GEOPOLITICS_CHOKEPOINTS",
+      "archetype": "map",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Narrow maritime choke point with amber exclusion arc & live vessel counter"
+    },
+    {
+      "id": "SUBSEA_FIBER_MAP_CUT",
+      "pillar": "GEOPOLITICS_CHOKEPOINTS",
+      "archetype": "map",
+      "defaultSfx": "static_glitch",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Dual seabed cable trunk map with red fault pulse & reroute latency bar"
+    },
+    {
+      "id": "PIPELINE_VALVE_SHUTOFF",
+      "pillar": "GEOPOLITICS_CHOKEPOINTS",
+      "archetype": "diagram",
+      "defaultSfx": "heavy_clank",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Cross-border pipeline schematic with pressure gauge drop & shutoff stamp"
+    },
+    {
+      "id": "BORDER_RIVER_CROSSING",
+      "pillar": "GEOPOLITICS_CHOKEPOINTS",
+      "archetype": "map",
+      "defaultSfx": "low_drone",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Top-down river bend with dashed control line & bridge range brackets"
+    },
+    {
+      "id": "SANCTIONS_RING_STAMP",
+      "pillar": "GEOPOLITICS_CHOKEPOINTS",
+      "archetype": "editorial",
+      "defaultSfx": "stamp_hit",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Target node surrounded by multi-flag embargo rings & animated stamp"
+    },
+    {
+      "id": "CANAL_CONGESTION_QUEUE",
+      "pillar": "GEOPOLITICS_CHOKEPOINTS",
+      "archetype": "map",
+      "defaultSfx": "naval_horn",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Canal throat map showing queued ship markers & daily trade-loss ticker"
+    },
+    {
+      "id": "EEZ_RADAR_EXCLUSION",
+      "pillar": "GEOPOLITICS_CHOKEPOINTS",
+      "archetype": "map",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Concentric 200nm EEZ boundary sweep with live intercept vectors"
+    },
+    {
+      "id": "ISLAND_AIRSTRIP_BUILD",
+      "pillar": "GEOPOLITICS_CHOKEPOINTS",
+      "archetype": "diagram",
+      "defaultSfx": "construction_pulse",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Before/after runway extension vector over dark ocean plate"
+    },
+    {
+      "id": "REFINERY_FLARE_TELEMETRY",
+      "pillar": "GEOPOLITICS_CHOKEPOINTS",
+      "archetype": "diagram",
+      "defaultSfx": "fire_rumble",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Dark tank farm silhouette with amber heat-index bars & barrel counter"
+    },
+    {
+      "id": "SOVEREIGN_DEBT_GAUGE",
+      "pillar": "GEOPOLITICS_CHOKEPOINTS",
+      "archetype": "chart",
+      "defaultSfx": "tick_fast",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Debt-to-GDP stress dial crossing red threshold with FX delta bar"
+    },
+    {
+      "id": "EUV_MIRROR_BOUNCE_PATH",
+      "pillar": "SEMICONDUCTORS_AI_SPACE",
+      "archetype": "diagram",
+      "defaultSfx": "laser_tick",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Multi-mirror EUV optical zig-zag inside vacuum chamber with nm scale bar"
+    },
+    {
+      "id": "CLEANROOM_WAFER_LIFT",
+      "pillar": "SEMICONDUCTORS_AI_SPACE",
+      "archetype": "diagram",
+      "defaultSfx": "servo_whir",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "300mm wafer grid cross-section with lit yield heatmap & defect counter"
+    },
+    {
+      "id": "HYPERSCALE_GRID_SURGE",
+      "pillar": "SEMICONDUCTORS_AI_SPACE",
+      "archetype": "chart",
+      "defaultSfx": "electric_hum",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Gigawatt load curve spiking past substation capacity line"
+    },
+    {
+      "id": "COOLING_TOWER_THERMAL",
+      "pillar": "SEMICONDUCTORS_AI_SPACE",
+      "archetype": "diagram",
+      "defaultSfx": "steam_hiss",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Dual heat-exchanger telemetry bars comparing water & power draw"
+    },
+    {
+      "id": "ORBITAL_DEBRIS_SHELL",
+      "pillar": "SEMICONDUCTORS_AI_SPACE",
+      "archetype": "orbital",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "LEO shell rings with cascading red fragment vectors & conjunction timer"
+    },
+    {
+      "id": "SAT_CONSTELLATION_MESH",
+      "pillar": "SEMICONDUCTORS_AI_SPACE",
+      "archetype": "orbital",
+      "defaultSfx": "sat_beep",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Low-orbit cross-link mesh snapping around Earth limb"
+    },
+    {
+      "id": "GROUND_STATION_UPLINK",
+      "pillar": "SEMICONDUCTORS_AI_SPACE",
+      "archetype": "orbital",
+      "defaultSfx": "sat_beep",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Dual parabolic dish azimuth arcs locking onto passing orbital track"
+    },
+    {
+      "id": "FIBER_LANDING_VAULT",
+      "pillar": "SEMICONDUCTORS_AI_SPACE",
+      "archetype": "diagram",
+      "defaultSfx": "electric_hum",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Coastal landing station diagram splitting submarine trunk to inland grid"
+    },
+    {
+      "id": "GIGAFACTORY_CELL_FLOW",
+      "pillar": "SEMICONDUCTORS_AI_SPACE",
+      "archetype": "diagram",
+      "defaultSfx": "servo_whir",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Automated battery module flow diagram with GWh output ticker"
+    },
+    {
+      "id": "RARE_EARTH_SMELTER_FLOW",
+      "pillar": "SEMICONDUCTORS_AI_SPACE",
+      "archetype": "map",
+      "defaultSfx": "low_drone",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Mine-to-refinery supply arc highlighting single-country bottleneck %"
+    },
+    {
+      "id": "DIESEL_SUB_THERMOCLINE",
+      "pillar": "NAVAL_SUBSEA",
+      "archetype": "subsea",
+      "defaultSfx": "sonar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Cross-section ocean depth layers showing sub slipping below sound layer"
+    },
+    {
+      "id": "SONAR_CONVERGENCE_ZONE",
+      "pillar": "NAVAL_SUBSEA",
+      "archetype": "subsea",
+      "defaultSfx": "sonar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Bending acoustic ray trace bouncing between surface and thermocline"
+    },
+    {
+      "id": "MISSILE_BOAT_WOLFPACK",
+      "pillar": "NAVAL_SUBSEA",
+      "archetype": "naval",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Three fast attack craft converging on harbor bearing with vector cones"
+    },
+    {
+      "id": "HARBOR_DEPOT_THERMAL_MAP",
+      "pillar": "NAVAL_SUBSEA",
+      "archetype": "naval",
+      "defaultSfx": "explosion_distant",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Night harbor blueprint with circular fuel-tank thermal bloom rings"
+    },
+    {
+      "id": "SEA_MINEFIELD_DRIFT_LANE",
+      "pillar": "NAVAL_SUBSEA",
+      "archetype": "naval",
+      "defaultSfx": "sonar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Narrow swept shipping corridor flanked by pulsing tethered mine grid"
+    },
+    {
+      "id": "ANTISHIP_SEEKER_LOCK",
+      "pillar": "NAVAL_SUBSEA",
+      "archetype": "naval",
+      "defaultSfx": "lock_tone",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Low sea-skimming missile trajectory rising to pop-up terminal lock"
+    },
+    {
+      "id": "DRYDOCK_CARRIER_REFIT",
+      "pillar": "NAVAL_SUBSEA",
+      "archetype": "diagram",
+      "defaultSfx": "heavy_clank",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Overhead drydock timeline grid with reactor/deck maintenance bars"
+    },
+    {
+      "id": "HOVERCRAFT_BEACH_VECTOR",
+      "pillar": "NAVAL_SUBSEA",
+      "archetype": "naval",
+      "defaultSfx": "turbine_whoosh",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Amphibious surf-zone approach arrows with wave-height constraint bar"
+    },
+    {
+      "id": "ACOUSTIC_BUOY_BARRIER",
+      "pillar": "NAVAL_SUBSEA",
+      "archetype": "subsea",
+      "defaultSfx": "sonar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Linear SOSUS-style hydrophone array lighting up contact bearing"
+    },
+    {
+      "id": "ARCTIC_ICEBREAKER_ROUTE",
+      "pillar": "NAVAL_SUBSEA",
+      "archetype": "map",
+      "defaultSfx": "ice_crack",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Polar projection comparing Northern Sea Route vs Suez km counter"
+    },
+    {
+      "id": "NIGHT_AIRLIFT_CORRIDOR",
+      "pillar": "AIR_MISSILE_RECON",
+      "archetype": "map",
+      "defaultSfx": "jet_flyby",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Long-range dashed airlift arc with elapsed flight clock & km ticker"
+    },
+    {
+      "id": "PARATROOPER_DROP_ZONE",
+      "pillar": "AIR_MISSILE_RECON",
+      "archetype": "diagram",
+      "defaultSfx": "wind_rush",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Top-down DZ ellipse with stick-spacing markers & wind-drift arrow"
+    },
+    {
+      "id": "SAT_REVISIT_CLOCK",
+      "pillar": "AIR_MISSILE_RECON",
+      "archetype": "orbital",
+      "defaultSfx": "clock_tick",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Orbital blind-spot gap timer counting down minutes between passes"
+    },
+    {
+      "id": "SAM_AMBUSH_ENVELOPE",
+      "pillar": "AIR_MISSILE_RECON",
+      "archetype": "diagram",
+      "defaultSfx": "lock_tone",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Overlapping radar engagement domes with low-altitude shadow notch"
+    },
+    {
+      "id": "STEALTH_RCS_POLAR",
+      "pillar": "AIR_MISSILE_RECON",
+      "archetype": "chart",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Polar radar cross-section plot comparing legacy jet vs stealth lobe"
+    },
+    {
+      "id": "FLARE_DECOY_SPREAD",
+      "pillar": "AIR_MISSILE_RECON",
+      "archetype": "air",
+      "defaultSfx": "flare_pop",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Geometric IR decoy fan pulling seeker line off primary jet track"
+    },
+    {
+      "id": "BUNKER_BUSTER_DEPTH",
+      "pillar": "AIR_MISSILE_RECON",
+      "archetype": "diagram",
+      "defaultSfx": "heavy_impact",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Vertical concrete/earth stratum diagram with depth penetration ruler"
+    },
+    {
+      "id": "AWACS_ORBIT_BUBBLE",
+      "pillar": "AIR_MISSILE_RECON",
+      "archetype": "map",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Racetrack holding pattern projecting rotating 400km sensor circle"
+    },
+    {
+      "id": "DRONE_SWARM_RELAY_MESH",
+      "pillar": "AIR_MISSILE_RECON",
+      "archetype": "diagram",
+      "defaultSfx": "buzz_soft",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Decentralized mesh links re-routing cleanly around knocked-out node"
+    },
+    {
+      "id": "TANKER_BOOM_TRANSFER",
+      "pillar": "AIR_MISSILE_RECON",
+      "archetype": "air",
+      "defaultSfx": "turbine_whoosh",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Dual silhouette fuel-transfer line with pounds-per-minute gauge"
+    },
+    {
+      "id": "SEISMIC_WAVEFORM_SPIKE",
+      "pillar": "COVERT_INTEL_NUCLEAR",
+      "archetype": "chart",
+      "defaultSfx": "seismic_thump",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Multi-station seismograph trace snapping from quiet baseline to spike"
+    },
+    {
+      "id": "TEST_SHAFT_SEAL_RIG",
+      "pillar": "COVERT_INTEL_NUCLEAR",
+      "archetype": "diagram",
+      "defaultSfx": "heavy_clank",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Underground L-shaft schematic with depth meter & containment plugs"
+    },
+    {
+      "id": "EMBASSY_SWEEP_GRID",
+      "pillar": "COVERT_INTEL_NUCLEAR",
+      "archetype": "diagram",
+      "defaultSfx": "static_glitch",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Floorplan radio-frequency sweep grid lighting up anomalies"
+    },
+    {
+      "id": "BACKCHANNEL_LINK_MAP",
+      "pillar": "COVERT_INTEL_NUCLEAR",
+      "archetype": "map",
+      "defaultSfx": "clock_tick",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Two-capital encrypted relay hopping through neutral third-party node"
+    },
+    {
+      "id": "HOTLINE_SIGNAL_PULSE",
+      "pillar": "COVERT_INTEL_NUCLEAR",
+      "archetype": "diagram",
+      "defaultSfx": "teletype_click",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Direct point-to-point waveform pulse crossing red crisis threshold"
+    },
+    {
+      "id": "WAR_ROOM_STATUS_FLIP",
+      "pillar": "COVERT_INTEL_NUCLEAR",
+      "archetype": "editorial",
+      "defaultSfx": "stamp_hit",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Alert-level flipboard shifting tier with timestamp stamp"
+    },
+    {
+      "id": "CIPHER_TRAFFIC_BURST",
+      "pillar": "COVERT_INTEL_NUCLEAR",
+      "archetype": "chart",
+      "defaultSfx": "teletype_click",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Encrypted burst histogram spiking ahead of surprise launch window"
+    },
+    {
+      "id": "BLACK_TARMAC_ARRIVAL",
+      "pillar": "COVERT_INTEL_NUCLEAR",
+      "archetype": "map",
+      "defaultSfx": "jet_flyby",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Unmarked flight transponder drop-off switching to dashed ghost track"
+    },
+    {
+      "id": "RADAR_BLACKOUT_GAP",
+      "pillar": "COVERT_INTEL_NUCLEAR",
+      "archetype": "diagram",
+      "defaultSfx": "static_glitch",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Rotating sweep beam with darkened terrain-masking wedge"
+    },
+    {
+      "id": "UN_COUNCIL_VOTE_TALLY",
+      "pillar": "COVERT_INTEL_NUCLEAR",
+      "archetype": "chart",
+      "defaultSfx": "stamp_hit",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "15-seat semicircular council vote bar highlighting veto block"
+    },
+    {
+      "id": "PORT_CRANE_QUEUE_MAP",
+      "pillar": "LOGISTICS_ECONOMICS",
+      "archetype": "map",
+      "defaultSfx": "naval_horn",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Anchor-zone ship cluster counter ticking dwell hours upward"
+    },
+    {
+      "id": "RAIL_GAUGE_BREAKPOINT",
+      "pillar": "LOGISTICS_ECONOMICS",
+      "archetype": "diagram",
+      "defaultSfx": "heavy_clank",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Broad-to-standard gauge transfer diagram showing bogie swap delay"
+    },
+    {
+      "id": "CONTAINER_THROUGHPUT_BAR",
+      "pillar": "LOGISTICS_ECONOMICS",
+      "archetype": "chart",
+      "defaultSfx": "tick_fast",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Weekly TEU throughput bars collapsing against baseline target line"
+    },
+    {
+      "id": "WAR_INSURANCE_SPIKE",
+      "pillar": "LOGISTICS_ECONOMICS",
+      "archetype": "chart",
+      "defaultSfx": "tick_fast",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Hull-insurance premium line shooting up from 0.05% to crisis peak"
+    },
+    {
+      "id": "LNG_TANKER_REROUTE",
+      "pillar": "LOGISTICS_ECONOMICS",
+      "archetype": "map",
+      "defaultSfx": "naval_horn",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Cape detour vs strait route showing extra days & fuel cost delta"
+    },
+    {
+      "id": "STRATEGIC_RESERVE_GAUGE",
+      "pillar": "LOGISTICS_ECONOMICS",
+      "archetype": "chart",
+      "defaultSfx": "clock_tick",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Days-of-supply cylinder draining against red critical reserve band"
+    },
+    {
+      "id": "CURRENCY_SLIDE_BOARD",
+      "pillar": "LOGISTICS_ECONOMICS",
+      "archetype": "chart",
+      "defaultSfx": "tick_fast",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Dark ticker board plotting sudden FX depreciation drop"
+    },
+    {
+      "id": "CHIP_LEAD_TIME_COUNTER",
+      "pillar": "LOGISTICS_ECONOMICS",
+      "archetype": "chart",
+      "defaultSfx": "tick_fast",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Order-to-delivery weeks bar stretching from normal to shortage peak"
+    },
+    {
+      "id": "COST_EXCHANGE_RATIO",
+      "pillar": "LOGISTICS_ECONOMICS",
+      "archetype": "chart",
+      "defaultSfx": "stamp_hit",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Asymmetric side-by-side price comparison ($50K vs $3B style)"
+    },
+    {
+      "id": "WARTIME_FACTORY_SHIFT",
+      "pillar": "LOGISTICS_ECONOMICS",
+      "archetype": "diagram",
+      "defaultSfx": "heavy_clank",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Output ramp curve jumping from peacetime line to 3-shift surge"
+    },
+    {
+      "id": "AIRLIFT_BRIDGE_CLOCK",
+      "pillar": "HISTORICAL_FLASHPOINTS",
+      "archetype": "map",
+      "defaultSfx": "jet_flyby",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Shuttle airlift cadence arc tracking tons-per-hour into encircled city"
+    },
+    {
+      "id": "DESERT_PINCER_VECTORS",
+      "pillar": "HISTORICAL_FLASHPOINTS",
+      "archetype": "map",
+      "defaultSfx": "low_drone",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Dual flanking armored arrows closing around fixed ridge defense"
+    },
+    {
+      "id": "MOUNTAIN_PASS_CUTOFF",
+      "pillar": "HISTORICAL_FLASHPOINTS",
+      "archetype": "map",
+      "defaultSfx": "wind_rush",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "High-altitude highway choke point shaded with snowline elevation band"
+    },
+    {
+      "id": "COASTAL_BUNKER_SECTOR",
+      "pillar": "HISTORICAL_FLASHPOINTS",
+      "archetype": "diagram",
+      "defaultSfx": "explosion_distant",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Cross-fire machine-gun arcs sweeping shallow tidal landing zone"
+    },
+    {
+      "id": "NAVAL_BLOCKADE_ARC",
+      "pillar": "HISTORICAL_FLASHPOINTS",
+      "archetype": "naval",
+      "defaultSfx": "naval_horn",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Curved cordon line turning back incoming supply vessel markers"
+    },
+    {
+      "id": "RADAR_CHAIN_OVERLAP",
+      "pillar": "HISTORICAL_FLASHPOINTS",
+      "archetype": "map",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Coastal early-warning station domes forming continuous barrier wall"
+    },
+    {
+      "id": "ARTILLERY_CREEP_GRID",
+      "pillar": "HISTORICAL_FLASHPOINTS",
+      "archetype": "diagram",
+      "defaultSfx": "explosion_distant",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Stepped timed barrage bands walking ahead of dashed infantry line"
+    },
+    {
+      "id": "BORDER_FENCE_STANDOFF",
+      "pillar": "HISTORICAL_FLASHPOINTS",
+      "archetype": "diagram",
+      "defaultSfx": "low_drone",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Top-down double-wire perimeter with sensor posts & watchtower cones"
+    },
+    {
+      "id": "CEASEFIRE_BUFFER_ZONE",
+      "pillar": "HISTORICAL_FLASHPOINTS",
+      "archetype": "map",
+      "defaultSfx": "stamp_hit",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Demilitarized stripe separating two opposing force icons with UN tag"
+    },
+    {
+      "id": "CARRIER_PIVOT_TURN",
+      "pillar": "HISTORICAL_FLASHPOINTS",
+      "archetype": "naval",
+      "defaultSfx": "naval_horn",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Task-force battle group arcing downwind for night launch vector"
+    },
+    {
+      "id": "GPS_SPOOF_DRIFT_RING",
+      "pillar": "CYBER_ELECTRONIC_WARFARE",
+      "archetype": "map",
+      "defaultSfx": "static_glitch",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Ship/aircraft real track splitting cleanly away from false GPS pin"
+    },
+    {
+      "id": "SCADA_GRID_BLACKOUT",
+      "pillar": "CYBER_ELECTRONIC_WARFARE",
+      "archetype": "diagram",
+      "defaultSfx": "electric_hum",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Regional substation mesh tripping sequentially from green to red"
+    },
+    {
+      "id": "BGP_ROUTE_HIJACK",
+      "pillar": "CYBER_ELECTRONIC_WARFARE",
+      "archetype": "map",
+      "defaultSfx": "static_glitch",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Global internet prefix detouring abnormally through rogue ASN node"
+    },
+    {
+      "id": "RADAR_JAMMING_LOBE",
+      "pillar": "CYBER_ELECTRONIC_WARFARE",
+      "archetype": "diagram",
+      "defaultSfx": "static_glitch",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Strobe noise wedge blinding half of a rotating 360-degree radar scope"
+    },
+    {
+      "id": "DDOS_PACKET_FLOOD",
+      "pillar": "CYBER_ELECTRONIC_WARFARE",
+      "archetype": "chart",
+      "defaultSfx": "tick_fast",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Bandwidth spike chart slamming past server capacity redline"
+    },
+    {
+      "id": "ZERO_DAY_EXPLOIT_CHAIN",
+      "pillar": "CYBER_ELECTRONIC_WARFARE",
+      "archetype": "diagram",
+      "defaultSfx": "teletype_click",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Five-stage horizontal lock-bypass chain lighting up sequentially"
+    },
+    {
+      "id": "DRONE_LINK_HIJACK",
+      "pillar": "CYBER_ELECTRONIC_WARFARE",
+      "archetype": "air",
+      "defaultSfx": "buzz_soft",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "RF control beam snapping from operator controller to intercept dish"
+    },
+    {
+      "id": "CELL_TOWER_STINGRAY",
+      "pillar": "CYBER_ELECTRONIC_WARFARE",
+      "archetype": "diagram",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Rogue tower radius pulling nearby handset dot tracks into intercept"
+    },
+    {
+      "id": "REPEATER_TAP_NODE",
+      "pillar": "CYBER_ELECTRONIC_WARFARE",
+      "archetype": "subsea",
+      "defaultSfx": "static_glitch",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Deep-sea optical amplifier split diagram showing passive mirror tap"
+    },
+    {
+      "id": "AIRGAP_BRIDGE_BREACH",
+      "pillar": "CYBER_ELECTRONIC_WARFARE",
+      "archetype": "diagram",
+      "defaultSfx": "teletype_click",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Isolated secure terminal diagram breached via dashed USB transfer arc"
+    },
+    {
+      "id": "LNG_TERMINAL_THROTTLE",
+      "pillar": "ENERGY_CLIMATE_RESOURCES",
+      "archetype": "map",
+      "defaultSfx": "fire_rumble",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Export liquefaction train flow bar dropping during outage window"
+    },
+    {
+      "id": "ENRICHMENT_CASCADE_FLOW",
+      "pillar": "ENERGY_CLIMATE_RESOURCES",
+      "archetype": "diagram",
+      "defaultSfx": "servo_whir",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Centrifuge cascade schematic stepping U-235 purity % meter upward"
+    },
+    {
+      "id": "SOLAR_DESERT_DC_LINE",
+      "pillar": "ENERGY_CLIMATE_RESOURCES",
+      "archetype": "map",
+      "defaultSfx": "electric_hum",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "High-voltage DC trunk carrying desert array output to coastal hubs"
+    },
+    {
+      "id": "HYDRO_DAM_DRAWDOWN",
+      "pillar": "ENERGY_CLIMATE_RESOURCES",
+      "archetype": "diagram",
+      "defaultSfx": "low_drone",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Reservoir cross-section dropping toward minimum turbine intake mark"
+    },
+    {
+      "id": "LITHIUM_BRINE_MAP",
+      "pillar": "ENERGY_CLIMATE_RESOURCES",
+      "archetype": "map",
+      "defaultSfx": "low_drone",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Evaporation pond cluster with extraction-to-cathode export arrow"
+    },
+    {
+      "id": "FERTILIZER_CHOKE_BAR",
+      "pillar": "ENERGY_CLIMATE_RESOURCES",
+      "archetype": "chart",
+      "defaultSfx": "tick_fast",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Global nitrogen/potash supply share bars highlighting export ban drop"
+    },
+    {
+      "id": "OIL_SHOCK_SPIKE_CURVE",
+      "pillar": "ENERGY_CLIMATE_RESOURCES",
+      "archetype": "chart",
+      "defaultSfx": "tick_fast",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Brent crude price line spiking above historical crisis bands"
+    },
+    {
+      "id": "COAL_STOCKPILE_DAYS",
+      "pillar": "ENERGY_CLIMATE_RESOURCES",
+      "archetype": "chart",
+      "defaultSfx": "clock_tick",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Power-plant coal reserve gauge counting days remaining to zero"
+    },
+    {
+      "id": "NEON_GAS_SUPPLY_ARC",
+      "pillar": "ENERGY_CLIMATE_RESOURCES",
+      "archetype": "map",
+      "defaultSfx": "laser_tick",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Purified noble-gas supply link feeding semiconductor fab cluster"
+    },
+    {
+      "id": "DESALINATION_OUTAGE",
+      "pillar": "ENERGY_CLIMATE_RESOURCES",
+      "archetype": "diagram",
+      "defaultSfx": "heavy_clank",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Coastal RO plant flow diagram flashing red potable-water shortfall"
+    },
+    {
+      "id": "HYPERSONIC_GLIDE_ARC",
+      "pillar": "FUTURE_TECH_AUTONOMY",
+      "archetype": "orbital",
+      "defaultSfx": "jet_flyby",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Shallow skip-glide Mach 5+ track ducking under ballistic radar horizon"
+    },
+    {
+      "id": "DIRECTED_ENERGY_BEAM",
+      "pillar": "FUTURE_TECH_AUTONOMY",
+      "archetype": "diagram",
+      "defaultSfx": "laser_tick",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Solid-state laser dwell-time bar melting incoming drone target icon"
+    },
+    {
+      "id": "LOYAL_WINGMAN_SWARM",
+      "pillar": "FUTURE_TECH_AUTONOMY",
+      "archetype": "air",
+      "defaultSfx": "buzz_soft",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Crewed lead jet fanning telemetry links to four autonomous wingmen"
+    },
+    {
+      "id": "MICRO_REACTOR_POD",
+      "pillar": "FUTURE_TECH_AUTONOMY",
+      "archetype": "diagram",
+      "defaultSfx": "electric_hum",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Containerized SMR core diagram feeding remote forward-base grid"
+    },
+    {
+      "id": "SEABED_GLIDER_PATROL",
+      "pillar": "FUTURE_TECH_AUTONOMY",
+      "archetype": "subsea",
+      "defaultSfx": "sonar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Autonomous UUV saw-tooth depth profile cruising silently for months"
+    },
+    {
+      "id": "RAILGUN_CAPACITOR_DUMP",
+      "pillar": "FUTURE_TECH_AUTONOMY",
+      "archetype": "diagram",
+      "defaultSfx": "electric_hum",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Pulsed-power bank discharge meter launching Mach 6 slug arrow"
+    },
+    {
+      "id": "QKD_OPTICAL_LINK",
+      "pillar": "FUTURE_TECH_AUTONOMY",
+      "archetype": "orbital",
+      "defaultSfx": "sat_beep",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Quantum key photon stream snapping red instantly upon eavesdrop tap"
+    },
+    {
+      "id": "AI_TARGET_FUSION_NODE",
+      "pillar": "FUTURE_TECH_AUTONOMY",
+      "archetype": "diagram",
+      "defaultSfx": "radar_ping",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Sat + drone + ground sensor feeds merging into single lock crosshair"
+    },
+    {
+      "id": "MICROWAVE_CUAS_DOME",
+      "pillar": "FUTURE_TECH_AUTONOMY",
+      "archetype": "diagram",
+      "defaultSfx": "static_glitch",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Wide-angle HPM pulse cone dropping grouped swarm blips simultaneously"
+    },
+    {
+      "id": "SPACEPLANE_REENTRY_ARC",
+      "pillar": "FUTURE_TECH_AUTONOMY",
+      "archetype": "orbital",
+      "defaultSfx": "wind_rush",
+      "captionPos": "bottom",
+      "scaleLock": "VECTOR_DIAGRAM_NO_RAW_BRUSHWORK",
+      "polishStatus": "QUEUED_FOR_AI_STUDIO_KEYFRAME_POLISH",
+      "visualNote": "Thermal plasma glide path skimming upper atmosphere toward runway"
+    }
+  ]
+}
