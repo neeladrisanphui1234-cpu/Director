@@ -287,6 +287,14 @@ def main() -> int:
         ("Visual Motion (No Dead Zones)", identical_pairs <= 1, f"min_diff={min_diff}, stuck_pairs={identical_pairs}"),
         ("Bengali Script & Hook Gate", script_ok, f"bn_ratio={bn_ratio:.0%}" + (f" ({'; '.join(script_notes)})" if script_notes else "")),
     ]
+    vo_dur_meta = ((draft or {}).get("_meta") or {}).get("voDurationSec") if draft else None
+    if isinstance(vo_dur_meta, (int, float)) and vo_dur_meta > 0:
+        sync_diff = round(abs(dur - float(vo_dur_meta)), 2)
+        checks.append((
+            "VO/Video Sync Gate",
+            sync_diff <= 2.2,
+            f"video={round(dur, 2)}s vs vo={round(float(vo_dur_meta), 2)}s (diff={sync_diff}s)",
+        ))
     if llm_res.get("status") == "OK":
         try:
             raw_score = llm_res.get("score", 0)

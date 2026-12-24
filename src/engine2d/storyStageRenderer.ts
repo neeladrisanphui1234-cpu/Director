@@ -2032,10 +2032,23 @@ function drawPuppetCharacter(
     ctx.fillStyle = char.hairColor;
     ctx.strokeStyle = INK;
     ctx.lineWidth = INK_W;
+    // Soft rounded back hair silhouette cradling the nape
     ctx.beginPath();
-    ctx.arc(-44, -138, 30, 0, Math.PI * 2);
+    ctx.ellipse(-6, -86, 68, 72, 0, Math.PI * 0.65, Math.PI * 2.15);
     ctx.fill();
     ctx.stroke();
+    // Plush rounded chignon bun + warm floral/gold band
+    ctx.beginPath();
+    ctx.arc(-50, -112, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(-40, -110, 22, Math.PI * 0.68, Math.PI * 1.48);
+    ctx.stroke();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = INK_W;
   }
 
   // Head oval with anime-lite 2-tone cel shadow crescent & thin sunlit rim edge
@@ -2086,6 +2099,15 @@ function drawPuppetCharacter(
     ctx.lineTo(86, -104);
     ctx.lineTo(62, -92);
     ctx.lineTo(-62, -92);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (char.hairStyle === 'bun') {
+    // Soft rounded parted bangs curving smoothly around temples (no flat cap visor)
+    ctx.beginPath();
+    ctx.arc(0, -90, 64, Math.PI * 1.04, Math.PI * 1.96);
+    ctx.quadraticCurveTo(36, -104, 8, -124);
+    ctx.quadraticCurveTo(-24, -106, -64, -82);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -2305,7 +2327,7 @@ function computeActivePropBounds(
   const isChart = prop.kind === 'chart';
   const px = isChart ? 540 : prop.toX !== undefined ? lerp(prop.fromX, prop.toX, travel) : prop.fromX;
   let py = isChart
-    ? 980
+    ? 635
     : prop.toY !== undefined
       ? lerp(prop.fromY, prop.toY, travel)
       : prop.fromY;
@@ -2314,7 +2336,7 @@ function computeActivePropBounds(
     py += easeInOutCubic(localT / Math.max(0.5, durationSec * 0.8)) * 180;
   }
 
-  const s = (isChart ? Math.min(760 / 310, (prop.scale ?? 1.0) * 1.68) : prop.scale ?? 1.0) * spring;
+  const s = (isChart ? Math.min(640 / 310, (prop.scale ?? 1.0) * 1.42) : prop.scale ?? 1.0) * spring;
   let halfW = 110 * s;
   let halfH = 110 * s;
   if (prop.kind === 'scroll') {
@@ -2464,10 +2486,10 @@ function drawAnimatedProp(
 
   const rawPx = isChart ? 540 : prop.toX !== undefined ? lerp(prop.fromX, prop.toX, travel) : prop.fromX;
   const rawPy = isChart
-    ? 980 + Math.sin(tSec * 3.1) * 4
+    ? 635 + Math.sin(tSec * 3.1) * 4
     : (prop.toY !== undefined ? lerp(prop.fromY, prop.toY, travel) : prop.fromY) +
       Math.sin(tSec * 3.1) * 5;
-  const chartScale = isChart ? Math.min(760 / 310, (prop.scale ?? 1.0) * 1.68) : prop.scale ?? 1.0;
+  const chartScale = isChart ? Math.min(640 / 310, (prop.scale ?? 1.0) * 1.42) : prop.scale ?? 1.0;
   const baseScale = chartScale * spring;
   const propHalfW = (prop.kind === 'scroll' ? 152 : prop.kind === 'note' ? 118 : 110) * chartScale;
   const propHalfH = (prop.kind === 'scroll' ? 116 : prop.kind === 'note' ? 124 : 110) * chartScale;
@@ -2738,7 +2760,8 @@ function drawYearBadge(
   const pop = backOut(clamp01(localT / 0.3));
   const sweep = easeOutCubic(clamp01((localT - 0.08) / 0.38));
   ctx.save();
-  ctx.translate(STORY_WIDTH - 156, 152);
+  // Top-left safe zone (left=44, top=120, size=192x68 -> clears right-side Dhaka map label)
+  ctx.translate(44 + 96, 120 + 34);
   ctx.scale(pop, pop);
 
   ctx.fillStyle = '#1e293b';
@@ -2772,16 +2795,19 @@ function drawMapHighlightBanner(
   ctx: CanvasRenderingContext2D,
   highlightLabel: string,
   localT: number,
+  hasYearBadge = false,
 ): void {
   const pop = backOut(clamp01(localT / 0.32));
   const sweep = easeOutCubic(clamp01((localT - 0.1) / 0.42));
+  const startX = hasYearBadge ? 252 : 44;
+  const maxBannerW = STORY_WIDTH - 44 - startX;
   ctx.save();
   ctx.font = '800 28px "Barlow Condensed", "Plus Jakarta Sans", sans-serif';
   const textW = ctx.measureText(highlightLabel).width;
-  const pillW = Math.min(640, textW + 52);
+  const pillW = Math.min(maxBannerW, Math.min(640, textW + 52));
   const pillH = 64;
 
-  ctx.translate(54 + pillW / 2, 152);
+  ctx.translate(startX + pillW / 2, 120 + 34);
   ctx.scale(pop, pop);
 
   ctx.fillStyle = '#f5ecd7';
@@ -2794,15 +2820,15 @@ function drawMapHighlightBanner(
   // Animated brass/amber marker highlighter sweep under highlightLabel
   if (sweep > 0.01) {
     ctx.fillStyle = 'rgba(245, 158, 11, 0.52)';
-    const barW = (textW + 12) * sweep;
-    roundedRect(ctx, -(textW + 12) / 2, 6, barW, 13, 5);
+    const barW = Math.min(pillW - 28, textW + 12) * sweep;
+    roundedRect(ctx, -barW / 2, 6, barW, 13, 5);
     ctx.fill();
   }
 
   ctx.fillStyle = INK;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(highlightLabel, 0, 0);
+  ctx.fillText(highlightLabel, 0, 0, pillW - 32);
   ctx.restore();
 }
 
@@ -3161,12 +3187,12 @@ export function renderStoryStageFrame(
     renderParchmentGrainOverlay(ctx);
   }
 
-  // Optional Vox highlight header banner + top-right heritage brass/ink year pill
-  if (shot.mapOverlay?.highlightLabel) {
-    drawMapHighlightBanner(ctx, shot.mapOverlay.highlightLabel, localT);
-  }
+  // Optional Vox highlight header banner + top-left heritage brass/ink year pill
   if (shot.yearBadge) {
     drawYearBadge(ctx, shot.yearBadge, localT);
+  }
+  if (shot.mapOverlay?.highlightLabel) {
+    drawMapHighlightBanner(ctx, shot.mapOverlay.highlightLabel, localT, Boolean(shot.yearBadge));
   }
 
   // Subtle 100ms white/gold anime impact flash on shot entry when shocked or warning_x triggers

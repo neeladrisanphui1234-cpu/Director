@@ -157,8 +157,8 @@ def llm_call(system: str, user: str, temp: float = 0.5, max_tokens: int = 2048, 
     raise RuntimeError(f"All providers failed. Last error: {last_err}")
 
 
-def extract_pure_bengali(raw: str) -> str:
-    """Keep ONLY the final spoken Bengali block, stripped of inline word-count/English scratchpads and capped for DURATION."""
+def extract_pure_bengali(raw: str, max_words: int | None = None) -> str:
+    """Keep ONLY the final spoken Bengali block, stripped of inline word-count/English scratchpads and capped."""
     # Split inline English reasoning/word-count markers onto separate lines so draft/notes never leak mid-line
     normalized = re.sub(
         r"(?i)\b(?:Count(?:\s+words)?(?:\s+roughly)?|Draft|Final|Script|Output|Option|Attempt|Version|Revised|Note|Let\s+me\b|Add(?:\s+a\s+bit)?|Wait)\b\s*[:\-]?",
@@ -225,25 +225,25 @@ def extract_pure_bengali(raw: str) -> str:
         return ""
 
     text = " ".join(blocks[-1]).strip()
-    max_words = max(12, int(DURATION * 2.6))
+    word_cap = max(8, int(max_words if max_words is not None else max(12, int(DURATION * 2.6))))
 
     # If the model output multiple unlabeled Bengali drafts separated by blank lines, keep the final one
-    if len(blocks) == 1 and len(para_groups) > 1 and len(text.split()) > int(max_words * 1.2):
+    if len(blocks) == 1 and len(para_groups) > 1 and len(text.split()) > int(word_cap * 1.2):
         last_para_text = " ".join(para_groups[-1]).strip()
-        if len(last_para_text.split()) >= max(10, int(DURATION * 1.0)):
+        if len(last_para_text.split()) >= max(6, int(word_cap * 0.45)):
             text = last_para_text
 
     words = text.split()
-    if len(words) > max_words:
-        capped = words[:max_words]
+    if len(words) > word_cap:
+        capped = words[:word_cap]
         cut_idx = -1
         for idx in range(len(capped) - 1, -1, -1):
             if re.search(r"[।?][\"'”’)]*$", capped[idx]):
                 cut_idx = idx
                 break
-        if cut_idx >= max(4, max_words // 3):
+        if cut_idx >= max(4, word_cap // 3):
             capped = capped[: cut_idx + 1]
-        elif cut_idx != -1 and len(" ".join(capped[: cut_idx + 1])) > 30:
+        elif cut_idx != -1 and len(" ".join(capped[: cut_idx + 1])) > 20:
             capped = capped[: cut_idx + 1]
         else:
             capped[-1] = capped[-1].rstrip(",;:-—") + "।"
@@ -318,75 +318,239 @@ def repair_story_timings(spec: dict, target_dur: float) -> dict:
     return spec
 
 
-# 1) Plain-text natural Bengali narration (filtered to pure Bengali only)
-HOOK_DIRECTIONS = {
-    "question": "Open in the very first sentence with a sharp, everyday mystery question nobody thinks to ask.",
-    "contradiction": "Open immediately with an absurd real-life contradiction that makes a scroller pause.",
-    "heist": "Open like a true-crime detective whispering about a real daylight heist or bold deception.",
-    "shocking_number": "Open immediately with one jaw-dropping real number or comparison before explaining why.",
-}
-bn_sys = (
-    "You write warm, conversational Kolkata/West Bengal Bengali narration (cholit bhasha, "
-    "Half Pant History adda style — everyday words like জল, কিন্তু, জানেন তো?). "
-    "Output ONLY the spoken Bengali text. No titles, no markdown, no notes, no English."
-)
-bn_user = (
-    f"Write a crisp {DURATION}-second spoken Bengali story (~{int(DURATION * 2.1)} words) about: {TOPIC}. "
-    f"Hook style ({HOOK_STYLE}): {HOOK_DIRECTIONS.get(HOOK_STYLE, HOOK_DIRECTIONS['question'])} "
-    "End with a curiosity question."
-)
-vo_bn = ""
-for attempt in (1, 2):
-    raw_bn = llm_call(bn_sys, bn_user, temp=0.6 if attempt == 1 else 0.4, max_tokens=1200)
-    vo_bn = extract_pure_bengali(raw_bn)
-    if len(vo_bn) > 30:
-        break
-if len(vo_bn) <= 30:
-    print("ERROR: Failed to extract clean Bengali script.", file=sys.stderr)
-    sys.exit(1)
+def speaker_to_voice(speaker: str) -> str:
+    sp = (speaker or "").strip().lower()
+    if sp in ("ananya", "maya"):
+        return "bn-IN-TanishaaNeural"
+    if sp in ("arjun", "leo"):
+        return "bn-IN-BashkarNeural"
+    return VOICE
 
-# 2) Compact English visual story JSON
+
+def normalize_dual_voice_story(spec: dict) -> tuple[dict, list[str]]:
+    """Enforce alternating dual-voice speaker locks, varied stageSets, clean voLineBn, and matched captionLines."""
+    shots = spec.get("story", {}).get("shots", [])
+    if not shots:
+        raise ValueError("Story JSON missing story.shots")
+
+    stage_cycle = [
+        STAGE_SET,
+        "bengal_river_ghat",
+        "colonial_study",
+        "parchment_map_table",
+        "terracotta_court",
+    ]
+    # Keep deterministic unique cycling starting with STAGE_SET
+    unique_stages: list[str] = []
+    for st in stage_cycle:
+        if st in ALLOWED_STAGE_SETS and st not in unique_stages:
+            unique_stages.append(st)
+
+    vo_lines: list[str] = []
+    seen_sets: set[str] = set()
+    for i, sh in enumerate(shots):
+        raw_sp = str(sh.get("speaker") or "").strip().lower()
+        if raw_sp in ("ananya", "maya"):
+            speaker = "ananya"
+        elif raw_sp in ("arjun", "leo"):
+            speaker = "arjun"
+        else:
+            speaker = "ananya" if i % 2 == 0 else "arjun"
+        sh["speaker"] = speaker
+
+        raw_set = str(sh.get("stageSet") or "").strip()
+        if raw_set not in ALLOWED_STAGE_SETS:
+            raw_set = unique_stages[i % len(unique_stages)]
+        seen_sets.add(raw_set)
+        sh["stageSet"] = raw_set
+
+        # Lock characters speaking flag strictly to the active speaker
+        chars = sh.get("characters")
+        if not isinstance(chars, dict):
+            chars = {}
+        maya_state = dict(chars.get("maya") or {})
+        leo_state = dict(chars.get("leo") or {})
+        maya_state["speaking"] = speaker == "ananya"
+        leo_state["speaking"] = speaker == "arjun"
+        maya_state.setdefault("gesture", "offer" if speaker == "ananya" else "idle")
+        leo_state.setdefault("gesture", "point" if speaker == "arjun" else "idle")
+        maya_state.setdefault("mood", "neutral")
+        leo_state.setdefault("mood", "neutral")
+        maya_state.setdefault("fx", "none")
+        leo_state.setdefault("fx", "none")
+        sh["characters"] = {"maya": maya_state, "leo": leo_state}
+
+        if sh.get("camera") in ("left_closeup", "right_closeup"):
+            sh["focusCharId"] = "maya" if speaker == "ananya" else "leo"
+
+        raw_bn = str(sh.get("voLineBn") or sh.get("voBn") or "").strip()
+        clean_bn = extract_pure_bengali(raw_bn, max_words=14)
+        if len(re.findall(r"[\u0980-\u09FF]", clean_bn)) < 6:
+            raise ValueError(f"Shot {i + 1} missing valid Bengali voLineBn")
+        sh["voLineBn"] = clean_bn
+        vo_lines.append(clean_bn)
+
+        cap_txt = str(sh.get("captionText") or "").strip()
+        if not cap_txt:
+            cap_txt = "Bengal's hidden history unfolds step by step."
+        sh["captionText"] = cap_txt
+
+    # Ensure visual variety if LLM gave every shot the exact same stageSet
+    if len(seen_sets) <= 1 and len(shots) >= 3:
+        for i, sh in enumerate(shots):
+            sh["stageSet"] = unique_stages[i % len(unique_stages)]
+
+    # Rebuild captionLines directly from each shot's captionText
+    spec["captionLines"] = [
+        {
+            "t": float(sh.get("startSec", 0.0)),
+            "dur": float(sh.get("durationSec", 5.0)),
+            "text": sh["captionText"],
+        }
+        for sh in shots
+    ]
+    return spec, vo_lines
+
+
+def concat_shot_mp3s_with_gap(shot_mp3s: list[Path], out_mp3: Path, gap_sec: float = 0.18) -> bool:
+    """Concatenate per-shot MP3s cleanly with a natural silence gap between shots."""
+    if not shot_mp3s:
+        return False
+    if len(shot_mp3s) == 1:
+        out_mp3.write_bytes(shot_mp3s[0].read_bytes())
+        return True
+    cmd = ["ffmpeg", "-y"]
+    for p in shot_mp3s:
+        cmd.extend(["-i", str(p)])
+    n = len(shot_mp3s)
+    filters = []
+    labels = []
+    for i in range(n):
+        if i < n - 1:
+            filters.append(f"[{i}:a]aformat=sample_rates=24000:channel_layouts=mono,apad=pad_dur={gap_sec}[a{i}]")
+        else:
+            filters.append(f"[{i}:a]aformat=sample_rates=24000:channel_layouts=mono[a{i}]")
+        labels.append(f"[a{i}]")
+    filter_complex = ";".join(filters) + ";" + "".join(labels) + f"concat=n={n}:v=0:a=1[out]"
+    cmd.extend(["-filter_complex", filter_complex, "-map", "[out]", "-c:a", "libmp3lame", "-b:a", "128k", str(out_mp3)])
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        return proc.returncode == 0 and out_mp3.exists() and out_mp3.stat().st_size > 1024
+    except Exception as exc:
+        print(f"WARN ffmpeg concat failed: {exc}", file=sys.stderr)
+        return False
+
+
+def lock_timings_to_shot_audio(spec: dict, shot_durs: list[float], gap_sec: float = 0.18, tail_sec: float = 1.2) -> dict:
+    """Lock every shot & captionLines[i] directly to exact real per-shot MP3 durations, hard-capped <= 60s."""
+    shots = spec.get("story", {}).get("shots", [])
+    n = min(len(shots), len(shot_durs))
+    raw_durs = [
+        max(1.2, shot_durs[i] + (gap_sec if i < n - 1 else gap_sec + tail_sec))
+        for i in range(n)
+    ]
+    total_dur = sum(raw_durs)
+    scale = 1.0
+    if total_dur > 60.0:
+        scale = 60.0 / total_dur
+        total_dur = 60.0
+    elif total_dur < 12.0:
+        scale = 12.0 / total_dur
+        total_dur = 12.0
+
+    total_dur = round(total_dur, 2)
+    spec["durationSec"] = total_dur
+
+    cursor = 0.0
+    new_caps = []
+    for i in range(n):
+        sh = shots[i]
+        sh["startSec"] = round(cursor, 2)
+        if i == n - 1:
+            dur = round(max(0.8, total_dur - cursor), 2)
+            spoken_dur = round(max(0.6, dur - tail_sec * scale), 2)
+        else:
+            dur = round(max(0.8, raw_durs[i] * scale), 2)
+            spoken_dur = dur
+        sh["durationSec"] = dur
+        new_caps.append({
+            "t": sh["startSec"],
+            "dur": spoken_dur,
+            "text": str(sh.get("captionText") or ""),
+        })
+        cursor = round(cursor + dur, 2)
+
+    spec["captionLines"] = new_caps
+    end_card = spec.setdefault("story", {}).setdefault("endCard", {})
+    end_card["startSec"] = round(max(total_dur - 2.4, total_dur - tail_sec - 0.8), 2)
+    if not str(end_card.get("question") or "").strip():
+        end_card["question"] = "Would you like Part 2?"
+    if not end_card.get("ctaPills"):
+        end_card["ctaPills"] = ["Like", "Share", "Follow"]
+
+    for cue in spec.get("sfxCues") or []:
+        if isinstance(cue, dict) and "t" in cue:
+            cue["t"] = round(max(0.0, min(total_dur - 0.3, float(cue.get("t") or 0.0))), 2)
+    return spec
+
+
+# 1) Single unified LLM JSON call (1 JSON = 1 truth: dual speakers, varied stageSets, <=14w voLineBn + matched captionText)
+HOOK_DIRECTIONS = {
+    "question": "Shot 1 must open with a sharp, everyday mystery question nobody thinks to ask.",
+    "contradiction": "Shot 1 must open immediately with an absurd real-life contradiction that makes a scroller pause.",
+    "heist": "Shot 1 must open like a true-crime detective whispering about a real daylight heist or bold deception.",
+    "shocking_number": "Shot 1 must open immediately with one jaw-dropping real number or comparison before explaining why.",
+}
+
 json_sys = (
-    f"Return ONLY valid compact JSON (no markdown, no Bengali text). "
-    f"Create a 5-shot {DURATION}s Bengal history StoryReelSpec with fields: "
-    '{"id":"slug","title":"Short Title","topic":"Bengal History","contentRating":"PG-13",'
+    f"Return ONLY valid compact JSON (no markdown, no explanation). "
+    f"Create a 5-shot {DURATION}s Bengal history dialogue Reel between Ananya (female, id='maya') and Arjun (male, id='leo') "
+    f"in warm West Bengal cholit bhasha (Half Pant History adda style — everyday words like জানেন তো, কিন্তু, জল). "
+    'Exact schema: {"id":"slug","title":"Short Title","topic":"Bengal History","contentRating":"PG-13",'
     f'"durationSec":{DURATION}.0,"sceneType":"TICKER_FLASH_CRASH",'
     f'"story":{{"stageSet":"{STAGE_SET}","characters":['
     '{"id":"maya","name":"Ananya","baseX":325,"baseY":1295,"scale":1.04,"facing":1,"skinColor":"#e7b28a","hairColor":"#1e293b","hairStyle":"bun","shirtColor":"#be123c","accentColor":"#f59e0b","pantsColor":"#1e293b","attire":"saree","glasses":false},'
     '{"id":"leo","name":"Arjun","baseX":755,"baseY":1295,"scale":1.04,"facing":-1,"skinColor":"#e7b28a","hairColor":"#27272a","hairStyle":"short","shirtColor":"#1e3a8a","accentColor":"#f59e0b","pantsColor":"#334155","attire":"kurta","glasses":true}],'
-    '"shots":[{"id":"s1","startSec":0.0,"durationSec":6.0,"camera":"wide","yearBadge":"1700",'
+    '"shots":[{"id":"s1","startSec":0.0,"durationSec":6.0,"speaker":"ananya","stageSet":"bengal_river_ghat","camera":"wide","yearBadge":"1700",'
+    '"voLineBn":"একটি ছোট্ট ঝরঝরে বাংলা বাক্য (সর্বোচ্চ ১৪ শব্দ)?",'
+    '"captionText":"Exact concise English translation of THAT voLineBn line.",'
     '"characters":{"maya":{"gesture":"offer","mood":"neutral","speaking":true,"fx":"none"},"leo":{"gesture":"idle","mood":"neutral","speaking":false,"fx":"none"}},'
-    '"prop":{"kind":"scroll","label":"SHORT LABEL","sublabel":"KEY FACT","fromX":545,"fromY":850,"toX":560,"toY":850,"scale":0.95}}],'
-    f'"endCard":{{"startSec":{max(DURATION - 2.5, 10.0):.1f},"question":"Curiosity question?","subtitle":"Follow for Part 2.","ctaPills":["Like","Share","Follow"]}}}},'
-    '"captionLines":[{"t":0.0,"dur":6.0,"text":"Short English subtitle."}],"sfxCues":[{"t":0.1,"tag":"page_turn"}],"actors":[]}. '
-    f'Keep story.stageSet="{STAGE_SET}" (you may vary 1 shot stageSet if helpful) and tailor pacing to hookStyle="{HOOK_STYLE}". '
-    "Use 5 contiguous shots totaling durationSec; include 1 scroll and 1 chart (3 bars, value 1-100). "
-    "Allowed camera: wide|left_closeup|right_closeup|center_pop|prop_zoom. "
-    "Allowed gesture: idle|point|offer|shock|crossed|facepalm. "
-    "Allowed mood: neutral|happy|angry|sad|shocked|smug. "
-    "Allowed sfxCues.tag: page_turn|stamp_thud|coin_clink|soft_whoosh|tea_pour|radar_ping|sonar_ping|sub_drop|missile_launch|intercept|alarm."
+    '"prop":{"kind":"scroll","label":"SHORT ACCURATE TITLE","sublabel":"KEY FACT","fromX":545,"fromY":850,"toX":560,"toY":850,"scale":0.95}}],'
+    f'"endCard":{{"startSec":{max(DURATION - 2.4, 10.0):.1f},"question":"Curiosity question?","subtitle":"Follow for Part 2.","ctaPills":["Like","Share","Follow"]}}}},'
+    '"captionLines":[],"sfxCues":[{"t":0.1,"tag":"page_turn"}],"actors":[]}. '
+    "RULES:\n"
+    f"- Hook style ({HOOK_STYLE}): {HOOK_DIRECTIONS.get(HOOK_STYLE, HOOK_DIRECTIONS['question'])}\n"
+    "- Alternate shot speakers: shot 1 ananya, shot 2 arjun, shot 3 ananya, shot 4 arjun, shot 5 ananya (only active speaker has speaking=true).\n"
+    "- Vary stageSet across shots using: bengal_river_ghat | colonial_study | parchment_map_table | terracotta_court.\n"
+    "- Each shot MUST have voLineBn: 1 crisp spoken Bengali sentence (<= 14 words, pure Bengali script only, NO word counts, NO English).\n"
+    "- Each shot MUST have captionText: concise English translation of THAT exact shot's voLineBn.\n"
+    "- Include 1 scroll and 1 chart (3 bars, value 1-100); double-check historical spelling (e.g. ACHIPUR, RODDA, GOYENDA).\n"
+    "- Allowed camera: wide|left_closeup|right_closeup|center_pop|prop_zoom.\n"
+    "- Allowed gesture: idle|point|offer|shock|crossed|facepalm.\n"
+    "- Allowed mood: neutral|happy|angry|sad|shocked|smug.\n"
+    "- Allowed sfxCues.tag: page_turn|stamp_thud|coin_clink|soft_whoosh|tea_pour|radar_ping|sonar_ping|sub_drop|missile_launch|intercept|alarm."
 )
 
 result = None
-for attempt in (1, 2):
+vo_lines: list[str] = []
+for attempt in (1, 2, 3):
     try:
-        raw = llm_call(json_sys, f"Bengal history topic: {TOPIC}", temp=0.4, max_tokens=4096, json_mode=(attempt == 1))
+        raw = llm_call(json_sys, f"Bengal history topic: {TOPIC}", temp=0.45 if attempt == 1 else 0.35, max_tokens=4096, json_mode=(attempt != 3))
         parsed = parse_json_safe(raw)
-        if parsed.get("story", {}).get("shots"):
-            result = parsed
-            break
+        result, vo_lines = normalize_dual_voice_story(parsed)
+        break
     except Exception as exc:
         print(f"FAIL json attempt {attempt}: {exc}", file=sys.stderr)
-        if len(PROVIDERS) > 1 and attempt == 1:
-            # Rotate failing provider to the back so attempt 2 fails over to the next provider
+        if len(PROVIDERS) > 1:
             PROVIDERS.append(PROVIDERS.pop(0))
 
-if not result:
-    print("ERROR: Failed to parse story JSON.", file=sys.stderr)
+if not result or not vo_lines:
+    print("ERROR: Failed to generate valid dual-voice story JSON.", file=sys.stderr)
     sys.exit(1)
 
+vo_bn = " ".join(vo_lines).strip()
 result["voLanguage"] = "bn-IN"
-result["voVoice"] = VOICE
+result["voVoice"] = "dual:bn-IN-TanishaaNeural+bn-IN-BashkarNeural"
 result["voScriptBn"] = vo_bn
 
 out_dir = Path("2d-drafts")
@@ -398,32 +562,62 @@ stem = f"{ts}_{slug}"
 json_path = out_dir / f"{stem}.json"
 mp3_path = out_dir / f"{stem}_bn.mp3"
 
-# 3) Natural Bengali neural voiceover (free edge-tts, bounded by 45s timeout)
+# 2) Per-shot dual-voice Bengali neural voiceover (edge-tts, 45s timeout) + 0.18s gap ffmpeg concat
 vo_dur = None
+vo_status = None
+shot_durs: list[float] = []
+shot_mp3s: list[Path] = []
+
 try:
     import edge_tts
 
-    async def make_vo():
-        await asyncio.wait_for(
-            edge_tts.Communicate(text=vo_bn, voice=VOICE, rate="+4%").save(str(mp3_path)),
-            timeout=45,
-        )
+    shots_list = result["story"]["shots"]
 
-    asyncio.run(make_vo())
-    vo_status = str(mp3_path) if mp3_path.exists() and mp3_path.stat().st_size > 1024 else None
-    vo_dur = probe_mp3_duration(mp3_path) if vo_status else None
+    async def synth_all_shots() -> None:
+        for idx, sh in enumerate(shots_list):
+            part_mp3 = out_dir / f"_{stem}_shot{idx}.mp3"
+            voice_name = speaker_to_voice(str(sh.get("speaker") or ""))
+            await asyncio.wait_for(
+                edge_tts.Communicate(text=sh["voLineBn"], voice=voice_name, rate="+4%").save(str(part_mp3)),
+                timeout=45,
+            )
+            shot_mp3s.append(part_mp3)
+
+    asyncio.run(synth_all_shots())
+
+    for p in shot_mp3s:
+        d = probe_mp3_duration(p)
+        if not d:
+            raise RuntimeError(f"Could not probe shot MP3 duration: {p}")
+        shot_durs.append(d)
+
+    if concat_shot_mp3s_with_gap(shot_mp3s, mp3_path, gap_sec=0.18):
+        vo_status = str(mp3_path)
+        vo_dur = probe_mp3_duration(mp3_path)
 except Exception as exc:
-    print(f"WARN edge-tts skipped: {exc}", file=sys.stderr)
+    print(f"WARN per-shot edge-tts skipped: {exc}", file=sys.stderr)
     vo_status = None
+    vo_dur = None
+    shot_durs = []
+finally:
+    for p in shot_mp3s:
+        p.unlink(missing_ok=True)
 
-# 4) Auto-repair & align video duration cleanly with real MP3 duration (capped at 60s)
-final_dur = min(60.0, max(12.0, vo_dur + 1.2)) if vo_dur else float(DURATION)
-result = repair_story_timings(result, final_dur)
+# 3) Lock every shot & captionLines[i] directly to exact real shot MP3 durations (or fallback safely)
+if vo_status and len(shot_durs) == len(result["story"]["shots"]):
+    result = lock_timings_to_shot_audio(result, shot_durs, gap_sec=0.18, tail_sec=1.2)
+else:
+    fallback_dur = min(60.0, max(12.0, vo_dur + 1.2)) if vo_dur else float(DURATION)
+    result = repair_story_timings(result, fallback_dur)
+    # Keep line-for-line captionText aligned even on fallback
+    for i, sh in enumerate(result["story"]["shots"]):
+        if i < len(result.get("captionLines", [])):
+            result["captionLines"][i]["text"] = sh["captionText"]
 
 result["_meta"] = {
     "provider": USED_PROVIDER["name"] if USED_PROVIDER else "unknown",
     "model": USED_PROVIDER["model"] if USED_PROVIDER else "unknown",
-    "schemaVersion": "3.5-bengal-backlog",
+    "schemaVersion": "4.0-dual-voice-locked",
     "generatedAtUtc": datetime.now(timezone.utc).isoformat(),
     "topicId": TOPIC_ID,
     "topicInput": TOPIC,
@@ -435,5 +629,5 @@ result["_meta"] = {
 json_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
 print(
     f"OK wrote {json_path} "
-    f"(provider={result['_meta']['provider']}, dur={result['durationSec']}s, vo={vo_status}, bn_len={len(vo_bn)})"
+    f"(provider={result['_meta']['provider']}, dur={result['durationSec']}s, vo_dur={result['_meta']['voDurationSec']}, vo={vo_status})"
 )

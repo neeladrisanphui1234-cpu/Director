@@ -125,15 +125,29 @@ async function renderOne(page, draftPath) {
     '-i', 'pipe:0',
   ];
   if (hasVo) {
+    const droneFilter =
+      '[1:a]aformat=sample_rates=48000:channel_layouts=stereo,' +
+      'silenceremove=start_periods=1:start_threshold=-40dB,asplit=2[vo_main][vo_sc];' +
+      '[2:a][3:a]amix=inputs=2:duration=shortest:normalize=0,' +
+      'lowpass=f=420,volume=0.025,aformat=sample_rates=48000:channel_layouts=stereo[amb];' +
+      '[amb][vo_sc]sidechaincompress=threshold=0.03:ratio=4:attack=30:release=250[amb_ducked];' +
+      '[vo_main][amb_ducked]amix=inputs=2:duration=longest:normalize=0,' +
+      'loudnorm=I=-14:TP=-1.0:LRA=11,apad[aout]';
     ffArgs.push(
       '-i', mp3Candidate,
-      '-af', 'silenceremove=start_periods=1:start_threshold=-40dB,loudnorm=I=-14:TP=-1.0:LRA=11,apad',
+      '-f', 'lavfi', '-t', String(durationSec), '-i', 'sine=frequency=110:sample_rate=48000',
+      '-f', 'lavfi', '-t', String(durationSec), '-i', 'sine=frequency=165:sample_rate=48000',
+      '-filter_complex', droneFilter,
+      '-map', '0:v',
+      '-map', '[aout]',
       '-c:a', 'aac',
       '-b:a', '160k',
       '-ar', '48000',
       '-ac', '2',
       '-shortest',
     );
+  } else {
+    ffArgs.push('-map', '0:v');
   }
   ffArgs.push(
     '-c:v', 'libx264',
