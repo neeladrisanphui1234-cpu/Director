@@ -1,6 +1,3 @@
-Paste this over **everything** inside **`main/.github/workflows/fb_2d_render.yml`**, then click **Commit changes**:
-
-```yaml
 name: FB 2D Reels Render to Drive
 
 on:
@@ -123,5 +120,3 @@ jobs:
             -v
           rm -f /tmp/sa.json
           echo "- **Drive Upload:** Uploaded to \`2D_Assets/Thanda_Cha_Reels\`" >> "$GITHUB_STEP_SUMMARY"
-
-```
