@@ -1,0 +1,182 @@
+[
+  {
+    "id": "rodda-arms-heist-1914",
+    "topic": "How 50 Mauser pistols vanished in broad daylight from Old Kolkata's Rodda & Co.",
+    "hookStyle": "heist",
+    "stageSet": "colonial_study"
+  },
+  {
+    "id": "why-detective-is-goyenda",
+    "topic": "Why a detective is called Goyenda in Bengali — the gritty Old Kolkata origin",
+    "hookStyle": "question",
+    "stageSet": "colonial_study"
+  },
+  {
+    "id": "salt-lake-marsh-miracle",
+    "topic": "How Salt Lake was built by pumping river silt onto a malarial Kolkata marsh",
+    "hookStyle": "contradiction",
+    "stageSet": "parchment_map_table"
+  },
+  {
+    "id": "dhaka-muslin-woven-air",
+    "topic": "Why Dhaka muslin cost 26 times more than British silk in 1700",
+    "hookStyle": "shocking_number",
+    "stageSet": "parchment_map_table"
+  },
+  {
+    "id": "achipur-gunpowder-magazine",
+    "topic": "The hidden brick vault at Achipur where the East India Company hid gunpowder",
+    "hookStyle": "contradiction",
+    "stageSet": "bengal_river_ghat"
+  },
+  {
+    "id": "united-service-club-ban",
+    "topic": "Why Indians weren't allowed inside United Service Club Kolkata — and what sits there now",
+    "hookStyle": "contradiction",
+    "stageSet": "colonial_study"
+  },
+  {
+    "id": "chowringhee-road-name-mystery",
+    "topic": "Why Kolkata's grandest colonial boulevard is named Chowringhee after a rogue yogi",
+    "hookStyle": "question",
+    "stageSet": "parchment_map_table"
+  },
+  {
+    "id": "maratha-ditch-never-fought",
+    "topic": "How Kolkata dug a 5-kilometer Maratha Ditch that never stopped a single Maratha horseman",
+    "hookStyle": "contradiction",
+    "stageSet": "parchment_map_table"
+  },
+  {
+    "id": "great-banyan-no-trunk",
+    "topic": "How Shibpur's 250-year-old Great Banyan survived without its main trunk",
+    "hookStyle": "shocking_number",
+    "stageSet": "bengal_river_ghat"
+  },
+  {
+    "id": "writers-building-secret-rooms",
+    "topic": "Why Writers' Building was built for teenage clerks before ruling half of India",
+    "hookStyle": "question",
+    "stageSet": "colonial_study"
+  },
+  {
+    "id": "bow-barracks-wartime-secret",
+    "topic": "Why red-brick Bow Barracks looks like an army camp hidden behind Central Avenue",
+    "hookStyle": "contradiction",
+    "stageSet": "colonial_study"
+  },
+  {
+    "id": "kolkata-tram-150-years",
+    "topic": "How Kolkata's trams survived 150 years when every other Indian city tore up its tracks",
+    "hookStyle": "shocking_number",
+    "stageSet": "colonial_study"
+  },
+  {
+    "id": "bhawal-sanyasi-impostor-case",
+    "topic": "The ash-covered monk who walked back after 12 years claiming Dhaka's Bhawal estate",
+    "hookStyle": "heist",
+    "stageSet": "terracotta_court"
+  },
+  {
+    "id": "bishnupur-terracotta-without-stone",
+    "topic": "How Bishnupur's kings carved entire epics onto clay when Bengal had no marble",
+    "hookStyle": "contradiction",
+    "stageSet": "terracotta_court"
+  },
+  {
+    "id": "chandannagar-french-hooghly",
+    "topic": "Why a quiet Hooghly river town still flies French heritage 30 km north of Kolkata",
+    "hookStyle": "question",
+    "stageSet": "bengal_river_ghat"
+  },
+  {
+    "id": "armenians-before-job-charnock",
+    "topic": "Why Armenian merchants built churches in Kolkata before the British even landed",
+    "hookStyle": "contradiction",
+    "stageSet": "terracotta_court"
+  },
+  {
+    "id": "shyambazar-five-point-crossing",
+    "topic": "Why Shyambazar's five-point crossing became Old Kolkata's favorite compass landmark",
+    "hookStyle": "question",
+    "stageSet": "parchment_map_table"
+  },
+  {
+    "id": "hooghly-1864-forgotten-cyclone",
+    "topic": "How one 1864 Hooghly cyclone stranded 200 ships in the streets of Kolkata",
+    "hookStyle": "shocking_number",
+    "stageSet": "bengal_river_ghat"
+  },
+  {
+    "id": "kumartuli-clay-guild-story",
+    "topic": "Why Kumartuli's potters still scoop black Hooghly silt from specific tide bends",
+    "hookStyle": "question",
+    "stageSet": "bengal_river_ghat"
+  },
+  {
+    "id": "coffee-house-adda-fortress",
+    "topic": "How a 19th-century Albert Hall became College Street's noiseless revolution room",
+    "hookStyle": "contradiction",
+    "stageSet": "colonial_study"
+  },
+  {
+    "id": "nil-darpan-indigo-revolt",
+    "topic": "How a single stage play about Bengal's blue indigo fields rattled the British court",
+    "hookStyle": "contradiction",
+    "stageSet": "terracotta_court"
+  },
+  {
+    "id": "darjeeling-tea-smuggled-seeds",
+    "topic": "How Robert Fortune smuggled tea plants out of China to spark Bengal's Darjeeling brew",
+    "hookStyle": "heist",
+    "stageSet": "parchment_map_table"
+  },
+  {
+    "id": "howrah-bridge-zero-bolts",
+    "topic": "How 26,500 tons of Howrah Bridge steel were locked together without a single nut or bolt",
+    "hookStyle": "shocking_number",
+    "stageSet": "bengal_river_ghat"
+  },
+  {
+    "id": "maharaja-nandakumar-1775-trial",
+    "topic": "How Kolkata's first Supreme Court hanged a powerful Bengal maharaja over a sealed letter",
+    "hookStyle": "heist",
+    "stageSet": "colonial_study"
+  },
+  {
+    "id": "kalighat-patua-satire-scrolls",
+    "topic": "Why Kalighat's temple scroll painters switched to roasting Kolkata babus on paper",
+    "hookStyle": "contradiction",
+    "stageSet": "terracotta_court"
+  },
+  {
+    "id": "metcalfe-hall-library-vault",
+    "topic": "Why Metcalfe Hall copies the Temple of the Winds right beside Strand Road's mud",
+    "hookStyle": "question",
+    "stageSet": "colonial_study"
+  },
+  {
+    "id": "murshidabad-silk-tariff-twist",
+    "topic": "How 80% import tariffs in London quietly choked Murshidabad's finest silk looms",
+    "hookStyle": "shocking_number",
+    "stageSet": "parchment_map_table"
+  },
+  {
+    "id": "serampore-danish-bengali-press",
+    "topic": "How a tiny Danish colony near Kolkata printed the world's first Bengali newspaper",
+    "hookStyle": "contradiction",
+    "stageSet": "colonial_study"
+  },
+  {
+    "id": "south-park-street-pyramid",
+    "topic": "Why an empty stone pyramid sits inside Kolkata's 1767 South Park Street Cemetery",
+    "hookStyle": "question",
+    "stageSet": "terracotta_court"
+  },
+  {
+    "id": "bandel-portuguese-hooghly-fort",
+    "topic": "How Mughal ships smashed Bandel's river fort yet spared one wooden statue on the Hooghly",
+    "hookStyle": "heist",
+    "stageSet": "bengal_river_ghat"
+  }
+]

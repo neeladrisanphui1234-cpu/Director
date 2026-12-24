@@ -16,18 +16,68 @@ try:
     DURATION = max(12, min(60, int(os.environ.get("REEL_DURATION", "30") or "30")))
 except ValueError:
     DURATION = 30
-VOICE = os.environ.get("BN_VOICE", "bn-IN-BashkarNeural").strip()
+
+DAY_OF_YEAR = datetime.now(timezone.utc).timetuple().tm_yday
+RAW_VOICE = os.environ.get("BN_VOICE", "").strip()
+if not RAW_VOICE or RAW_VOICE.lower() == "auto":
+    VOICE = "bn-IN-BashkarNeural" if (DAY_OF_YEAR % 2 == 0) else "bn-IN-TanishaaNeural"
+else:
+    VOICE = RAW_VOICE
+
+ALLOWED_STAGE_SETS = {
+    "bengal_river_ghat",
+    "terracotta_court",
+    "colonial_study",
+    "parchment_map_table",
+}
+ALLOWED_HOOK_STYLES = {
+    "question",
+    "contradiction",
+    "heist",
+    "shocking_number",
+}
 
 DAILY_TOPICS = [
-    "Why is a Detective called Goyenda in Kolkata history",
-    "The 1914 Rodda Company daylight arms heist in Old Kolkata",
-    "How Salt Lake was built from a marsh in Kolkata",
-    "How Dhaka muslin outsold Europe in 1700",
-    "The hidden story of Achipur gunpowder magazine",
-    "Why Indians Were Not Allowed at United Service Club Kolkata",
+    {"id": "why-detective-is-goyenda", "topic": "Why is a Detective called Goyenda in Kolkata history", "hookStyle": "question", "stageSet": "colonial_study"},
+    {"id": "rodda-arms-heist-1914", "topic": "The 1914 Rodda Company daylight arms heist in Old Kolkata", "hookStyle": "heist", "stageSet": "colonial_study"},
+    {"id": "salt-lake-marsh-miracle", "topic": "How Salt Lake was built from a marsh in Kolkata", "hookStyle": "contradiction", "stageSet": "parchment_map_table"},
+    {"id": "dhaka-muslin-woven-air", "topic": "How Dhaka muslin outsold Europe in 1700", "hookStyle": "shocking_number", "stageSet": "parchment_map_table"},
+    {"id": "achipur-gunpowder-magazine", "topic": "The hidden story of Achipur gunpowder magazine", "hookStyle": "contradiction", "stageSet": "bengal_river_ghat"},
+    {"id": "united-service-club-ban", "topic": "Why Indians Were Not Allowed at United Service Club Kolkata", "hookStyle": "contradiction", "stageSet": "colonial_study"},
 ]
+
+
+def load_topic_backlog() -> list[dict]:
+    backlog_path = Path(__file__).resolve().parent / "thanda_cha_topics.json"
+    if not backlog_path.exists():
+        return DAILY_TOPICS
+    try:
+        data = json.loads(backlog_path.read_text(encoding="utf-8"))
+        valid = [
+            item for item in data
+            if isinstance(item, dict) and str(item.get("topic") or "").strip()
+        ]
+        return valid if valid else DAILY_TOPICS
+    except Exception as exc:
+        print(f"WARN failed to load {backlog_path.name}: {exc}", file=sys.stderr)
+        return DAILY_TOPICS
+
+
+TOPIC_ID = None
+HOOK_STYLE = "question"
+STAGE_SET = "parchment_map_table"
+
 if not TOPIC:
-    TOPIC = DAILY_TOPICS[datetime.now(timezone.utc).timetuple().tm_yday % len(DAILY_TOPICS)]
+    backlog = load_topic_backlog()
+    picked = backlog[DAY_OF_YEAR % len(backlog)]
+    TOPIC = str(picked["topic"]).strip()
+    TOPIC_ID = str(picked.get("id") or "").strip() or None
+    hs = str(picked.get("hookStyle") or "").strip()
+    if hs in ALLOWED_HOOK_STYLES:
+        HOOK_STYLE = hs
+    ss = str(picked.get("stageSet") or "").strip()
+    if ss in ALLOWED_STAGE_SETS:
+        STAGE_SET = ss
 
 PROVIDERS = []
 if os.environ.get("INFERWAY_API_KEY", "").strip():
@@ -269,12 +319,22 @@ def repair_story_timings(spec: dict, target_dur: float) -> dict:
 
 
 # 1) Plain-text natural Bengali narration (filtered to pure Bengali only)
+HOOK_DIRECTIONS = {
+    "question": "Open in the very first sentence with a sharp, everyday mystery question nobody thinks to ask.",
+    "contradiction": "Open immediately with an absurd real-life contradiction that makes a scroller pause.",
+    "heist": "Open like a true-crime detective whispering about a real daylight heist or bold deception.",
+    "shocking_number": "Open immediately with one jaw-dropping real number or comparison before explaining why.",
+}
 bn_sys = (
     "You write warm, conversational Kolkata/West Bengal Bengali narration (cholit bhasha, "
     "Half Pant History adda style — everyday words like জল, কিন্তু, জানেন তো?). "
     "Output ONLY the spoken Bengali text. No titles, no markdown, no notes, no English."
 )
-bn_user = f"Write a crisp {DURATION}-second spoken Bengali story (~{int(DURATION * 2.1)} words) about: {TOPIC}. End with a curiosity question."
+bn_user = (
+    f"Write a crisp {DURATION}-second spoken Bengali story (~{int(DURATION * 2.1)} words) about: {TOPIC}. "
+    f"Hook style ({HOOK_STYLE}): {HOOK_DIRECTIONS.get(HOOK_STYLE, HOOK_DIRECTIONS['question'])} "
+    "End with a curiosity question."
+)
 vo_bn = ""
 for attempt in (1, 2):
     raw_bn = llm_call(bn_sys, bn_user, temp=0.6 if attempt == 1 else 0.4, max_tokens=1200)
@@ -291,14 +351,15 @@ json_sys = (
     f"Create a 5-shot {DURATION}s Bengal history StoryReelSpec with fields: "
     '{"id":"slug","title":"Short Title","topic":"Bengal History","contentRating":"PG-13",'
     f'"durationSec":{DURATION}.0,"sceneType":"TICKER_FLASH_CRASH",'
-    '"story":{"stageSet":"parchment_map_table","characters":['
+    f'"story":{{"stageSet":"{STAGE_SET}","characters":['
     '{"id":"maya","name":"Ananya","baseX":325,"baseY":1295,"scale":1.04,"facing":1,"skinColor":"#e7b28a","hairColor":"#1e293b","hairStyle":"bun","shirtColor":"#be123c","accentColor":"#f59e0b","pantsColor":"#1e293b","attire":"saree","glasses":false},'
     '{"id":"leo","name":"Arjun","baseX":755,"baseY":1295,"scale":1.04,"facing":-1,"skinColor":"#e7b28a","hairColor":"#27272a","hairStyle":"short","shirtColor":"#1e3a8a","accentColor":"#f59e0b","pantsColor":"#334155","attire":"kurta","glasses":true}],'
     '"shots":[{"id":"s1","startSec":0.0,"durationSec":6.0,"camera":"wide","yearBadge":"1700",'
     '"characters":{"maya":{"gesture":"offer","mood":"neutral","speaking":true,"fx":"none"},"leo":{"gesture":"idle","mood":"neutral","speaking":false,"fx":"none"}},'
     '"prop":{"kind":"scroll","label":"SHORT LABEL","sublabel":"KEY FACT","fromX":545,"fromY":850,"toX":560,"toY":850,"scale":0.95}}],'
     f'"endCard":{{"startSec":{max(DURATION - 2.5, 10.0):.1f},"question":"Curiosity question?","subtitle":"Follow for Part 2.","ctaPills":["Like","Share","Follow"]}}}},'
-    '"captionLines":[{"t":0.0,"dur":6.0,"text":"Short English subtitle."}],"sfxCues":[{"t":0.1,"tag":"radar_ping"}],"actors":[]}. '
+    '"captionLines":[{"t":0.0,"dur":6.0,"text":"Short English subtitle."}],"sfxCues":[{"t":0.1,"tag":"page_turn"}],"actors":[]}. '
+    f'Keep story.stageSet="{STAGE_SET}" (you may vary 1 shot stageSet if helpful) and tailor pacing to hookStyle="{HOOK_STYLE}". '
     "Use 5 contiguous shots totaling durationSec; include 1 scroll and 1 chart (3 bars, value 1-100). "
     "Allowed camera: wide|left_closeup|right_closeup|center_pop|prop_zoom. "
     "Allowed gesture: idle|point|offer|shock|crossed|facepalm. "
@@ -362,9 +423,12 @@ result = repair_story_timings(result, final_dur)
 result["_meta"] = {
     "provider": USED_PROVIDER["name"] if USED_PROVIDER else "unknown",
     "model": USED_PROVIDER["model"] if USED_PROVIDER else "unknown",
-    "schemaVersion": "3.4-bengal-resilient",
+    "schemaVersion": "3.5-bengal-backlog",
     "generatedAtUtc": datetime.now(timezone.utc).isoformat(),
+    "topicId": TOPIC_ID,
     "topicInput": TOPIC,
+    "hookStyle": HOOK_STYLE,
+    "stageSet": STAGE_SET,
     "voAudioFile": vo_status,
     "voDurationSec": round(vo_dur, 2) if vo_dur else None,
 }
