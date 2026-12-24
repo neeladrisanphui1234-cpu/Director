@@ -86,6 +86,8 @@ if os.environ.get("INFERWAY_API_KEY", "").strip():
         "url": "https://api.inferway.ai/v1/chat/completions",
         "model": "qwen/qwen4-35b-a3b-uncensored",
         "key": os.environ["INFERWAY_API_KEY"].strip(),
+        "supports_json_mode": True,
+        "timeout": 90,
     })
 if os.environ.get("MALIBU_API_KEY", "").strip():
     PROVIDERS.append({
@@ -93,6 +95,8 @@ if os.environ.get("MALIBU_API_KEY", "").strip():
         "url": "https://api.malibu.tech/v1/chat/completions",
         "model": "glm-5.3-flash-uncensored",
         "key": os.environ["MALIBU_API_KEY"].strip(),
+        "supports_json_mode": True,
+        "timeout": 90,
     })
 
 if not PROVIDERS:
@@ -112,7 +116,7 @@ def _post_provider(prov: dict, system: str, user: str, temp: float, max_tokens: 
             {"role": "user", "content": user},
         ],
     }
-    if json_mode:
+    if json_mode and prov.get("supports_json_mode", True):
         payload["response_format"] = {"type": "json_object"}
     req = urllib.request.Request(
         prov["url"],
@@ -120,18 +124,19 @@ def _post_provider(prov: dict, system: str, user: str, temp: float, max_tokens: 
         headers={
             "Authorization": f"Bearer {prov['key']}",
             "Content-Type": "application/json",
-            "User-Agent": "Director-FB-2D-Worker/3.4",
+            "User-Agent": "Director-FB-2D-Worker/4.1",
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=90) as resp:
+    read_timeout = int(prov.get("timeout", 90))
+    with urllib.request.urlopen(req, timeout=read_timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     msg = data["choices"][0]["message"]
     return (msg.get("content") or msg.get("reasoning_content") or "").strip()
 
 
-def llm_call(system: str, user: str, temp: float = 0.5, max_tokens: int = 2048, json_mode: bool = False) -> str:
-    """Retry with backoff on 429/5xx, then fail over to the next free provider."""
+def llm_call(system: str, user: str, temp: float = 0.5, max_tokens: int = 2200, json_mode: bool = False) -> str:
+    """Retry with backoff on 429/5xx, fall back without response_format on HTTP 400, and fail over across providers."""
     global USED_PROVIDER
     last_err = None
     for prov in PROVIDERS:
@@ -148,6 +153,17 @@ def llm_call(system: str, user: str, temp: float = 0.5, max_tokens: int = 2048, 
             except urllib.error.HTTPError as exc:
                 last_err = exc
                 print(f"WARN {prov['name']} HTTP {exc.code}: {exc.reason}")
+                if exc.code == 400 and json_mode and prov.get("supports_json_mode", True):
+                    # Provider rejected response_format={"type":"json_object"} -> disable and retry immediately without it
+                    prov["supports_json_mode"] = False
+                    try:
+                        out = _post_provider(prov, system, user, temp, max_tokens, False)
+                        if out:
+                            USED_PROVIDER = prov
+                            return out
+                    except Exception as retry_exc:
+                        last_err = retry_exc
+                        print(f"WARN {prov['name']} fallback without json_object failed: {retry_exc}")
                 if exc.code in (401, 402, 403, 404):
                     break  # non-retryable on this provider -> fail over immediately
             except Exception as exc:
@@ -253,12 +269,18 @@ def extract_pure_bengali(raw: str, max_words: int | None = None) -> str:
 
 
 def parse_json_safe(raw: str) -> dict:
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
+    # Tolerant extractor: strip <think>...</think> blocks & markdown fences, slice first '{' to last '}'
+    text = re.sub(r"<think>.*?</think>", "", raw, flags=re.I | re.S)
+    text = re.sub(r"```(?:json)?\s*", "", text, flags=re.I)
+    text = text.replace("```", "").strip()
     s, e = text.find("{"), text.rfind("}")
-    if s != -1 and e != -1:
+    if s != -1 and e != -1 and e >= s:
         text = text[s : e + 1]
-    text = re.sub(r",\s*([}\]])", r"\1", text)
-    return json.loads(text)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        cleaned = re.sub(r",\s*([}\]])", r"\1", text)
+        return json.loads(cleaned)
 
 
 def probe_mp3_duration(path: Path) -> float | None:
@@ -327,11 +349,63 @@ def speaker_to_voice(speaker: str) -> str:
     return VOICE
 
 
-def normalize_dual_voice_story(spec: dict) -> tuple[dict, list[str]]:
-    """Enforce alternating dual-voice speaker locks, varied stageSets, clean voLineBn, and matched captionLines."""
-    shots = spec.get("story", {}).get("shots", [])
-    if not shots:
-        raise ValueError("Story JSON missing story.shots")
+def _extract_shots_list(data: dict) -> list[dict]:
+    if not isinstance(data, dict):
+        return []
+    for cand in (
+        data.get("shots"),
+        (data.get("story") or {}).get("shots") if isinstance(data.get("story"), dict) else None,
+        data.get("scenes"),
+    ):
+        if isinstance(cand, list) and cand:
+            return [item for item in cand if isinstance(item, dict)][:6]
+    return []
+
+
+def normalize_dual_voice_story(data: dict) -> tuple[dict, list[str]]:
+    """Expand flat LLM JSON (shots / story.shots / scenes) into full dual-voice StoryReelSpec."""
+    raw_shots = _extract_shots_list(data)
+    if not raw_shots:
+        raise ValueError("LLM JSON missing shots list under shots, story.shots, or scenes")
+
+    title = str(data.get("title") or TOPIC[:48] or "Bengal History").strip()
+    slug_id = str(data.get("id") or TOPIC_ID or re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:32] or "bengal-story")
+    story_obj = dict(data.get("story")) if isinstance(data.get("story"), dict) else {}
+
+    default_chars = [
+        {
+            "id": "maya",
+            "name": "Ananya",
+            "baseX": 325,
+            "baseY": 1295,
+            "scale": 1.04,
+            "facing": 1,
+            "skinColor": "#e7b28a",
+            "hairColor": "#1e293b",
+            "hairStyle": "bun",
+            "shirtColor": "#be123c",
+            "accentColor": "#f59e0b",
+            "pantsColor": "#1e293b",
+            "attire": "saree",
+            "glasses": False,
+        },
+        {
+            "id": "leo",
+            "name": "Arjun",
+            "baseX": 755,
+            "baseY": 1295,
+            "scale": 1.04,
+            "facing": -1,
+            "skinColor": "#e7b28a",
+            "hairColor": "#27272a",
+            "hairStyle": "short",
+            "shirtColor": "#1e3a8a",
+            "accentColor": "#f59e0b",
+            "pantsColor": "#334155",
+            "attire": "kurta",
+            "glasses": True,
+        },
+    ]
 
     stage_cycle = [
         STAGE_SET,
@@ -340,15 +414,27 @@ def normalize_dual_voice_story(spec: dict) -> tuple[dict, list[str]]:
         "parchment_map_table",
         "terracotta_court",
     ]
-    # Keep deterministic unique cycling starting with STAGE_SET
     unique_stages: list[str] = []
     for st in stage_cycle:
         if st in ALLOWED_STAGE_SETS and st not in unique_stages:
             unique_stages.append(st)
 
+    allowed_cams = {"wide", "left_closeup", "right_closeup", "center_pop", "prop_zoom"}
+    allowed_gestures = {"idle", "point", "offer", "shock", "crossed", "facepalm"}
+    allowed_moods = {"neutral", "happy", "angry", "sad", "shocked", "smug"}
+
     vo_lines: list[str] = []
     seen_sets: set[str] = set()
-    for i, sh in enumerate(shots):
+    normalized_shots: list[dict] = []
+    sfx_cues: list[dict] = []
+    slot_dur = round(float(DURATION) / max(1, len(raw_shots)), 2)
+
+    for i, src in enumerate(raw_shots):
+        sh = dict(src)
+        sh.setdefault("id", f"s{i + 1}")
+        sh["startSec"] = round(float(sh.get("startSec", i * slot_dur)), 2)
+        sh["durationSec"] = round(max(1.2, float(sh.get("durationSec", slot_dur))), 2)
+
         raw_sp = str(sh.get("speaker") or "").strip().lower()
         if raw_sp in ("ananya", "maya"):
             speaker = "ananya"
@@ -364,51 +450,103 @@ def normalize_dual_voice_story(spec: dict) -> tuple[dict, list[str]]:
         seen_sets.add(raw_set)
         sh["stageSet"] = raw_set
 
-        # Lock characters speaking flag strictly to the active speaker
-        chars = sh.get("characters")
-        if not isinstance(chars, dict):
-            chars = {}
+        cam = str(sh.get("camera") or "").strip()
+        if cam not in allowed_cams:
+            cam = "wide" if i == 0 else ("left_closeup" if speaker == "ananya" else "right_closeup")
+        sh["camera"] = cam
+        if cam in ("left_closeup", "right_closeup"):
+            sh["focusCharId"] = "maya" if speaker == "ananya" else "leo"
+
+        # Build or normalize character pose/speaking locks from either top-level or nested characters
+        top_mood = str(sh.get("mood") or "neutral").strip().lower()
+        if top_mood not in allowed_moods:
+            top_mood = "neutral"
+        top_gesture = str(sh.get("gesture") or ("offer" if speaker == "ananya" else "point")).strip().lower()
+        if top_gesture not in allowed_gestures:
+            top_gesture = "offer" if speaker == "ananya" else "point"
+
+        chars = sh.get("characters") if isinstance(sh.get("characters"), dict) else {}
         maya_state = dict(chars.get("maya") or {})
         leo_state = dict(chars.get("leo") or {})
         maya_state["speaking"] = speaker == "ananya"
         leo_state["speaking"] = speaker == "arjun"
-        maya_state.setdefault("gesture", "offer" if speaker == "ananya" else "idle")
-        leo_state.setdefault("gesture", "point" if speaker == "arjun" else "idle")
-        maya_state.setdefault("mood", "neutral")
-        leo_state.setdefault("mood", "neutral")
+        maya_state["gesture"] = maya_state.get("gesture") if maya_state.get("gesture") in allowed_gestures else (top_gesture if speaker == "ananya" else "idle")
+        leo_state["gesture"] = leo_state.get("gesture") if leo_state.get("gesture") in allowed_gestures else (top_gesture if speaker == "arjun" else "idle")
+        maya_state["mood"] = maya_state.get("mood") if maya_state.get("mood") in allowed_moods else (top_mood if speaker == "ananya" else "neutral")
+        leo_state["mood"] = leo_state.get("mood") if leo_state.get("mood") in allowed_moods else (top_mood if speaker == "arjun" else "neutral")
         maya_state.setdefault("fx", "none")
         leo_state.setdefault("fx", "none")
         sh["characters"] = {"maya": maya_state, "leo": leo_state}
 
-        if sh.get("camera") in ("left_closeup", "right_closeup"):
-            sh["focusCharId"] = "maya" if speaker == "ananya" else "leo"
-
-        raw_bn = str(sh.get("voLineBn") or sh.get("voBn") or "").strip()
+        raw_bn = str(sh.get("voLineBn") or sh.get("voBn") or sh.get("bengali") or "").strip()
         clean_bn = extract_pure_bengali(raw_bn, max_words=14)
         if len(re.findall(r"[\u0980-\u09FF]", clean_bn)) < 6:
             raise ValueError(f"Shot {i + 1} missing valid Bengali voLineBn")
         sh["voLineBn"] = clean_bn
         vo_lines.append(clean_bn)
 
-        cap_txt = str(sh.get("captionText") or "").strip()
+        cap_txt = str(sh.get("captionText") or sh.get("caption") or sh.get("english") or "").strip()
         if not cap_txt:
             cap_txt = "Bengal's hidden history unfolds step by step."
         sh["captionText"] = cap_txt
 
+        # Expand compact prop fields with safe-zone coordinates
+        prop = sh.get("prop")
+        if isinstance(prop, dict):
+            kind = str(prop.get("kind") or "scroll").strip()
+            prop["kind"] = kind
+            if kind == "chart":
+                prop.setdefault("fromX", 540)
+                prop.setdefault("fromY", 635)
+                prop.setdefault("toX", 540)
+                prop.setdefault("toY", 635)
+                prop.setdefault("scale", 1.0)
+            else:
+                prop.setdefault("fromX", 545)
+                prop.setdefault("fromY", 850)
+                prop.setdefault("toX", 560)
+                prop.setdefault("toY", 850)
+                prop.setdefault("scale", 0.95)
+            sfx_tag = "stamp_thud" if kind == "chart" else "page_turn"
+        else:
+            sfx_tag = "tea_pour" if i == 0 else "soft_whoosh"
+        sfx_cues.append({"t": round(max(0.1, sh["startSec"] + 0.1), 2), "tag": sfx_tag})
+        normalized_shots.append(sh)
+
     # Ensure visual variety if LLM gave every shot the exact same stageSet
-    if len(seen_sets) <= 1 and len(shots) >= 3:
-        for i, sh in enumerate(shots):
+    if len(seen_sets) <= 1 and len(normalized_shots) >= 3:
+        for i, sh in enumerate(normalized_shots):
             sh["stageSet"] = unique_stages[i % len(unique_stages)]
 
-    # Rebuild captionLines directly from each shot's captionText
-    spec["captionLines"] = [
-        {
-            "t": float(sh.get("startSec", 0.0)),
-            "dur": float(sh.get("durationSec", 5.0)),
-            "text": sh["captionText"],
-        }
-        for sh in shots
-    ]
+    end_q = str(data.get("endQuestion") or (story_obj.get("endCard") or {}).get("question") or "Would you like Part 2?").strip()
+    existing_end = story_obj.get("endCard") if isinstance(story_obj.get("endCard"), dict) else {}
+    end_card = {
+        "startSec": round(max(float(DURATION) - 2.4, 10.0), 2),
+        "question": end_q,
+        "subtitle": str(existing_end.get("subtitle") or "Follow for Part 2."),
+        "ctaPills": existing_end.get("ctaPills") or ["Like", "Share", "Follow"],
+    }
+
+    spec = {
+        "id": slug_id,
+        "title": title,
+        "topic": str(data.get("topic") or "Bengal History"),
+        "contentRating": str(data.get("contentRating") or "PG-13"),
+        "durationSec": float(DURATION),
+        "sceneType": str(data.get("sceneType") or "TICKER_FLASH_CRASH"),
+        "story": {
+            "stageSet": normalized_shots[0]["stageSet"] or STAGE_SET,
+            "characters": story_obj.get("characters") if isinstance(story_obj.get("characters"), list) and story_obj["characters"] else default_chars,
+            "shots": normalized_shots,
+            "endCard": end_card,
+        },
+        "captionLines": [
+            {"t": sh["startSec"], "dur": sh["durationSec"], "text": sh["captionText"]}
+            for sh in normalized_shots
+        ],
+        "sfxCues": data.get("sfxCues") if isinstance(data.get("sfxCues"), list) and data["sfxCues"] else sfx_cues,
+        "actors": data.get("actors") if isinstance(data.get("actors"), list) else [],
+    }
     return spec, vo_lines
 
 
@@ -494,7 +632,7 @@ def lock_timings_to_shot_audio(spec: dict, shot_durs: list[float], gap_sec: floa
     return spec
 
 
-# 1) Single unified LLM JSON call (1 JSON = 1 truth: dual speakers, varied stageSets, <=14w voLineBn + matched captionText)
+# 1) Single unified LLM JSON call — compact flat top-level JSON {"title":"...","shots":[...]} (< 1800 chars)
 HOOK_DIRECTIONS = {
     "question": "Shot 1 must open with a sharp, everyday mystery question nobody thinks to ask.",
     "contradiction": "Shot 1 must open immediately with an absurd real-life contradiction that makes a scroller pause.",
@@ -503,39 +641,30 @@ HOOK_DIRECTIONS = {
 }
 
 json_sys = (
-    f"Return ONLY valid compact JSON (no markdown, no explanation). "
-    f"Create a 5-shot {DURATION}s Bengal history dialogue Reel between Ananya (female, id='maya') and Arjun (male, id='leo') "
-    f"in warm West Bengal cholit bhasha (Half Pant History adda style — everyday words like জানেন তো, কিন্তু, জল). "
-    'Exact schema: {"id":"slug","title":"Short Title","topic":"Bengal History","contentRating":"PG-13",'
-    f'"durationSec":{DURATION}.0,"sceneType":"TICKER_FLASH_CRASH",'
-    f'"story":{{"stageSet":"{STAGE_SET}","characters":['
-    '{"id":"maya","name":"Ananya","baseX":325,"baseY":1295,"scale":1.04,"facing":1,"skinColor":"#e7b28a","hairColor":"#1e293b","hairStyle":"bun","shirtColor":"#be123c","accentColor":"#f59e0b","pantsColor":"#1e293b","attire":"saree","glasses":false},'
-    '{"id":"leo","name":"Arjun","baseX":755,"baseY":1295,"scale":1.04,"facing":-1,"skinColor":"#e7b28a","hairColor":"#27272a","hairStyle":"short","shirtColor":"#1e3a8a","accentColor":"#f59e0b","pantsColor":"#334155","attire":"kurta","glasses":true}],'
-    '"shots":[{"id":"s1","startSec":0.0,"durationSec":6.0,"speaker":"ananya","stageSet":"bengal_river_ghat","camera":"wide","yearBadge":"1700",'
-    '"voLineBn":"একটি ছোট্ট ঝরঝরে বাংলা বাক্য (সর্বোচ্চ ১৪ শব্দ)?",'
-    '"captionText":"Exact concise English translation of THAT voLineBn line.",'
-    '"characters":{"maya":{"gesture":"offer","mood":"neutral","speaking":true,"fx":"none"},"leo":{"gesture":"idle","mood":"neutral","speaking":false,"fx":"none"}},'
-    '"prop":{"kind":"scroll","label":"SHORT ACCURATE TITLE","sublabel":"KEY FACT","fromX":545,"fromY":850,"toX":560,"toY":850,"scale":0.95}}],'
-    f'"endCard":{{"startSec":{max(DURATION - 2.4, 10.0):.1f},"question":"Curiosity question?","subtitle":"Follow for Part 2.","ctaPills":["Like","Share","Follow"]}}}},'
-    '"captionLines":[],"sfxCues":[{"t":0.1,"tag":"page_turn"}],"actors":[]}. '
+    "Return ONLY one compact flat JSON object (no markdown, no <think>, no nested 'story' wrapper). "
+    "Write a crisp 5-6 shot Bengal history dialogue between Ananya (female) and Arjun (male) "
+    "in warm West Bengal cholit bhasha (Half Pant History adda style — everyday words like জানেন তো, কিন্তু, জল). "
+    'Keep output compact (<1800 chars): {"title":"Short Title","endQuestion":"Curiosity question?","shots":['
+    '{"speaker":"ananya","stageSet":"bengal_river_ghat","camera":"wide","yearBadge":"1700","mood":"neutral","gesture":"offer",'
+    '"voLineBn":"একটি ছোট্ট বাংলা বাক্য (সর্বোচ্চ ১৪ শব্দ)?",'
+    '"captionText":"Concise English translation of voLineBn.",'
+    '"prop":{"kind":"scroll","label":"SHORT TITLE","sublabel":"KEY FACT"}}]}. '
     "RULES:\n"
-    f"- Hook style ({HOOK_STYLE}): {HOOK_DIRECTIONS.get(HOOK_STYLE, HOOK_DIRECTIONS['question'])}\n"
-    "- Alternate shot speakers: shot 1 ananya, shot 2 arjun, shot 3 ananya, shot 4 arjun, shot 5 ananya (only active speaker has speaking=true).\n"
-    "- Vary stageSet across shots using: bengal_river_ghat | colonial_study | parchment_map_table | terracotta_court.\n"
-    "- Each shot MUST have voLineBn: 1 crisp spoken Bengali sentence (<= 14 words, pure Bengali script only, NO word counts, NO English).\n"
-    "- Each shot MUST have captionText: concise English translation of THAT exact shot's voLineBn.\n"
-    "- Include 1 scroll and 1 chart (3 bars, value 1-100); double-check historical spelling (e.g. ACHIPUR, RODDA, GOYENDA).\n"
+    f"- Hook ({HOOK_STYLE}): {HOOK_DIRECTIONS.get(HOOK_STYLE, HOOK_DIRECTIONS['question'])}\n"
+    "- 5 or 6 shots max; alternate speaker: ananya, arjun, ananya, arjun, ananya.\n"
+    "- Vary stageSet across shots: bengal_river_ghat | colonial_study | parchment_map_table | terracotta_court.\n"
+    "- Each voLineBn MUST be 1 crisp Bengali sentence (<= 14 words, Bengali script only, NO word counts).\n"
+    "- Each captionText MUST translate THAT exact shot's voLineBn.\n"
+    "- Use 1 scroll and 1 chart (3 bars, value 1-100); spell historical names accurately (ACHIPUR, RODDA, GOYENDA).\n"
     "- Allowed camera: wide|left_closeup|right_closeup|center_pop|prop_zoom.\n"
-    "- Allowed gesture: idle|point|offer|shock|crossed|facepalm.\n"
-    "- Allowed mood: neutral|happy|angry|sad|shocked|smug.\n"
-    "- Allowed sfxCues.tag: page_turn|stamp_thud|coin_clink|soft_whoosh|tea_pour|radar_ping|sonar_ping|sub_drop|missile_launch|intercept|alarm."
+    "- Allowed mood: neutral|happy|angry|sad|shocked|smug; gesture: idle|point|offer|shock|crossed|facepalm."
 )
 
 result = None
 vo_lines: list[str] = []
 for attempt in (1, 2, 3):
     try:
-        raw = llm_call(json_sys, f"Bengal history topic: {TOPIC}", temp=0.45 if attempt == 1 else 0.35, max_tokens=4096, json_mode=(attempt != 3))
+        raw = llm_call(json_sys, f"Bengal history topic: {TOPIC}", temp=0.45 if attempt == 1 else 0.35, max_tokens=2200, json_mode=(attempt != 3))
         parsed = parse_json_safe(raw)
         result, vo_lines = normalize_dual_voice_story(parsed)
         break
