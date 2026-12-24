@@ -102,6 +102,7 @@ def build_providers() -> list[dict[str, Any]]:
             "key": os.environ["INFERWAY_API_KEY"].strip(),
             "timeout": 75,
             "supports_json_mode": True,
+            "backoffs": (0, 4, 12, 25),
         })
     if os.environ.get("MALIBU_API_KEY", "").strip():
         providers.append({
@@ -111,6 +112,7 @@ def build_providers() -> list[dict[str, Any]]:
             "key": os.environ["MALIBU_API_KEY"].strip(),
             "timeout": 90,
             "supports_json_mode": True,
+            "backoffs": (0, 15, 30),
         })
     return providers
 
@@ -155,7 +157,8 @@ def call_llm_with_failover(
 
     last_err: Exception | None = None
     for prov in providers:
-        for attempt, wait_s in enumerate((0, 4, 10), start=1):
+        backoffs = tuple(prov.get("backoffs") or (0, 4, 12, 25))
+        for attempt, wait_s in enumerate(backoffs, start=1):
             if wait_s:
                 print(f"RETRY {prov['name']} attempt {attempt} after {wait_s}s...")
                 time.sleep(wait_s)
@@ -274,44 +277,118 @@ def normalize_beat_script(data: dict[str, Any], topic: str) -> dict[str, Any]:
     return {"title": title, "year": year, "beats": clean_beats}
 
 
+def parse_plain_beat_script(raw: str, topic: str) -> dict[str, Any]:
+    """Parse TITLE / YEAR / pipe-separated plain-text beats without any JSON."""
+    text = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.I | re.S)
+    if "<think>" in text.lower() and "TITLE:" in text.upper():
+        idx_title = text.upper().find("TITLE:")
+        text = text[idx_title:]
+    text = re.sub(r"```[A-Za-z0-9_-]*", "", text)
+    text = text.replace("```", "").strip()
+
+    title = re.sub(r"\s+", " ", topic.strip())[:64]
+    year = "1800"
+    clean_beats: list[dict[str, str]] = []
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        # Strip leading markdown bullets or numbering like "- ", "* ", "1. ", "3) "
+        line = re.sub(r"^(?:[-*•]+|\d+[.)])\s*", "", line).strip()
+        if not line:
+            continue
+
+        m_title = re.match(r"^TITLE\s*:\s*(.+)$", line, flags=re.I)
+        if m_title:
+            cand_title = re.sub(r"\s+", " ", m_title.group(1).strip().strip('"').strip("'"))[:64]
+            if cand_title:
+                title = cand_title
+            continue
+
+        m_year = re.match(r"^YEAR\s*:\s*(.+)$", line, flags=re.I)
+        if m_year:
+            raw_year = m_year.group(1).strip().strip('"').strip("'")
+            m_digits = re.search(r"\b(1[0-9]{3}|20[0-9]{2})\b", raw_year)
+            year = m_digits.group(1) if m_digits else re.sub(r"\s+", " ", raw_year)[:24] or year
+            continue
+
+        if "|" not in line:
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) < 3:
+            continue
+
+        sp_raw = parts[0].lower()
+        if sp_raw in ("ananya", "maya") or "ananya" in sp_raw:
+            speaker = "ananya"
+        elif sp_raw in ("arjun", "leo") or "arjun" in sp_raw:
+            speaker = "arjun"
+        else:
+            speaker = "ananya" if len(clean_beats) % 2 == 0 else "arjun"
+
+        vo_bn = sanitize_bengali_vo(parts[1], max_words=14)
+        if len(re.findall(r"[\u0980-\u09FF]", vo_bn)) < 6:
+            continue
+
+        highlight = re.sub(r"\s+", " ", parts[2]).strip()[:28] or year
+        raw_query = parts[3] if len(parts) >= 4 else ""
+        img_query = re.sub(r"[^A-Za-z0-9\s-]", " ", raw_query)
+        img_query = " ".join(img_query.split()[:6]) or "Kolkata Bengal heritage monument"
+
+        clean_beats.append({
+            "speaker": speaker,
+            "vo_bn": vo_bn,
+            "caption_bn": vo_bn,
+            "highlight": highlight,
+            "image_query": img_query,
+        })
+        if len(clean_beats) >= 6:
+            break
+
+    if len(clean_beats) < 4:
+        raise ValueError(f"Expected >= 4 valid pipe-separated beats, got {len(clean_beats)}")
+
+    return {"title": title, "year": year, "beats": clean_beats}
+
+
 def generate_beat_script(topic: str, providers: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
     sys_prompt = (
-        "Return ONLY one flat compact JSON object (no markdown, no <think>, no nested story wrapper). "
-        "Write a crisp 5-6 beat spoken documentary adda dialogue on Bengal/Old Kolkata history between two curious friends, Ananya and Arjun. "
-        "Write in crisp, natural spoken Kolkata chalit Bangla (modern urban Bengali adda — short punchy sentences using natural connectors like 'আরে', 'ভাবো তো', 'মানে', 'তারপর?'). "
-        'Exact schema: {"title":"short English title","year":"e.g. 1778","beats":['
-        '{"speaker":"ananya|arjun","vo_bn":"max 14 pure Bengali words","caption_bn":"same short Bengali line","highlight":"1 short keyword or year","image_query":"3-5 English words for Wikimedia Commons"}'
-        "]}. "
+        "Output ONLY plain text in the exact line format below. Do NOT output JSON, braces, brackets, markdown fences, or <think> tags.\n"
+        "Write a crisp 6-beat spoken documentary adda dialogue on Bengal/Old Kolkata history between two curious friends, Ananya and Arjun, "
+        "in natural spoken Kolkata chalit Bangla (modern urban Bengali adda — short punchy sentences using everyday connectors like 'আরে', 'ভাবো তো', 'মানে', 'তারপর?').\n"
+        "EXACT OUTPUT FORMAT (8 lines):\n"
+        "TITLE: <short English title>\n"
+        "YEAR: <4-digit year>\n"
+        "ananya | <short natural Kolkata chalit Bangla line, max 14 words> | <1 short highlight keyword or year> | <3-5 English words for Wikimedia Commons>\n"
+        "arjun | <short natural Kolkata chalit Bangla line, max 14 words> | <1 short highlight keyword or year> | <3-5 English words for Wikimedia Commons>\n"
+        "... (6 beat lines total, strictly alternating ananya and arjun)\n\n"
         "STRICT RULES:\n"
-        "- Exactly 5 or 6 beats; alternate speaker ananya / arjun.\n"
-        "- Write like real spoken Kolkata speech, NEVER translated from English word-for-word.\n"
-        "- BANNED phrases/styles: NEVER use stiff openers like 'জানেন তো' or 'আপনারা কি জানেন', NO textbook sadhu-bhasha, NO poetic filler, NO spelling typos.\n"
-        "- vo_bn & caption_bn must contain ONLY pure Bengali script (<= 14 words, no English words, no numbers in brackets or word counts).\n"
-        "- Beat 1 opens with a sharp curiosity hook; final beat ends with an intriguing question.\n"
-        "- image_query: 3-5 clean English visual keywords for Wikimedia Commons photos, paintings, maps, monuments, or engravings (avoid words like 'book', 'scan', 'page', or 'pdf')."
+        "- Beat lines MUST have 4 parts separated by ' | '.\n"
+        "- Spoken lines MUST sound like real Kolkata friends talking, NEVER word-for-word translated English.\n"
+        "- BANNED openers/styles: NEVER write 'জানেন তো' or 'আপনারা কি জানেন', NO sadhu-bhasha, NO poetic filler, NO spelling typos, NO English words or bracketed counts in Bengali lines.\n"
+        "- Line 1 beat opens with a sharp curiosity hook; beat 6 ends with an intriguing question.\n"
+        "- Column 4 Wikimedia query: 3-5 clean English visual keywords for photos, paintings, maps, or monuments (NEVER use 'book', 'scan', 'page', 'archive', or 'pdf')."
     )
     user_prompt = f"Bengal history topic: {topic}"
 
     last_err: Exception | None = None
-    for attempt in (1, 2, 3):
+    for attempt in (1, 2):
         try:
             raw, used_prov = call_llm_with_failover(
                 providers,
                 sys_prompt,
                 user_prompt,
                 temp=0.45 if attempt == 1 else 0.3,
-                max_tokens=2000,
-                json_mode=(attempt != 3),
+                max_tokens=1200,
+                json_mode=False,
             )
-            parsed = parse_json_safe(raw)
-            script = normalize_beat_script(parsed, topic)
+            script = parse_plain_beat_script(raw, topic)
             return script, used_prov
         except Exception as exc:
             last_err = exc
-            print(f"WARN beat script attempt {attempt} failed: {exc}", file=sys.stderr)
-            if len(providers) > 1:
-                providers.append(providers.pop(0))
-    raise RuntimeError(f"Failed to produce valid beat script JSON: {last_err}")
+            print(f"WARN plain beat script attempt {attempt} failed: {exc}", file=sys.stderr)
+    raise RuntimeError(f"Failed to produce valid beat script: {last_err}")
 
 
 def speaker_to_voice(speaker: str) -> str:
