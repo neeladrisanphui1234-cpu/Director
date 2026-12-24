@@ -1,122 +1,93 @@
-name: FB 2D Reels Render to Drive
+name: FB 2D Reels Render (Thanda Cha Lite)
 
 on:
-  workflow_run:
-    workflows: ["FB 2D Reels Draft Worker"]
-    types: [completed]
   workflow_dispatch:
     inputs:
-      draft_json:
-        description: "Optional path like 2d-drafts/foo.json (blank = latest draft)"
+      topic:
+        description: "Optional Bengal history topic (leave blank for default)"
         required: false
-        default: ""
-      fps:
-        description: "Frame rate (30 or 60)"
-        required: false
-        default: "30"
-
-concurrency:
-  group: thanda-cha-render
-  cancel-in-progress: false
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: thanda-cha-lite-render
+  cancel-in-progress: true
+
 jobs:
-  render_and_upload:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+  render_lite:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout ai-studio branch
+        uses: actions/checkout@v4
         with:
           ref: ai-studio
+          path: app
 
-      - uses: actions/setup-node@v4
+      - name: Copy documentary foley WAVs from main (read-only)
+        continue-on-error: true
+        uses: actions/checkout@v4
         with:
-          node-version: "20"
+          ref: main
+          path: main_assets
+          sparse-checkout: |
+            public/assets/sfx/documentary_foley
 
-      - name: Cache Playwright Chromium
-        id: pw-cache
-        uses: actions/cache@v4
+      - name: Attach foley WAVs if present
+        run: |
+          if [ -d "main_assets/public/assets/sfx/documentary_foley" ]; then
+            mkdir -p app/public/assets/sfx/documentary_foley
+            cp -f main_assets/public/assets/sfx/documentary_foley/*.wav app/public/assets/sfx/documentary_foley/ 2>/dev/null || true
+            ls -la app/public/assets/sfx/documentary_foley/
+          else
+            echo "No documentary_foley folder found on main; continuing without SFX."
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-chromium-v1
+          python-version: "3.11"
 
-      - name: Install ffmpeg, rclone, npm deps, and Playwright Chromium
+      - name: Install FFmpeg, Bengali fonts, and Python deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg rclone
-          npm ci --silent || npm install --silent
-          npm install --no-save playwright
-          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
-            npx playwright install --with-deps chromium
-          else
-            npx playwright install-deps chromium
-          fi
+          sudo apt-get install -y -qq ffmpeg fonts-noto-core libraqm-dev
+          pip install --quiet --upgrade pip edge-tts requests Pillow
 
-      - name: Build Vite app
-        run: npm run build
-
-      - name: Render 1080x1920 MP4 with Bengali VO (-14 LUFS)
+      - name: Render Thanda Cha Lite MP4
+        working-directory: app
         env:
-          DRAFT_JSON: ${{ github.event.inputs.draft_json || '' }}
-          RENDER_FPS: ${{ github.event.inputs.fps || '30' }}
+          INFERWAY_API_KEY: ${{ secrets.INFERWAY_API_KEY }}
+          MALIBU_API_KEY: ${{ secrets.MALIBU_API_KEY }}
+          TOPIC_INPUT: ${{ inputs.topic }}
         run: |
-          npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
-          SERVER_PID=$!
-          sleep 4
-          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
-          node scripts/fb_2d_render.mjs
-
-      - name: QA Gate (ffprobe) & Step Summary
-        id: qa
-        run: |
-          MP4=$(ls -1t fb_render_out/*.mp4 | head -n 1 || true)
-          if [ -z "$MP4" ]; then
-            echo "::error::No MP4 found in fb_render_out/"
-            exit 1
+          mkdir -p out
+          if [ -n "$TOPIC_INPUT" ]; then
+            python3 scripts/thanda_cha_lite.py --topic "$TOPIC_INPUT"
+          else
+            python3 scripts/thanda_cha_lite.py
           fi
-          RES=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "$MP4")
-          CODEC=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$MP4")
-          DUR=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$MP4")
-          SIZE_MB=$(du -m "$MP4" | cut -f1)
-          echo "mp4_file=$(basename "$MP4")" >> "$GITHUB_OUTPUT"
-          {
-            echo "### Thanda Cha Render Summary"
-            echo "| File | Resolution | Codec | Duration | Size |"
-            echo "| --- | --- | --- | --- | --- |"
-            echo "| \`$(basename "$MP4")\` | \`$RES\` | \`$CODEC\` | \`${DUR}s\` | \`${SIZE_MB} MB\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
+          ls -lh out/
 
-      - name: Upload MP4 as GitHub Artifact (7-day backup)
+      - name: QA summary (ffprobe)
+        working-directory: app
+        run: |
+          MP4=$(ls -t out/*.mp4 | head -n 1)
+          echo "### Thanda Cha Lite Output" >> "$GITHUB_STEP_SUMMARY"
+          echo "- File: \`$(basename "$MP4")\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Size: $(du -h "$MP4" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          ffprobe -v error -show_entries format=duration:stream=codec_name,codec_type,width,height,r_frame_rate -of default=noprint_wrappers=1 "$MP4" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload MP4 Artifact (7-day backup)
         uses: actions/upload-artifact@v4
         with:
-          name: thanda-cha-mp4
-          path: fb_render_out/*.mp4
+          name: thanda-cha-lite-mp4
+          path: |
+            app/out/*.mp4
+            app/out/*.json
+          if-no-files-found: error
           retention-days: 7
-
-      - name: Upload finished MP4 to Google Drive (2D_Assets/Thanda_Cha_Reels)
-        env:
-          GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SA_JSON }}
-          DRIVE_ROOT_FOLDER_ID: ${{ vars.DRIVE_ROOT_FOLDER_ID || '1r5Dp6F5_nL1xiFJPNaOb3MVm9OKhmXhL' }}
-        run: |
-          if [ -z "$GDRIVE_SA_JSON" ]; then
-            echo "::warning::GDRIVE_SA_JSON secret is empty — skipped Drive upload (MP4 is still in Artifacts)."
-            echo "- **Drive Upload:** Skipped (\`GDRIVE_SA_JSON\` missing)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          mkdir -p ~/.config/rclone
-          printf '%s' "$GDRIVE_SA_JSON" > /tmp/sa.json
-          cat > ~/.config/rclone/rclone.conf << 'EOF'
-          [gdrive]
-          type = drive
-          scope = drive
-          service_account_file = /tmp/sa.json
-          EOF
-          rclone copy fb_render_out/ gdrive:Thanda_Cha_Reels \
-            --drive-root-folder-id "$DRIVE_ROOT_FOLDER_ID" \
-            --include "*.mp4" \
-            -v
-          rm -f /tmp/sa.json
-          echo "- **Drive Upload:** Uploaded to \`2D_Assets/Thanda_Cha_Reels\`" >> "$GITHUB_STEP_SUMMARY"
