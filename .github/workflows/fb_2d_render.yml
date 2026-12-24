@@ -1,147 +1,127 @@
-/**
- * Headless Playwright -> FFmpeg renderer for Thanda Cha 2D Reels (ai-studio).
- * Streams 1080x1920 frames straight into ffmpeg (~200 MB RAM even for long episodes)
- * and muxes the matching pure-Bengali voiceover MP3 normalized to -14 LUFS.
- */
-import { spawn } from 'node:child_process';
-import fs from 'node:fs';
-import path from 'node:path';
-import { chromium } from 'playwright';
+Paste this over **everything** inside **`main/.github/workflows/fb_2d_render.yml`**, then click **Commit changes**:
 
-const DRAFTS_DIR = path.resolve('2d-drafts');
-const OUT_DIR = path.resolve('fb_render_out');
-const WIDTH = 1080;
-const HEIGHT = 1920;
-const FPS = Number(process.env.RENDER_FPS || 30);
-const PREVIEW_URL = process.env.PREVIEW_URL || 'http://127.0.0.1:4173';
-const TARGET_DRAFT = (process.env.DRAFT_JSON || '').trim();
+```yaml
+name: FB 2D Reels Render to Drive
 
-fs.mkdirSync(OUT_DIR, { recursive: true });
+on:
+  workflow_run:
+    workflows: ["FB 2D Reels Draft Worker"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      draft_json:
+        description: "Optional path like 2d-drafts/foo.json (blank = latest draft)"
+        required: false
+        default: ""
+      fps:
+        description: "Frame rate (30 or 60)"
+        required: false
+        default: "30"
 
-function pickDraftJson() {
-  if (TARGET_DRAFT) {
-    const p = path.resolve(TARGET_DRAFT);
-    if (!fs.existsSync(p)) throw new Error(`Draft not found: ${p}`);
-    return p;
-  }
-  const files = fs
-    .readdirSync(DRAFTS_DIR)
-    .filter((f) => f.endsWith('.json'))
-    .sort();
-  if (!files.length) throw new Error(`No draft JSON found in ${DRAFTS_DIR}`);
-  return path.join(DRAFTS_DIR, files[files.length - 1]);
-}
+concurrency:
+  group: thanda-cha-render
+  cancel-in-progress: false
 
-function getAudioDurationSec(mp3Path) {
-  return new Promise((resolve) => {
-    const proc = spawn('ffprobe', [
-      '-v', 'error',
-      '-show_entries', 'format=duration',
-      '-of', 'default=noprint_wrappers=1:nokey=1',
-      mp3Path,
-    ]);
-    let out = '';
-    proc.stdout.on('data', (d) => (out += d.toString()));
-    proc.on('close', () => {
-      const val = parseFloat(out.trim());
-      resolve(Number.isFinite(val) && val > 1 ? val : null);
-    });
-    proc.on('error', () => resolve(null));
-  });
-}
+permissions:
+  contents: read
 
-async function renderOne(page, draftPath) {
-  const raw = JSON.parse(fs.readFileSync(draftPath, 'utf8'));
-  const stem = path.basename(draftPath, '.json');
-  const mp3Candidate =
-    raw._meta?.voAudioFile && fs.existsSync(raw._meta.voAudioFile)
-      ? raw._meta.voAudioFile
-      : path.join(path.dirname(draftPath), `${stem}_bn.mp3`);
-  const hasVo = fs.existsSync(mp3Candidate);
+jobs:
+  render_and_upload:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ai-studio
 
-  let durationSec = Number(raw.durationSec || 30);
-  if (hasVo) {
-    const voDur = await getAudioDurationSec(mp3Candidate);
-    if (voDur) durationSec = Math.max(durationSec, Math.ceil(voDur + 0.5));
-  }
-  const totalFrames = Math.round(durationSec * FPS);
-  const outMp4 = path.join(OUT_DIR, `thanda_cha_${stem}.mp4`);
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
 
-  const ffArgs = [
-    '-y',
-    '-f', 'image2pipe',
-    '-vcodec', 'mjpeg',
-    '-framerate', String(FPS),
-    '-i', 'pipe:0',
-  ];
-  if (hasVo) {
-    ffArgs.push(
-      '-i', mp3Candidate,
-      '-af', 'loudnorm=I=-14:TP=-1.0:LRA=11',
-      '-c:a', 'aac',
-      '-b:a', '160k',
-      '-ar', '48000',
-      '-ac', '2',
-      '-shortest',
-    );
-  }
-  ffArgs.push(
-    '-c:v', 'libx264',
-    '-preset', 'veryfast',
-    '-b:v', '8M',
-    '-maxrate', '10M',
-    '-bufsize', '16M',
-    '-pix_fmt', 'yuv420p',
-    '-movflags', '+faststart',
-    outMp4,
-  );
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-v1
 
-  console.log(`Rendering ${stem}: ${totalFrames} frames @ ${FPS}fps (${durationSec}s, VO=${hasVo})`);
-  const ff = spawn('ffmpeg', ffArgs, { stdio: ['pipe', 'ignore', 'pipe'] });
-  let ffErr = '';
-  ff.stderr.on('data', (d) => (ffErr += d.toString()));
+      - name: Install ffmpeg, rclone, npm deps, and Playwright Chromium
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg rclone
+          npm ci --silent || npm install --silent
+          npm install --no-save playwright
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install-deps chromium
+          fi
 
-  for (let i = 0; i < totalFrames; i++) {
-    const t = i / FPS;
-    const base64 = await page.evaluate(
-      ({ reel, timeSec, w, h }) => {
-        if (!window.__FB_REEL_ENGINE__?.renderFrameAt) {
-          throw new Error('Missing window.__FB_REEL_ENGINE__.renderFrameAt hook');
-        }
-        return window.__FB_REEL_ENGINE__.renderFrameAt(reel, timeSec, w, h);
-      },
-      { reel: raw, timeSec: t, w: WIDTH, h: HEIGHT },
-    );
-    const buf = Buffer.from(base64.replace(/^data:image\/\w+;base64,/, ''), 'base64');
-    if (!ff.stdin.write(buf)) {
-      await new Promise((r) => ff.stdin.once('drain', r));
-    }
-    if (i % (FPS * 5) === 0 || i === totalFrames - 1) {
-      console.log(`  frame ${i + 1}/${totalFrames} (${((i + 1) / totalFrames * 100).toFixed(0)}%)`);
-    }
-  }
-  ff.stdin.end();
+      - name: Build Vite app
+        run: npm run build
 
-  const code = await new Promise((r) => ff.on('close', r));
-  if (code !== 0) {
-    throw new Error(`ffmpeg failed (${code}): ${ffErr.slice(-800)}`);
-  }
-  console.log(`OK wrote ${outMp4}`);
-}
+      - name: Render 1080x1920 MP4 with Bengali VO (-14 LUFS)
+        env:
+          DRAFT_JSON: ${{ github.event.inputs.draft_json || '' }}
+          RENDER_FPS: ${{ github.event.inputs.fps || '30' }}
+        run: |
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
+          SERVER_PID=$!
+          sleep 4
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          node scripts/fb_2d_render.mjs
 
-async function main() {
-  const draftPath = pickDraftJson();
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT } });
-  await page.goto(PREVIEW_URL, { waitUntil: 'networkidle', timeout: 60000 });
-  await page.waitForFunction(() => Boolean(window.__FB_REEL_ENGINE__?.renderFrameAt), {
-    timeout: 30000,
-  });
-  await renderOne(page, draftPath);
-  await browser.close();
-}
+      - name: QA Gate (ffprobe) & Step Summary
+        id: qa
+        run: |
+          MP4=$(ls -1t fb_render_out/*.mp4 | head -n 1 || true)
+          if [ -z "$MP4" ]; then
+            echo "::error::No MP4 found in fb_render_out/"
+            exit 1
+          fi
+          RES=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "$MP4")
+          CODEC=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=nw=1:nk=1 "$MP4")
+          DUR=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$MP4")
+          SIZE_MB=$(du -m "$MP4" | cut -f1)
+          echo "mp4_file=$(basename "$MP4")" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Thanda Cha Render Summary"
+            echo "| File | Resolution | Codec | Duration | Size |"
+            echo "| --- | --- | --- | --- | --- |"
+            echo "| \`$(basename "$MP4")\` | \`$RES\` | \`$CODEC\` | \`${DUR}s\` | \`${SIZE_MB} MB\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+      - name: Upload MP4 as GitHub Artifact (7-day backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: thanda-cha-mp4
+          path: fb_render_out/*.mp4
+          retention-days: 7
+
+      - name: Upload finished MP4 to Google Drive (2D_Assets/Thanda_Cha_Reels)
+        env:
+          GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SA_JSON }}
+          DRIVE_ROOT_FOLDER_ID: ${{ vars.DRIVE_ROOT_FOLDER_ID || '1r5Dp6F5_nL1xiFJPNaOb3MVm9OKhmXhL' }}
+        run: |
+          if [ -z "$GDRIVE_SA_JSON" ]; then
+            echo "::warning::GDRIVE_SA_JSON secret is empty — skipped Drive upload (MP4 is still in Artifacts)."
+            echo "- **Drive Upload:** Skipped (\`GDRIVE_SA_JSON\` missing)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mkdir -p ~/.config/rclone
+          printf '%s' "$GDRIVE_SA_JSON" > /tmp/sa.json
+          cat > ~/.config/rclone/rclone.conf << 'EOF'
+          [gdrive]
+          type = drive
+          scope = drive
+          service_account_file = /tmp/sa.json
+          EOF
+          rclone copy fb_render_out/ gdrive:Thanda_Cha_Reels \
+            --drive-root-folder-id "$DRIVE_ROOT_FOLDER_ID" \
+            --include "*.mp4" \
+            -v
+          rm -f /tmp/sa.json
+          echo "- **Drive Upload:** Uploaded to \`2D_Assets/Thanda_Cha_Reels\`" >> "$GITHUB_STEP_SUMMARY"
+
+```
