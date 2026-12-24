@@ -1,0 +1,284 @@
+{
+  "id": "bengal-temple-legacy",
+  "title": "Bengal Temple Legacy",
+  "topic": "Bengal History",
+  "contentRating": "PG-13",
+  "durationSec": 30.0,
+  "sceneType": "TICKER_FLASH_CRASH",
+  "story": {
+    "stageSet": "parchment_map_table",
+    "characters": [
+      {
+        "id": "maya",
+        "name": "Ananya",
+        "baseX": 325,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": 1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#1e293b",
+        "hairStyle": "bun",
+        "shirtColor": "#be123c",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#1e293b",
+        "attire": "saree",
+        "glasses": false
+      },
+      {
+        "id": "leo",
+        "name": "Arjun",
+        "baseX": 755,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": -1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#27272a",
+        "hairStyle": "short",
+        "shirtColor": "#1e3a8a",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#334155",
+        "attire": "kurta",
+        "glasses": true
+      }
+    ],
+    "shots": [
+      {
+        "id": "s1",
+        "startSec": 0.0,
+        "durationSec": 6.0,
+        "camera": "wide",
+        "yearBadge": "800",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "neutral",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "PALA ERA",
+          "sublabel": "SOMPURA 799 CE",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s2",
+        "startSec": 6.0,
+        "durationSec": 6.0,
+        "camera": "left_closeup",
+        "yearBadge": "1600",
+        "characters": {
+          "maya": {
+            "gesture": "point",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "chart",
+          "label": "TERRACOTTA HUBS",
+          "sublabel": "3 TEMPLE REGIONS",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95,
+          "bars": [
+            {
+              "label": "Bishnupur",
+              "value": 0.9
+            },
+            {
+              "label": "Krishnanagar",
+              "value": 0.7
+            },
+            {
+              "label": "Natore",
+              "value": 0.5
+            }
+          ]
+        }
+      },
+      {
+        "id": "s3",
+        "startSec": 12.0,
+        "durationSec": 6.0,
+        "camera": "right_closeup",
+        "yearBadge": "1600",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "point",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "RASMANCHA",
+          "sublabel": "BRICK & CLAY",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s4",
+        "startSec": 18.0,
+        "durationSec": 6.0,
+        "camera": "center_pop",
+        "yearBadge": "1750",
+        "characters": {
+          "maya": {
+            "gesture": "shock",
+            "mood": "shocked",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "crossed",
+            "mood": "smug",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "FOLK TALES",
+          "sublabel": "SONG & CLOTH",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s5",
+        "startSec": 24.0,
+        "durationSec": 6.0,
+        "camera": "prop_zoom",
+        "yearBadge": "1800",
+        "characters": {
+          "maya": {
+            "gesture": "idle",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "happy",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "LIVING HERITAGE",
+          "sublabel": "STILL STANDING",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      }
+    ],
+    "endCard": {
+      "startSec": 27.5,
+      "question": "Which Bengal temple would you visit?",
+      "subtitle": "Follow for Part 2.",
+      "ctaPills": [
+        "Like",
+        "Share",
+        "Follow"
+      ]
+    }
+  },
+  "captionLines": [
+    {
+      "t": 0.0,
+      "dur": 6.0,
+      "text": "In the 800s, Pala kings raised grand stone viharas."
+    },
+    {
+      "t": 6.0,
+      "dur": 6.0,
+      "text": "By the 1600s, terracotta temples bloomed across Bengal."
+    },
+    {
+      "t": 12.0,
+      "dur": 6.0,
+      "text": "Bishnupur's Rasmancha blended brick and clay artistry."
+    },
+    {
+      "t": 18.0,
+      "dur": 6.0,
+      "text": "Temple tales spread through song, cloth, and dance."
+    },
+    {
+      "t": 24.0,
+      "dur": 6.0,
+      "text": "These temples still stand as living heritage."
+    }
+  ],
+  "sfxCues": [
+    {
+      "t": 0.1,
+      "tag": "radar_ping"
+    },
+    {
+      "t": 6.0,
+      "tag": "sonar_ping"
+    },
+    {
+      "t": 18.0,
+      "tag": "sub_drop"
+    },
+    {
+      "t": 24.0,
+      "tag": "intercept"
+    }
+  ],
+  "actors": [],
+  "voLanguage": "bn-IN",
+  "voVoice": "bn-IN-BashkarNeural",
+  "voScriptBn": "কালীঘাটের পুজোয় একবার দেখলাম, এক বুড়োমশাই সারাদিন মন্দিরের সিঁড়িতে বসে ছিলেন। জিজ্ঞেস করলাম, বাবা, পুজো হচ্ছে না দেখছেন? হেসে বললেন, ওই তো দেখছি। ভিতরে দেবতা, বাইরে ভক্ত — দুই জায়গায়同じ একটা জিনিস, চাওয়া। জানেন তো, আশা কখন সবচেয়ে জোরে ফুটবে? Let me count words roughly: কালীঘাটের(1) পুজোয়(2) একবার(3) দেখলাম(4) এক(5) বুড়োমশাই(6) সারাদিন(7) মন্দিরের(8) সিঁড়িতে(9) বসে(10) ছিলেন(11) জিজ্ঞেস(12) করলাম(13) বাবা(14) পুজো(15) হচ্ছে(16) না(17) দেখছেন(18) হেসে(19) বললেন(20) ওই(21) তো(22) দেখছি(23) ভিতরে(24) দেবতা(25) বাইরে(26) ভক্ত(27) দুই(28) জায়গায়(29) এক(30) জিনিস(31) চাওয়া(32) জানেন(33) তো(34) আশা(35) কখন(36) সবচেয়ে(37) জোরে(38) ফুটবে(39) কালীঘাটের সিঁড়িতে একদিন দেখলাম, এক বুড়োমশাই সারাদিন বসে আছেন। ঘণ্টা বাজছে, ভিতরে ঢোল, aber তিনি চুপ। জিজ্ঞেস করলাম, বাবা, পুজো দেখছেন না? হেসে বললেন, ওই তো দেখছি। ভিতরে থাকুর, বাইরে ভক্ত — দুজনের কাজ একটাই, চাওয়া। তারপর বললেন, আমার মা চুপিসারে সত্তর বছর রান্না করেছেন, একবারও কাঁদেননি। জানেন তো, নীরব চাওয়াটা ঈশ্বর কোথায় রাখেন? কালীঘাটের সিঁড়িতে একদিন দেখলাম, বুড়োমশাই সারাদিন বসে। ঘণ্টা বাজছে, ঢোল বাজছে, কিন্তু তিনি চুপ। জিজ্ঞেস করলাম, বাবা, পুজো দেখছেন না? হেসে বললেন, ওই তো দেখছি। ভিতরে থাকুর, বাইরে ভক্ত, দুজনেরই কাজ একটাই — চাওয়া। বললেন, আমার মা সত্তর বছর চুপিসারে রান্না করে গেছেন, একবার কাঁদেননি। জানেন তো, এই নীরব চাওয়াটা ঈশ্বর কোথায় রাখেন? Count: কালীঘাটের1 সিঁড়িতে2 একদিন3 দেখলাম4 বুড়োমশাই5 সারাদিন6 বসে7 ঘণ্টা8 বাজছে9 ঢোল10 বাজছে11 কিন্তু12 তিনি13 চুপ14 জিজ্ঞেস15 করলাম16 বাবা17 পুজো18 দেখছেন19 না20 হেসে21 বললেন22 ওই23 তো24 দেখছি25 ভিতরে26 থাকুর27 বাইরে28 ভক্ত29 দুজনেরই30 কাজ31 একটাই32 চাওয়া33 বললেন34 আমার35 মা36 সত্তর37 বছর38 চুপিসারে39 রান্না40 করে41 গেছেন42 একবার43 কাঁদেননি44 জানেন45 তো46 এই47 নীরব48 চাওয়াটা49 ঈশ্বর50 কোথায়51 রাখেন52 Add: \"পাশে থালায় ভেজানো জল, গোলাপের গন্ধ, ai...\" Let's insert: \"পাশেই তামার থালায় ভেজানো জল, গোলাপের গন্ধ ভেসে আসছে।",
+  "_meta": {
+    "provider": "inferway-qwen4",
+    "model": "qwen/qwen4-35b-a3b-uncensored",
+    "schemaVersion": "3.4-bengal-resilient",
+    "generatedAtUtc": "2026-12-24T07:45:56.090334+00:00",
+    "topicInput": "temple",
+    "voAudioFile": "2d-drafts/20261224_074511_temple_bn.mp3",
+    "voDurationSec": null
+  }
+}
