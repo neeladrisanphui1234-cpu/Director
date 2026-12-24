@@ -1,0 +1,306 @@
+{
+  "id": "achipur-gunpowder-magazine",
+  "title": "Achipur's Powder Secret",
+  "topic": "Bengal History",
+  "contentRating": "PG-13",
+  "durationSec": 30.0,
+  "sceneType": "TICKER_FLASH_CRASH",
+  "story": {
+    "stageSet": "parchment_map_table",
+    "characters": [
+      {
+        "id": "maya",
+        "name": "Ananya",
+        "baseX": 325,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": 1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#1e293b",
+        "hairStyle": "bun",
+        "shirtColor": "#be123c",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#1e293b",
+        "attire": "saree",
+        "glasses": false
+      },
+      {
+        "id": "leo",
+        "name": "Arjun",
+        "baseX": 755,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": -1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#27272a",
+        "hairStyle": "short",
+        "shirtColor": "#1e3a8a",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#334155",
+        "attire": "kurta",
+        "glasses": true
+      }
+    ],
+    "shots": [
+      {
+        "id": "s1",
+        "startSec": 0.0,
+        "durationSec": 6.0,
+        "camera": "wide",
+        "yearBadge": "1757",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "neutral",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "ACHIPOOR, HOOGHLY",
+          "sublabel": "RIVER STORES",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s2",
+        "startSec": 6.0,
+        "durationSec": 6.0,
+        "camera": "left_closeup",
+        "yearBadge": "1770",
+        "characters": {
+          "maya": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "point",
+            "mood": "smug",
+            "speaking": true,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "SALTPETRE LEVIES",
+          "sublabel": "COMPANY ARSENALS",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s3",
+        "startSec": 12.0,
+        "durationSec": 6.0,
+        "camera": "prop_zoom",
+        "yearBadge": "1800",
+        "characters": {
+          "maya": {
+            "gesture": "point",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "chart",
+          "label": "POWDER MIX",
+          "sublabel": "SHARE BY WEIGHT",
+          "bars": [
+            {
+              "label": "Saltpetre",
+              "value": 75
+            },
+            {
+              "label": "Charcoal",
+              "value": 15
+            },
+            {
+              "label": "Sulphur",
+              "value": 10
+            }
+          ],
+          "fromX": 540,
+          "fromY": 830,
+          "toX": 555,
+          "toY": 830,
+          "scale": 1.05
+        }
+      },
+      {
+        "id": "s4",
+        "startSec": 18.0,
+        "durationSec": 6.0,
+        "camera": "right_closeup",
+        "yearBadge": "1857",
+        "characters": {
+          "maya": {
+            "gesture": "idle",
+            "mood": "shocked",
+            "speaking": false,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "shock",
+            "mood": "shocked",
+            "speaking": true,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "LOW BRICK VAULTS",
+          "sublabel": "MAPS SAID LITTLE",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s5",
+        "startSec": 24.0,
+        "durationSec": 6.0,
+        "camera": "center_pop",
+        "yearBadge": "Today",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "happy",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "chart",
+          "label": "ACHIPOOR TODAY",
+          "sublabel": "MEMORY vs REMNANTS",
+          "bars": [
+            {
+              "label": "River memory",
+              "value": 90
+            },
+            {
+              "label": "Physical remains",
+              "value": 25
+            },
+            {
+              "label": "Living tradition",
+              "value": 70
+            }
+          ],
+          "fromX": 540,
+          "fromY": 830,
+          "toX": 555,
+          "toY": 830,
+          "scale": 1.05
+        }
+      }
+    ],
+    "endCard": {
+      "startSec": 27.5,
+      "question": "Which Bengal site should we uncover next?",
+      "subtitle": "Follow for Part 2.",
+      "ctaPills": [
+        "Like",
+        "Share",
+        "Follow"
+      ]
+    }
+  },
+  "captionLines": [
+    {
+      "t": 0.0,
+      "dur": 6.0,
+      "text": "A quiet bend of the Hooghly hid Bengal's powder store."
+    },
+    {
+      "t": 6.0,
+      "dur": 6.0,
+      "text": "Saltpetre from Bengal's soil fed the Company's artillery."
+    },
+    {
+      "t": 12.0,
+      "dur": 6.0,
+      "text": "The classic mix: saltpetre, charcoal and sulphur."
+    },
+    {
+      "t": 18.0,
+      "dur": 6.0,
+      "text": "Low brick vaults, thick walls, and maps that said little."
+    },
+    {
+      "t": 24.0,
+      "dur": 6.0,
+      "text": "Achipur's magazine is gone, but its river memory remains."
+    }
+  ],
+  "sfxCues": [
+    {
+      "t": 0.1,
+      "tag": "page_turn"
+    },
+    {
+      "t": 6.0,
+      "tag": "soft_whoosh"
+    },
+    {
+      "t": 12.0,
+      "tag": "stamp_thud"
+    },
+    {
+      "t": 18.0,
+      "tag": "alarm"
+    },
+    {
+      "t": 24.0,
+      "tag": "sub_drop"
+    },
+    {
+      "t": 27.5,
+      "tag": "tea_pour"
+    }
+  ],
+  "actors": [],
+  "voLanguage": "bn-IN",
+  "voVoice": "bn-IN-BashkarNeural",
+  "voScriptBn": "আচিপুরের সরু গলি পেরিয়ে হঠাৎ একটা পুরনো দরজা—গুদাম! জানেন তো, ইংরেজরা এখানে কোম্পানির বন্দুকের বারুদ জমাতেন। নদীর জল, কাঁকড়ার রাস্তা, তার আড়ালে চুপচাপ বারুদ ভরা। ঝড়ের রাতে মাটির দেয়াল কাঁপত, কিন্তু পাশের বাশবাগানে কেউ টের পায় না। আজ ইট-কাঠ পুড়ে গেছে, শুধু নাম রয়ে গেছে আচিপুর। বলুন তো, ওই গুদামে ফিরে গেলে প্রথমে কী দেখতেন?",
+  "_meta": {
+    "provider": "inferway-qwen4",
+    "model": "qwen/qwen4-35b-a3b-uncensored",
+    "schemaVersion": "3.4-bengal-resilient",
+    "generatedAtUtc": "2026-12-24T08:04:25.185632+00:00",
+    "topicInput": "The hidden story of Achipur gunpowder magazine",
+    "voAudioFile": "2d-drafts/20261224_080420_the-hidden-story-of-achipur-gunp_bn.mp3",
+    "voDurationSec": null
+  }
+}
