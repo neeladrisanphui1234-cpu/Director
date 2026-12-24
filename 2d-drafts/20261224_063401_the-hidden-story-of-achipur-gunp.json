@@ -1,0 +1,291 @@
+{
+  "id": "achipur-gunpowder-magazine",
+  "title": "Achipur's Powder Secret",
+  "topic": "Bengal History",
+  "contentRating": "PG-13",
+  "durationSec": 30.0,
+  "sceneType": "TICKER_FLASH_CRASH",
+  "story": {
+    "stageSet": "parchment_map_table",
+    "characters": [
+      {
+        "id": "maya",
+        "name": "Ananya",
+        "baseX": 325,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": 1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#1e293b",
+        "hairStyle": "bun",
+        "shirtColor": "#be123c",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#1e293b",
+        "attire": "saree",
+        "glasses": false
+      },
+      {
+        "id": "leo",
+        "name": "Arjun",
+        "baseX": 755,
+        "baseY": 1295,
+        "scale": 1.04,
+        "facing": -1,
+        "skinColor": "#e7b28a",
+        "hairColor": "#27272a",
+        "hairStyle": "short",
+        "shirtColor": "#1e3a8a",
+        "accentColor": "#f59e0b",
+        "pantsColor": "#334155",
+        "attire": "kurta",
+        "glasses": true
+      }
+    ],
+    "shots": [
+      {
+        "id": "s1",
+        "startSec": 0.0,
+        "durationSec": 6.0,
+        "camera": "wide",
+        "yearBadge": "1757",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "neutral",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "PLASSEY AFTERMATH",
+          "sublabel": "POWDER NEEDED NEARBY",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 560,
+          "toY": 850,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s2",
+        "startSec": 6.0,
+        "durationSec": 6.0,
+        "camera": "left_closeup",
+        "yearBadge": "1770s",
+        "characters": {
+          "maya": {
+            "gesture": "point",
+            "mood": "neutral",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "idle",
+            "mood": "smug",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "HOOGHLY RIVER BANK",
+          "sublabel": "BOATS CARRIED THE BARRELS",
+          "fromX": 540,
+          "fromY": 845,
+          "toX": 565,
+          "toY": 845,
+          "scale": 0.95
+        }
+      },
+      {
+        "id": "s3",
+        "startSec": 12.0,
+        "durationSec": 6.0,
+        "camera": "prop_zoom",
+        "yearBadge": "1800",
+        "characters": {
+          "maya": {
+            "gesture": "offer",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "point",
+            "mood": "shocked",
+            "speaking": true,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "SALTPETRE AND TEAK",
+          "sublabel": "BENGAL NITRE FILLED MAGAZINES",
+          "fromX": 535,
+          "fromY": 840,
+          "toX": 560,
+          "toY": 830,
+          "scale": 1.15
+        }
+      },
+      {
+        "id": "s4",
+        "startSec": 18.0,
+        "durationSec": 6.0,
+        "camera": "center_pop",
+        "yearBadge": "1857",
+        "characters": {
+          "maya": {
+            "gesture": "shock",
+            "mood": "shocked",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "crossed",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "chart",
+          "label": "MAGAZINE OUTPUT",
+          "sublabel": "BARRELS STORED PER DECADE",
+          "fromX": 520,
+          "fromY": 860,
+          "toX": 560,
+          "toY": 840,
+          "scale": 1.0,
+          "bars": [
+            {
+              "label": "1780s",
+              "value": 0.35
+            },
+            {
+              "label": "1820s",
+              "value": 0.7
+            },
+            {
+              "label": "1850s",
+              "value": 1.0
+            }
+          ]
+        }
+      },
+      {
+        "id": "s5",
+        "startSec": 24.0,
+        "durationSec": 6.0,
+        "camera": "right_closeup",
+        "yearBadge": "Today",
+        "characters": {
+          "maya": {
+            "gesture": "idle",
+            "mood": "happy",
+            "speaking": true,
+            "fx": "none"
+          },
+          "leo": {
+            "gesture": "crossed",
+            "mood": "neutral",
+            "speaking": false,
+            "fx": "none"
+          }
+        },
+        "prop": {
+          "kind": "scroll",
+          "label": "GHAT AND RUINS",
+          "sublabel": "HERITAGE LEFT HALF BURIED",
+          "fromX": 545,
+          "fromY": 850,
+          "toX": 555,
+          "toY": 850,
+          "scale": 0.95
+        }
+      }
+    ],
+    "endCard": {
+      "startSec": 27.5,
+      "question": "What else is buried along the Hooghly?",
+      "subtitle": "Follow for Part 2.",
+      "ctaPills": [
+        "Like",
+        "Share",
+        "Follow"
+      ]
+    }
+  },
+  "captionLines": [
+    {
+      "t": 0.0,
+      "dur": 6.0,
+      "text": "After Plassey, the Company wanted powder closer to home."
+    },
+    {
+      "t": 6.0,
+      "dur": 6.0,
+      "text": "Achipur on the Hooghly became Bengal's hidden powder yard."
+    },
+    {
+      "t": 12.0,
+      "dur": 6.0,
+      "text": "Saltpetre, charcoal and teak fed the barrels day and night."
+    },
+    {
+      "t": 18.0,
+      "dur": 6.0,
+      "text": "By 1857 the magazine was stockpiling for the Company's guns."
+    },
+    {
+      "t": 24.0,
+      "dur": 6.0,
+      "text": "Today only ghat steps and crumbling brick walls remain."
+    }
+  ],
+  "sfxCues": [
+    {
+      "t": 0.1,
+      "tag": "radar_ping"
+    },
+    {
+      "t": 6.1,
+      "tag": "sub_drop"
+    },
+    {
+      "t": 12.05,
+      "tag": "radar_ping"
+    },
+    {
+      "t": 18.05,
+      "tag": "alarm"
+    },
+    {
+      "t": 24.1,
+      "tag": "sonar_ping"
+    },
+    {
+      "t": 27.5,
+      "tag": "intercept"
+    }
+  ],
+  "actors": [],
+  "voLanguage": "bn-IN",
+  "voVoice": "bn-IN-BashkarNeural",
+  "voScriptBn": "আচীপুরের গাছে ঘেরা সেই পুরনো বারুদগুদাম, জানেন তো? ইংরেজদের সময় এখানেই কোম্পানির বন্দুকের বারুদ ভরাট হত — মাটির নিচে গুদাম, বাইরে শুধু একটা ভারী লোহার দরজা। একশো বছর ধরে বৃষ্টি-বাদাল খেয়েও দেওয়াল অটুট। আশেপাশের লোকে বলে, আগুন দেখলে ওখানে আরামে ঘুম হত না। কী রহস্য লুকিয়ে আছে ওই পোড়া কাঠের দরজার পেছনে? Count words roughly: আচীপুরের(1) গাছে(2) ঘেরা(3) সেই(4) পুরনো(5) বারুদগুদাম(6) জানেন(7) তো(8) ইংরেজদের(9) সময়(10) এখানেই(11) কোম্পানির(12) বন্দুকের(13) বারুদ(14) ভরাট(15) হত(16) মাটির(17) নিচে(18) গুদাম(19) বাইরে(20) শুধু(21) একটা(22) ভারী(23) লোহার(24) দরজা(25) একশো(26) বছর(27) ধরে(28) বৃষ্টি-বাদাল(29) খেয়েও(30) দেওয়াল(31) অটুট(32) আশেপাশের(33) লোকে(34) বলে(35) আগুন(36) দেখলে(37) ওখানে(38) আরামে(39) ঘুম(40) হত(41) না(42) কী(43) রহস্য(44) লুকিয়ে(45) আছে(46) ওই(47) পোড়া(48) কাঠের(49) দরজার(50) পেছনে(51). ~51 words. Add a bit more to reach ~63. Add: \"হুগলির কালো জল পেরুয়ে বসে থাকলে...\" Let me expand. আচীপুরের পুকুরপাড়ে দাঁড়ালেই চোখে পড়ে এক পোড়া ইটের গুদাম — সেটা কী, জানেন তো? ইংরেজ আমলে এখানেই কোম্পানির বন্দুকের বারুদ ভরাট হত, মাটির নিচের ঘরে, বাইরে শুধু একটা ভারী লোহার দরজা। একশো বছর বৃষ্টি খেয়েও ছাদ অটুট। এখানকার বাসিন্দারা বলেন, বোমা ফাটলেও ওই গুদামে আগুন লাগে না। কী গোপন রহস্য ওদের জানে? Count: আচীপুরের1 পুকুরপাড়ে2 দাঁড়ালেই3 চোখে4 পড়ে5 এক6 পোড়া7 ইটের8 গুদাম9 সেটা10 কী11 জানেন12 তো13 ইংরেজ14 আমলে15 এখানেই16 কোম্পানির17 বন্দুকের18 বারুদ19 ভরাট20 হত21 মাটির22 নিচের23 ঘরে24 বাইরে25 শুধু26 একটা27 ভারী28 লোহার29 দরজা30 একশো31 বছর32 বৃষ্টি33 খেয়েও34 ছাদ35 অটুট36 এখানকার37 বাসিন্দারা38 বলেন39 বোমা40 ফাটলেও41 ওই42 গুদামে43 আগুন44 লাগে45 না46 কী47 গোপন48 রহস্য49 ওদের50 জানে51.",
+  "_meta": {
+    "provider": "inferway-qwen4",
+    "model": "qwen/qwen4-35b-a3b-uncensored",
+    "schemaVersion": "3.3-bengal-pure-bn",
+    "generatedAtUtc": "2026-12-24T06:34:21.848036+00:00",
+    "topicInput": "The hidden story of Achipur gunpowder magazine",
+    "voAudioFile": "2d-drafts/20261224_063401_the-hidden-story-of-achipur-gunp_bn.mp3"
+  }
+}
