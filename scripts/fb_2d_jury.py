@@ -42,7 +42,10 @@ BORING_OPENERS = [
 
 
 def run(cmd: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(cmd, returncode=124, stdout="", stderr=f"Timed out after {timeout}s")
 
 
 def find_latest_mp4() -> Path | None:
@@ -69,7 +72,11 @@ def probe_video(mp4: Path) -> dict:
     ])
     if proc.returncode != 0:
         return {}
-    return json.loads(proc.stdout or "{}")
+    try:
+        return json.loads(proc.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        print(f"WARN ffprobe JSON parse failed: {exc}", file=sys.stderr)
+        return {}
 
 
 def measure_lufs(mp4: Path) -> tuple[float | None, float | None]:
@@ -262,12 +269,18 @@ def main() -> int:
         fp.unlink(missing_ok=True)
 
     draft_path = find_matching_draft(mp4)
-    draft = json.loads(draft_path.read_text(encoding="utf-8")) if draft_path else None
+    draft = None
+    if draft_path:
+        try:
+            draft = json.loads(draft_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            print(f"WARN failed to parse draft JSON ({draft_path}): {exc}", file=sys.stderr)
     script_ok, script_notes, bn_ratio = check_script_quality(draft)
     llm_res = llm_hook_check(draft)
 
     checks = [
         ("Resolution 1080x1920", w == 1080 and h == 1920, f"{w}x{h}"),
+        ("Duration Cap (12..60s)", 11.5 <= dur <= 60.5, f"{round(dur, 2)}s"),
         ("Audio Track Present", a_stream is not None, "yes" if a_stream else "MISSING"),
         ("Loudness (-24..-10 LUFS)", lufs is not None and -24.0 <= lufs <= -10.0, f"{lufs} LUFS" if lufs is not None else "N/A"),
         ("No Black/Dark Frames", min_luma >= 18.0, f"min_luma={min_luma}/255"),
@@ -275,9 +288,14 @@ def main() -> int:
         ("Bengali Script & Hook Gate", script_ok, f"bn_ratio={bn_ratio:.0%}" + (f" ({'; '.join(script_notes)})" if script_notes else "")),
     ]
     if llm_res.get("status") == "OK":
+        try:
+            raw_score = llm_res.get("score", 0)
+            score_val = int(float(str(raw_score).split("/")[0]))
+        except (TypeError, ValueError):
+            score_val = 0
         checks.append((
             "Cold-Scroller Hook Jury",
-            str(llm_res.get("verdict", "")).upper() == "KEEP" and int(llm_res.get("score", 0)) >= 6,
+            str(llm_res.get("verdict", "")).upper() == "KEEP" and score_val >= 6,
             f"{llm_res.get('verdict')} ({llm_res.get('score')}/10) — {llm_res.get('reason', '')}",
         ))
 

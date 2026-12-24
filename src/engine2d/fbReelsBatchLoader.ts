@@ -798,6 +798,172 @@ export function renderFbReelFrame(
   renderInfographicFallback(ctx, entry, clampedT, opts);
 }
 
+function createFoleyNoiseBuffer(ctx: BaseAudioContext, durationSec: number): AudioBuffer {
+  const sr = ctx.sampleRate || 48000;
+  const len = Math.max(1, Math.ceil(sr * durationSec));
+  const buf = ctx.createBuffer(1, len, sr);
+  const data = buf.getChannelData(0);
+  let prev = 0;
+  let s = 918273;
+  for (let i = 0; i < len; i++) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const white = (s / 4294967296) * 2 - 1;
+    prev = prev * 0.45 + white * 0.55;
+    data[i] = prev;
+  }
+  return buf;
+}
+
+function scheduleBengalFoleyCue(
+  ctx: BaseAudioContext,
+  rawTag: string,
+  startSec: number,
+  gainScale = 0.7,
+): boolean {
+  const tag = rawTag.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const t = Math.max(0, startSec);
+
+  if (tag === 'page_turn') {
+    const src = ctx.createBufferSource();
+    src.buffer = createFoleyNoiseBuffer(ctx, 0.24);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(920, t);
+    bp.frequency.exponentialRampToValueAtTime(2250, t + 0.19);
+    bp.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.2 * gainScale, t + 0.035);
+    g.gain.linearRampToValueAtTime(0.09 * gainScale, t + 0.1);
+    g.gain.linearRampToValueAtTime(0.16 * gainScale, t + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.23);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    src.start(t);
+    src.stop(t + 0.24);
+    return true;
+  }
+
+  if (tag === 'stamp_thud') {
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(158, t);
+    osc.frequency.exponentialRampToValueAtTime(52, t + 0.13);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.linearRampToValueAtTime(0.36 * gainScale, t + 0.006);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    osc.connect(og);
+    og.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.24);
+
+    const nsrc = ctx.createBufferSource();
+    nsrc.buffer = createFoleyNoiseBuffer(ctx, 0.08);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(440, t);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.24 * gainScale, t);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+    nsrc.connect(lp);
+    lp.connect(ng);
+    ng.connect(ctx.destination);
+    nsrc.start(t);
+    nsrc.stop(t + 0.08);
+    return true;
+  }
+
+  if (tag === 'coin_clink') {
+    const partials = [
+      { freq: 2640, dur: 0.36, amp: 0.13 },
+      { freq: 3980, dur: 0.3, amp: 0.09 },
+      { freq: 5420, dur: 0.22, amp: 0.05 },
+    ];
+    [0, 0.048].forEach((offset, hitIdx) => {
+      const att = hitIdx === 0 ? 1.0 : 0.45;
+      partials.forEach((p) => {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(p.freq * (hitIdx === 0 ? 1 : 1.03), t + offset);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t + offset);
+        g.gain.linearRampToValueAtTime(p.amp * gainScale * att, t + offset + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + offset + p.dur);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t + offset);
+        osc.stop(t + offset + p.dur + 0.02);
+      });
+    });
+    return true;
+  }
+
+  if (tag === 'soft_whoosh') {
+    const src = ctx.createBufferSource();
+    src.buffer = createFoleyNoiseBuffer(ctx, 0.38);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(320, t);
+    bp.frequency.exponentialRampToValueAtTime(1450, t + 0.14);
+    bp.frequency.exponentialRampToValueAtTime(480, t + 0.35);
+    bp.Q.value = 1.1;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.22 * gainScale, t + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    src.start(t);
+    src.stop(t + 0.38);
+    return true;
+  }
+
+  if (tag === 'tea_pour') {
+    const src = ctx.createBufferSource();
+    src.buffer = createFoleyNoiseBuffer(ctx, 0.48);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1550, t);
+    bp.frequency.exponentialRampToValueAtTime(2350, t + 0.44);
+    bp.Q.value = 2.1;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.14 * gainScale, t + 0.06);
+    g.gain.setValueAtTime(0.13 * gainScale, t + 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.46);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    src.start(t);
+    src.stop(t + 0.48);
+
+    [
+      { off: 0.05, f0: 520, f1: 880 },
+      { off: 0.16, f0: 660, f1: 1020 },
+      { off: 0.28, f0: 590, f1: 950 },
+    ].forEach((b) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(b.f0, t + b.off);
+      osc.frequency.exponentialRampToValueAtTime(b.f1, t + b.off + 0.055);
+      const bg = ctx.createGain();
+      bg.gain.setValueAtTime(0.0001, t + b.off);
+      bg.gain.linearRampToValueAtTime(0.06 * gainScale, t + b.off + 0.01);
+      bg.gain.exponentialRampToValueAtTime(0.0001, t + b.off + 0.065);
+      osc.connect(bg);
+      bg.connect(ctx.destination);
+      osc.start(t + b.off);
+      osc.stop(t + b.off + 0.07);
+    });
+    return true;
+  }
+
+  return false;
+}
+
 /** Triggers a single SFX cue tag on a live or offline `SoundEngine`. */
 export function fireReelSfxTag(
   sound: SoundEngine,
@@ -807,6 +973,9 @@ export function fireReelSfxTag(
 ): void {
   const actx = sound.getContext();
   const start = atTime ?? (actx ? actx.currentTime + 0.01 : 0);
+  if (actx && !sound.isMuted() && scheduleBengalFoleyCue(actx, tag, start, 0.55)) {
+    return;
+  }
   sound.scheduleSceneSfx('AIR_ORBITAL', tag.toUpperCase(), start, durationSec, false, tag);
 }
 
@@ -966,7 +1135,9 @@ async function renderReelAudioBuffer(
 
   for (const cue of entry.sfxCues) {
     if (cue.t < entry.durationSec) {
-      sound.scheduleSceneSfx('AIR_ORBITAL', cue.tag.toUpperCase(), cue.t, 1.8, false, cue.tag);
+      if (!scheduleBengalFoleyCue(offline, cue.tag, cue.t, 0.85)) {
+        sound.scheduleSceneSfx('AIR_ORBITAL', cue.tag.toUpperCase(), cue.t, 1.8, false, cue.tag);
+      }
     }
   }
   const rawBuffer = await offline.startRendering();
@@ -1548,6 +1719,8 @@ export function downloadFbReelResult(result: FbReelExportResult): string {
 
 export interface FbReelHeadlessApi {
   readonly getReels: () => readonly FbReelQueueEntry[];
+  readonly setActiveReel: (reelJsonOrId: string | Partial<FbReelQueueEntry>) => FbReelQueueEntry;
+  readonly renderActiveFrame: (timeSec: number, width?: number, height?: number) => string;
   readonly renderFrameAt: (
     reelJsonOrId: string | Partial<FbReelQueueEntry>,
     timeSec: number,
@@ -1564,6 +1737,7 @@ declare global {
 
 let headlessBaseCanvas: HTMLCanvasElement | null = null;
 let headlessScaledCanvas: HTMLCanvasElement | null = null;
+let activeHeadlessReel: FbReelQueueEntry | null = null;
 
 function resolveHeadlessReelEntry(
   reelJsonOrId: string | Partial<FbReelQueueEntry>,
@@ -1586,11 +1760,74 @@ function resolveHeadlessReelEntry(
   return normalized;
 }
 
+function renderEntryToHeadlessDataUrl(
+  entry: FbReelQueueEntry,
+  timeSec: number,
+  width = FB_REELS_WIDTH,
+  height = FB_REELS_HEIGHT,
+): string {
+  const outW = Math.max(64, Math.round(Number(width) || FB_REELS_WIDTH));
+  const outH = Math.max(64, Math.round(Number(height) || FB_REELS_HEIGHT));
+
+  if (!headlessBaseCanvas) {
+    headlessBaseCanvas = document.createElement('canvas');
+  }
+  if (
+    headlessBaseCanvas.width !== FB_REELS_WIDTH ||
+    headlessBaseCanvas.height !== FB_REELS_HEIGHT
+  ) {
+    headlessBaseCanvas.width = FB_REELS_WIDTH;
+    headlessBaseCanvas.height = FB_REELS_HEIGHT;
+  }
+  const baseCtx = headlessBaseCanvas.getContext('2d');
+  if (!baseCtx) {
+    throw new Error('Could not initialize 2D canvas context for headless frame render.');
+  }
+
+  const clampedT = Math.max(0, Math.min(entry.durationSec, Number(timeSec) || 0));
+  renderFbReelFrame(baseCtx, entry, clampedT, undefined, { burnInCaptions: true });
+
+  if (outW === FB_REELS_WIDTH && outH === FB_REELS_HEIGHT) {
+    return headlessBaseCanvas.toDataURL('image/jpeg', 0.92);
+  }
+
+  if (!headlessScaledCanvas) {
+    headlessScaledCanvas = document.createElement('canvas');
+  }
+  if (headlessScaledCanvas.width !== outW || headlessScaledCanvas.height !== outH) {
+    headlessScaledCanvas.width = outW;
+    headlessScaledCanvas.height = outH;
+  }
+  const scaledCtx = headlessScaledCanvas.getContext('2d');
+  if (!scaledCtx) {
+    throw new Error('Could not initialize scaled 2D canvas context.');
+  }
+  scaledCtx.clearRect(0, 0, outW, outH);
+  scaledCtx.drawImage(headlessBaseCanvas, 0, 0, outW, outH);
+  return headlessScaledCanvas.toDataURL('image/jpeg', 0.92);
+}
+
 export function registerHeadlessReelEngine(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   const api: FbReelHeadlessApi = Object.freeze({
     getReels: (): readonly FbReelQueueEntry[] => Object.freeze(loadFbReelsQueue()),
+    setActiveReel: (reelJsonOrId: string | Partial<FbReelQueueEntry>): FbReelQueueEntry => {
+      activeHeadlessReel = resolveHeadlessReelEntry(reelJsonOrId);
+      return activeHeadlessReel;
+    },
+    renderActiveFrame: (
+      timeSec: number,
+      width = FB_REELS_WIDTH,
+      height = FB_REELS_HEIGHT,
+    ): string => {
+      const entry = activeHeadlessReel ?? loadFbReelsQueue()[0] ?? null;
+      if (!entry) {
+        throw new Error('No active reel set and fbReelsQueue is empty.');
+      }
+      activeHeadlessReel = entry;
+      return renderEntryToHeadlessDataUrl(entry, timeSec, width, height);
+    },
     renderFrameAt: (
       reelJsonOrId: string | Partial<FbReelQueueEntry>,
       timeSec: number,
@@ -1598,45 +1835,7 @@ export function registerHeadlessReelEngine(): void {
       height = FB_REELS_HEIGHT,
     ): string => {
       const entry = resolveHeadlessReelEntry(reelJsonOrId);
-      const outW = Math.max(64, Math.round(Number(width) || FB_REELS_WIDTH));
-      const outH = Math.max(64, Math.round(Number(height) || FB_REELS_HEIGHT));
-
-      if (!headlessBaseCanvas) {
-        headlessBaseCanvas = document.createElement('canvas');
-      }
-      if (
-        headlessBaseCanvas.width !== FB_REELS_WIDTH ||
-        headlessBaseCanvas.height !== FB_REELS_HEIGHT
-      ) {
-        headlessBaseCanvas.width = FB_REELS_WIDTH;
-        headlessBaseCanvas.height = FB_REELS_HEIGHT;
-      }
-      const baseCtx = headlessBaseCanvas.getContext('2d');
-      if (!baseCtx) {
-        throw new Error('Could not initialize 2D canvas context for headless frame render.');
-      }
-
-      const clampedT = Math.max(0, Math.min(entry.durationSec, Number(timeSec) || 0));
-      renderFbReelFrame(baseCtx, entry, clampedT, undefined, { burnInCaptions: true });
-
-      if (outW === FB_REELS_WIDTH && outH === FB_REELS_HEIGHT) {
-        return headlessBaseCanvas.toDataURL('image/jpeg', 0.92);
-      }
-
-      if (!headlessScaledCanvas) {
-        headlessScaledCanvas = document.createElement('canvas');
-      }
-      if (headlessScaledCanvas.width !== outW || headlessScaledCanvas.height !== outH) {
-        headlessScaledCanvas.width = outW;
-        headlessScaledCanvas.height = outH;
-      }
-      const scaledCtx = headlessScaledCanvas.getContext('2d');
-      if (!scaledCtx) {
-        throw new Error('Could not initialize scaled 2D canvas context.');
-      }
-      scaledCtx.clearRect(0, 0, outW, outH);
-      scaledCtx.drawImage(headlessBaseCanvas, 0, 0, outW, outH);
-      return headlessScaledCanvas.toDataURL('image/jpeg', 0.92);
+      return renderEntryToHeadlessDataUrl(entry, timeSec, width, height);
     },
   });
 
@@ -1653,4 +1852,5 @@ export function registerHeadlessReelEngine(): void {
 }
 
 registerHeadlessReelEngine();
+
 

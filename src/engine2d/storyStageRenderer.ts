@@ -548,50 +548,73 @@ function drawDriftingClouds(
 }
 
 let cachedPaperTile: HTMLCanvasElement | null = null;
+const cachedGrainBySize = new Map<string, HTMLCanvasElement>();
+const cachedBackdropByKey = new Map<string, HTMLCanvasElement>();
+
+function getParchmentPaperTile(): HTMLCanvasElement | null {
+  if (cachedPaperTile) return cachedPaperTile;
+  if (typeof document === 'undefined') return null;
+  const tile = document.createElement('canvas');
+  tile.width = 256;
+  tile.height = 256;
+  const tctx = tile.getContext('2d');
+  if (tctx) {
+    let s = 1337;
+    const rand = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    tctx.clearRect(0, 0, 256, 256);
+    for (let i = 0; i < 620; i++) {
+      const x = rand() * 256;
+      const y = rand() * 256;
+      const w = 1 + rand() * 3.5;
+      const h = 1 + rand() * 1.8;
+      tctx.fillStyle = rand() > 0.45 ? '#78350f' : '#ffffff';
+      tctx.fillRect(x, y, w, h);
+    }
+    tctx.strokeStyle = '#92400e';
+    tctx.lineWidth = 0.8;
+    for (let i = 0; i < 45; i++) {
+      const x = rand() * 256;
+      const y = rand() * 256;
+      tctx.beginPath();
+      tctx.moveTo(x, y);
+      tctx.lineTo(x + (rand() - 0.5) * 28, y + (rand() - 0.5) * 14);
+      tctx.stroke();
+    }
+  }
+  cachedPaperTile = tile;
+  return cachedPaperTile;
+}
+
+function getCachedFullGrainCanvas(width: number, height: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = `grain_${width}x${height}`;
+  const existing = cachedGrainBySize.get(key);
+  if (existing) return existing;
+  const tile = getParchmentPaperTile();
+  if (!tile) return null;
+  const full = document.createElement('canvas');
+  full.width = width;
+  full.height = height;
+  const fctx = full.getContext('2d');
+  if (fctx) {
+    const pat = fctx.createPattern(tile, 'repeat');
+    if (pat) {
+      fctx.globalAlpha = 0.042;
+      fctx.fillStyle = pat;
+      fctx.fillRect(0, 0, width, height);
+    }
+  }
+  cachedGrainBySize.set(key, full);
+  return full;
+}
 
 function renderParchmentGrainOverlay(ctx: CanvasRenderingContext2D): void {
-  if (!cachedPaperTile && typeof document !== 'undefined') {
-    const tile = document.createElement('canvas');
-    tile.width = 256;
-    tile.height = 256;
-    const tctx = tile.getContext('2d');
-    if (tctx) {
-      let s = 1337;
-      const rand = () => {
-        s = (s * 1664525 + 1013904223) >>> 0;
-        return s / 4294967296;
-      };
-      tctx.clearRect(0, 0, 256, 256);
-      for (let i = 0; i < 620; i++) {
-        const x = rand() * 256;
-        const y = rand() * 256;
-        const w = 1 + rand() * 3.5;
-        const h = 1 + rand() * 1.8;
-        tctx.fillStyle = rand() > 0.45 ? '#78350f' : '#ffffff';
-        tctx.fillRect(x, y, w, h);
-      }
-      tctx.strokeStyle = '#92400e';
-      tctx.lineWidth = 0.8;
-      for (let i = 0; i < 45; i++) {
-        const x = rand() * 256;
-        const y = rand() * 256;
-        tctx.beginPath();
-        tctx.moveTo(x, y);
-        tctx.lineTo(x + (rand() - 0.5) * 28, y + (rand() - 0.5) * 14);
-        tctx.stroke();
-      }
-    }
-    cachedPaperTile = tile;
-  }
-  if (!cachedPaperTile) return;
-  ctx.save();
-  ctx.globalAlpha = 0.042;
-  const pat = ctx.createPattern(cachedPaperTile, 'repeat');
-  if (pat) {
-    ctx.fillStyle = pat;
-    ctx.fillRect(0, 0, STORY_WIDTH, STORY_HEIGHT);
-  }
-  ctx.restore();
+  const full = getCachedFullGrainCanvas(STORY_WIDTH, STORY_HEIGHT);
+  if (!full) return;
+  ctx.drawImage(full, 0, 0);
 }
 
 function drawBengalNoukaBoat(
@@ -661,6 +684,7 @@ function drawVoxAnimatedMapLayers(
   mapOverlay: StoryMapOverlaySpec | undefined,
   localT: number,
   tSec: number,
+  dimPinLabels = false,
 ): void {
   const hasRoutes = Boolean(mapOverlay?.routes && mapOverlay.routes.length > 0);
   const hasPins = Boolean(mapOverlay?.pins && mapOverlay.pins.length > 0);
@@ -706,11 +730,8 @@ function drawVoxAnimatedMapLayers(
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       for (let s = 1; s <= maxStep; s++) {
-        const [px, py] = qPt((s / steps) * p + (s === maxStep ? 0 : 0));
         const u = (s / maxStep) * p;
         const [ux, uy] = qPt(u);
-        void px;
-        void py;
         ctx.lineTo(ux, uy);
       }
       ctx.stroke();
@@ -814,7 +835,8 @@ function drawVoxAnimatedMapLayers(
     ctx.fill();
     ctx.stroke();
 
-    // Crisp ink/parchment pill label
+    // Crisp ink/parchment pill label (faded to 0.15 opacity when chart scrim is active)
+    ctx.globalAlpha = dimPinLabels ? 0.15 : 1;
     ctx.font = '800 20px "Plus Jakarta Sans", sans-serif';
     const textW = ctx.measureText(pt.label).width;
     const pillW = textW + 22;
@@ -836,6 +858,318 @@ function drawVoxAnimatedMapLayers(
   });
 }
 
+function getOrCreateStaticBackdropCanvas(
+  setId: StoryStageSetId,
+  width: number,
+  height: number,
+  showGrid = true,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = setId === 'parchment_map_table' && !showGrid
+    ? `${setId}_${width}x${height}_nogrid`
+    : `${setId}_${width}x${height}`;
+  const cached = cachedBackdropByKey.get(key);
+  if (cached) return cached;
+
+  const off = document.createElement('canvas');
+  off.width = width;
+  off.height = height;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  if (setId === 'open_sky') {
+    const sky = octx.createLinearGradient(0, -100, 0, 1450);
+    sky.addColorStop(0, '#38bdf8');
+    sky.addColorStop(0.55, '#bae6fd');
+    sky.addColorStop(1, '#fef3c7');
+    octx.fillStyle = sky;
+    octx.fillRect(0, 0, width, height);
+
+    octx.fillStyle = '#86efac';
+    octx.strokeStyle = INK;
+    octx.lineWidth = INK_W;
+    octx.beginPath();
+    octx.moveTo(-400, 1260);
+    octx.quadraticCurveTo(180, 1020, 620, 1180);
+    octx.quadraticCurveTo(1040, 1010, 1540, 1260);
+    octx.lineTo(1540, 1920);
+    octx.lineTo(-400, 1920);
+    octx.closePath();
+    octx.fill();
+    octx.stroke();
+  } else if (setId === 'bengal_river_ghat') {
+    const sky = octx.createLinearGradient(0, -180, 0, 1050);
+    sky.addColorStop(0, '#d97706');
+    sky.addColorStop(0.45, '#fbbf24');
+    sky.addColorStop(1, '#f5ecd7');
+    octx.fillStyle = sky;
+    octx.fillRect(0, 0, width, height);
+
+    octx.fillStyle = '#1e293b';
+    octx.beginPath();
+    octx.moveTo(-420, 760);
+    octx.lineTo(1520, 760);
+    octx.lineTo(1520, 820);
+    octx.lineTo(-420, 820);
+    octx.closePath();
+    octx.fill();
+
+    octx.beginPath();
+    octx.arc(210, 640, 120, 0, Math.PI * 2);
+    octx.arc(320, 670, 92, 0, Math.PI * 2);
+    octx.arc(105, 680, 84, 0, Math.PI * 2);
+    octx.fill();
+    octx.fillRect(195, 690, 32, 80);
+
+    const water = octx.createLinearGradient(0, 770, 0, 1280);
+    water.addColorStop(0, '#1e293b');
+    water.addColorStop(0.45, '#334155');
+    water.addColorStop(1, '#0f172a');
+    octx.fillStyle = water;
+    octx.fillRect(0, 770, width, height - 770);
+  } else if (setId === 'terracotta_court') {
+    const wall = octx.createLinearGradient(0, -200, 0, 1300);
+    wall.addColorStop(0, '#f5ecd7');
+    wall.addColorStop(1, '#e7d3ad');
+    octx.fillStyle = wall;
+    octx.fillRect(0, 0, width, height);
+
+    octx.fillStyle = '#b45309';
+    octx.strokeStyle = INK;
+    octx.lineWidth = INK_W;
+    octx.fillRect(0, 190, width, 56);
+    octx.strokeRect(-10, 190, width + 20, 56);
+
+    for (let dx = -24; dx <= width + 24; dx += 72) {
+      octx.fillStyle = '#d97706';
+      octx.beginPath();
+      octx.moveTo(dx, 202);
+      octx.lineTo(dx + 18, 218);
+      octx.lineTo(dx, 234);
+      octx.lineTo(dx - 18, 218);
+      octx.closePath();
+      octx.fill();
+    }
+
+    const archCenters = [220, 540, 860];
+    archCenters.forEach((ax) => {
+      octx.fillStyle = '#9a3412';
+      octx.strokeStyle = INK;
+      octx.lineWidth = INK_W;
+      octx.beginPath();
+      octx.moveTo(ax - 130, 1245);
+      octx.lineTo(ax - 130, 510);
+      octx.quadraticCurveTo(ax - 120, 390, ax, 355);
+      octx.quadraticCurveTo(ax + 120, 390, ax + 130, 510);
+      octx.lineTo(ax + 130, 1245);
+      octx.closePath();
+      octx.fill();
+      octx.stroke();
+
+      octx.fillStyle = '#1e293b';
+      octx.beginPath();
+      octx.moveTo(ax - 92, 1245);
+      octx.lineTo(ax - 92, 535);
+      octx.quadraticCurveTo(ax - 75, 430, ax, 404);
+      octx.quadraticCurveTo(ax + 75, 430, ax + 92, 535);
+      octx.lineTo(ax + 92, 1245);
+      octx.closePath();
+      octx.fill();
+      octx.stroke();
+    });
+  } else if (setId === 'colonial_study') {
+    const wall = octx.createLinearGradient(0, -200, 0, 1260);
+    wall.addColorStop(0, '#f5ecd7');
+    wall.addColorStop(1, '#e8dcc2');
+    octx.fillStyle = wall;
+    octx.fillRect(0, 0, width, height);
+
+    octx.fillStyle = '#1e293b';
+    octx.strokeStyle = INK;
+    octx.lineWidth = INK_W;
+    octx.fillRect(0, 890, width, 420);
+    octx.strokeRect(-10, 890, width + 20, 420);
+
+    const kx = 120;
+    const ky = 220;
+    const kw = 280;
+    const kh = 470;
+    octx.fillStyle = '#fef3c7';
+    roundedRect(octx, kx, ky, kw, kh, 12);
+    octx.fill();
+    octx.stroke();
+
+    [kx - 82, kx + kw - 8].forEach((sx) => {
+      octx.fillStyle = '#14532d';
+      octx.strokeStyle = INK;
+      octx.lineWidth = 4;
+      roundedRect(octx, sx, ky, 90, kh, 8);
+      octx.fill();
+      octx.stroke();
+      octx.strokeStyle = '#166534';
+      for (let ly = ky + 24; ly < ky + kh - 18; ly += 22) {
+        octx.beginPath();
+        octx.moveTo(sx + 10, ly);
+        octx.lineTo(sx + 80, ly + 6);
+        octx.stroke();
+      }
+    });
+
+    const bx = 560;
+    const by = 230;
+    const bw = 380;
+    const bh = 460;
+    octx.fillStyle = '#451a03';
+    octx.strokeStyle = INK;
+    octx.lineWidth = INK_W;
+    roundedRect(octx, bx, by, bw, bh, 12);
+    octx.fill();
+    octx.stroke();
+
+    const bookColors = ['#be123c', '#d97706', '#1e293b', '#b45309', '#f5ecd7'];
+    for (let shelf = 0; shelf < 3; shelf++) {
+      const sy = by + 132 + shelf * 145;
+      octx.fillStyle = '#78350f';
+      octx.fillRect(bx + 12, sy, bw - 24, 16);
+      for (let b = 0; b < 9; b++) {
+        const bkx = bx + 22 + b * 38;
+        const bkh = 78 + ((b + shelf) % 3) * 14;
+        octx.fillStyle = bookColors[(b + shelf) % bookColors.length];
+        octx.fillRect(bkx, sy - bkh, 30, bkh);
+        octx.strokeStyle = INK;
+        octx.lineWidth = 2.5;
+        octx.strokeRect(bkx, sy - bkh, 30, bkh);
+      }
+    }
+  } else if (setId === 'parchment_map_table') {
+    const mapGrad = octx.createLinearGradient(0, -100, 0, 1400);
+    mapGrad.addColorStop(0, '#f5ecd7');
+    mapGrad.addColorStop(0.7, '#ead8b4');
+    mapGrad.addColorStop(1, '#dcc496');
+    octx.fillStyle = mapGrad;
+    octx.fillRect(0, 0, width, height);
+
+    if (showGrid) {
+      octx.strokeStyle = 'rgba(120, 53, 15, 0.06)';
+      octx.lineWidth = 2;
+      for (let gx = 0; gx <= width; gx += 120) {
+        octx.beginPath();
+        octx.moveTo(gx, 0);
+        octx.lineTo(gx, height);
+        octx.stroke();
+      }
+      for (let gy = 0; gy <= height; gy += 120) {
+        octx.beginPath();
+        octx.moveTo(0, gy);
+        octx.lineTo(width, gy);
+        octx.stroke();
+      }
+    }
+
+    octx.fillStyle = 'rgba(30, 41, 59, 0.88)';
+    octx.strokeStyle = '#78350f';
+    octx.lineWidth = 5;
+    octx.beginPath();
+    octx.moveTo(-400, 740);
+    octx.quadraticCurveTo(180, 780, 320, 690);
+    octx.quadraticCurveTo(460, 650, 610, 695);
+    octx.quadraticCurveTo(790, 740, 1480, 680);
+    octx.lineTo(1480, 1360);
+    octx.lineTo(-400, 1360);
+    octx.closePath();
+    octx.fill();
+    octx.stroke();
+
+    octx.strokeStyle = 'rgba(120, 53, 15, 0.35)';
+    octx.lineWidth = 2.5;
+    octx.beginPath();
+    octx.moveTo(-400, 728);
+    octx.quadraticCurveTo(180, 768, 320, 678);
+    octx.quadraticCurveTo(460, 638, 610, 683);
+    octx.quadraticCurveTo(790, 728, 1480, 668);
+    octx.stroke();
+
+    octx.strokeStyle = 'rgba(120, 53, 15, 0.42)';
+    octx.lineWidth = 10;
+    octx.lineCap = 'round';
+    octx.beginPath();
+    octx.moveTo(160, 290);
+    octx.quadraticCurveTo(420, 380, 560, 495);
+    octx.quadraticCurveTo(640, 575, 690, 700);
+    octx.stroke();
+    octx.beginPath();
+    octx.moveTo(410, 385);
+    octx.quadraticCurveTo(400, 520, 380, 685);
+    octx.stroke();
+
+    const vig = octx.createRadialGradient(540, 620, 240, 540, 620, 960);
+    vig.addColorStop(0, 'rgba(245, 236, 215, 0)');
+    vig.addColorStop(1, 'rgba(120, 53, 15, 0.22)');
+    octx.fillStyle = vig;
+    octx.fillRect(0, 0, width, height);
+  } else {
+    const isNight = setId === 'room_night';
+    const wallGrad = octx.createLinearGradient(0, -200, 0, 1400);
+    if (isNight) {
+      wallGrad.addColorStop(0, '#172033');
+      wallGrad.addColorStop(1, '#263149');
+    } else if (setId === 'desk_office') {
+      wallGrad.addColorStop(0, '#f4ebd9');
+      wallGrad.addColorStop(1, '#e7d7bd');
+    } else {
+      wallGrad.addColorStop(0, '#fef6e4');
+      wallGrad.addColorStop(1, '#f3e3c9');
+    }
+    octx.fillStyle = wallGrad;
+    octx.fillRect(0, 0, width, height);
+
+    const wx = 170;
+    const wy = 240;
+    const ww = 310;
+    const wh = 340;
+    octx.fillStyle = isNight ? '#0f172a' : '#bae6fd';
+    octx.strokeStyle = INK;
+    octx.lineWidth = INK_W;
+    roundedRect(octx, wx, wy, ww, wh, 16);
+    octx.fill();
+    octx.stroke();
+
+    octx.save();
+    octx.fillStyle = isNight ? 'rgba(251, 191, 36, 0.14)' : 'rgba(255, 251, 235, 0.28)';
+    octx.beginPath();
+    octx.moveTo(wx + ww, wy + 20);
+    octx.lineTo(wx + ww + 340, wy + 520);
+    octx.lineTo(wx + 90, wy + 580);
+    octx.lineTo(wx, wy + wh);
+    octx.closePath();
+    octx.fill();
+    octx.restore();
+
+    if (setId === 'desk_office') {
+      octx.fillStyle = '#ffffff';
+      octx.strokeStyle = INK;
+      octx.lineWidth = INK_W;
+      roundedRect(octx, 560, 440, 290, 185, 12);
+      octx.fill();
+      octx.stroke();
+      octx.fillStyle = '#f59e0b';
+      octx.fillRect(592, 540, 42, 58);
+      octx.fillStyle = '#0ea5e9';
+      octx.fillRect(654, 505, 42, 93);
+      octx.fillStyle = '#ef4444';
+      octx.fillRect(716, 472, 42, 126);
+    }
+  }
+
+  if (isBengalStageSet(setId)) {
+    const grain = getCachedFullGrainCanvas(width, height);
+    if (grain) octx.drawImage(grain, 0, 0);
+  }
+
+  cachedBackdropByKey.set(key, off);
+  return off;
+}
+
 function renderStageBackground(
   ctx: CanvasRenderingContext2D,
   setId: StoryStageSetId,
@@ -843,19 +1177,24 @@ function renderStageBackground(
   tSec: number,
   localT = 0,
   mapOverlay?: StoryMapOverlaySpec,
+  dimPinLabels = false,
 ): void {
   ctx.save();
   // Layer 3A: Back Wall / Sky (0.28x parallax)
   ctx.save();
   applyCameraTransform(ctx, { ...cam, focusX: 540 + cam.panDeltaX * 0.28 });
 
+  const staticBackdrop = getOrCreateStaticBackdropCanvas(
+    setId,
+    STORY_WIDTH,
+    STORY_HEIGHT,
+    mapOverlay?.showGrid !== false,
+  );
+
   if (setId === 'open_sky') {
-    const sky = ctx.createLinearGradient(0, -100, 0, 1450);
-    sky.addColorStop(0, '#38bdf8');
-    sky.addColorStop(0.55, '#bae6fd');
-    sky.addColorStop(1, '#fef3c7');
-    ctx.fillStyle = sky;
+    ctx.fillStyle = '#38bdf8';
     ctx.fillRect(-500, -300, 2080, 1900);
+    if (staticBackdrop) ctx.drawImage(staticBackdrop, 0, 0);
 
     // Warm sun glow
     ctx.fillStyle = '#fde047';
@@ -867,28 +1206,10 @@ function renderStageBackground(
     ctx.stroke();
 
     drawDriftingClouds(ctx, tSec, false);
-
-    // Soft distant hills
-    ctx.fillStyle = '#86efac';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = INK_W;
-    ctx.beginPath();
-    ctx.moveTo(-400, 1260);
-    ctx.quadraticCurveTo(180, 1020, 620, 1180);
-    ctx.quadraticCurveTo(1040, 1010, 1540, 1260);
-    ctx.lineTo(1540, 1700);
-    ctx.lineTo(-400, 1700);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
   } else if (setId === 'bengal_river_ghat') {
-    // Golden-hour Bengal sky
-    const sky = ctx.createLinearGradient(0, -180, 0, 1050);
-    sky.addColorStop(0, '#d97706');
-    sky.addColorStop(0.45, '#fbbf24');
-    sky.addColorStop(1, '#f5ecd7');
-    ctx.fillStyle = sky;
+    ctx.fillStyle = '#d97706';
     ctx.fillRect(-500, -300, 2080, 1800);
+    if (staticBackdrop) ctx.drawImage(staticBackdrop, 0, 0);
 
     // Sun disc
     ctx.fillStyle = '#fef08a';
@@ -898,31 +1219,6 @@ function renderStageBackground(
     ctx.arc(600, 420, 92 + Math.sin(tSec * 1.8) * 3, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-
-    // Distant banyan tree silhouette on far bank
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath();
-    ctx.moveTo(-420, 760);
-    ctx.lineTo(1520, 760);
-    ctx.lineTo(1520, 820);
-    ctx.lineTo(-420, 820);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(210, 640, 120, 0, Math.PI * 2);
-    ctx.arc(320, 670, 92, 0, Math.PI * 2);
-    ctx.arc(105, 680, 84, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(195, 690, 32, 80);
-
-    // Shimmering river water
-    const water = ctx.createLinearGradient(0, 770, 0, 1280);
-    water.addColorStop(0, '#1e293b');
-    water.addColorStop(0.45, '#334155');
-    water.addColorStop(1, '#0f172a');
-    ctx.fillStyle = water;
-    ctx.fillRect(-500, 770, 2080, 560);
 
     // Animated golden ripples
     for (let i = 0; i < 12; i++) {
@@ -942,58 +1238,9 @@ function renderStageBackground(
     const boatX = 600 + Math.sin(tSec * 0.35) * 140;
     drawBengalNoukaBoat(ctx, boatX, 965, tSec);
   } else if (setId === 'terracotta_court') {
-    const wall = ctx.createLinearGradient(0, -200, 0, 1300);
-    wall.addColorStop(0, '#f5ecd7');
-    wall.addColorStop(1, '#e7d3ad');
-    ctx.fillStyle = wall;
+    ctx.fillStyle = '#f5ecd7';
     ctx.fillRect(-500, -300, 2080, 1800);
-
-    // Terracotta lotus/frieze band
-    ctx.fillStyle = '#b45309';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = INK_W;
-    ctx.fillRect(-500, 190, 2080, 56);
-    ctx.strokeRect(-500, 190, 2080, 56);
-
-    for (let dx = -240; dx <= 1320; dx += 72) {
-      ctx.fillStyle = '#d97706';
-      ctx.beginPath();
-      ctx.moveTo(dx, 202);
-      ctx.lineTo(dx + 18, 218);
-      ctx.lineTo(dx, 234);
-      ctx.lineTo(dx - 18, 218);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Curved Pala / Bishnupur bangla terracotta archways
-    const archCenters = [220, 540, 860];
-    archCenters.forEach((ax) => {
-      ctx.fillStyle = '#9a3412';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = INK_W;
-      ctx.beginPath();
-      ctx.moveTo(ax - 130, 1245);
-      ctx.lineTo(ax - 130, 510);
-      ctx.quadraticCurveTo(ax - 120, 390, ax, 355);
-      ctx.quadraticCurveTo(ax + 120, 390, ax + 130, 510);
-      ctx.lineTo(ax + 130, 1245);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Inner courtyard sky/shade alcove
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath();
-      ctx.moveTo(ax - 92, 1245);
-      ctx.lineTo(ax - 92, 535);
-      ctx.quadraticCurveTo(ax - 75, 430, ax, 404);
-      ctx.quadraticCurveTo(ax + 75, 430, ax + 92, 535);
-      ctx.lineTo(ax + 92, 1245);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    });
+    if (staticBackdrop) ctx.drawImage(staticBackdrop, 0, 0);
 
     // Fluttering cloth pennant banners (alta crimson + brass gold)
     [380, 700].forEach((px, idx) => {
@@ -1022,80 +1269,11 @@ function renderStageBackground(
       ctx.fill();
     }
   } else if (setId === 'colonial_study') {
-    const wall = ctx.createLinearGradient(0, -200, 0, 1260);
-    wall.addColorStop(0, '#f5ecd7');
-    wall.addColorStop(1, '#e8dcc2');
-    ctx.fillStyle = wall;
+    ctx.fillStyle = '#f5ecd7';
     ctx.fillRect(-500, -300, 2080, 1800);
-
-    // Deep indigo wainscoting
-    ctx.fillStyle = '#1e293b';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = INK_W;
-    ctx.fillRect(-500, 890, 2080, 420);
-    ctx.strokeRect(-500, 890, 2080, 420);
-
-    // Tall green louvered khorkhori shutters window
-    const kx = 120;
-    const ky = 220;
-    const kw = 280;
-    const kh = 470;
-    ctx.fillStyle = '#fef3c7';
-    roundedRect(ctx, kx, ky, kw, kh, 12);
-    ctx.fill();
-    ctx.stroke();
-
-    // Left & right green louvered panels
-    [kx - 82, kx + kw - 8].forEach((sx) => {
-      ctx.fillStyle = '#14532d';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 4;
-      roundedRect(ctx, sx, ky, 90, kh, 8);
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = '#166534';
-      for (let ly = ky + 24; ly < ky + kh - 18; ly += 22) {
-        ctx.beginPath();
-        ctx.moveTo(sx + 10, ly);
-        ctx.lineTo(sx + 80, ly + 6);
-        ctx.stroke();
-      }
-    });
-
-    // Teak bookshelves with heritage volumes
-    const bx = 560;
-    const by = 230;
-    const bw = 380;
-    const bh = 460;
-    ctx.fillStyle = '#451a03';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = INK_W;
-    roundedRect(ctx, bx, by, bw, bh, 12);
-    ctx.fill();
-    ctx.stroke();
-
-    const bookColors = ['#be123c', '#d97706', '#1e293b', '#b45309', '#f5ecd7'];
-    for (let shelf = 0; shelf < 3; shelf++) {
-      const sy = by + 132 + shelf * 145;
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(bx + 12, sy, bw - 24, 16);
-      for (let b = 0; b < 9; b++) {
-        const bkx = bx + 22 + b * 38;
-        const bkh = 78 + ((b + shelf) % 3) * 14;
-        ctx.fillStyle = bookColors[(b + shelf) % bookColors.length];
-        ctx.fillRect(bkx, sy - bkh, 30, bkh);
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 2.5;
-        ctx.strokeRect(bkx, sy - bkh, 30, bkh);
-      }
-    }
+    if (staticBackdrop) ctx.drawImage(staticBackdrop, 0, 0);
   } else if (setId === 'parchment_map_table') {
-    // Aged flat map backdrop of undivided Bengal & Bay of Bengal
-    const mapGrad = ctx.createLinearGradient(0, -100, 0, 1400);
-    mapGrad.addColorStop(0, '#f5ecd7');
-    mapGrad.addColorStop(0.7, '#ead8b4');
-    mapGrad.addColorStop(1, '#dcc496');
-    ctx.fillStyle = mapGrad;
+    ctx.fillStyle = '#ead8b4';
     ctx.fillRect(-500, -300, 2080, 1900);
 
     // Optional Vox map focus pan/zoom
@@ -1111,63 +1289,9 @@ function renderStageBackground(
       ctx.translate(-fx, -fy);
     }
 
-    // Subtle editorial lat/lon cartography grid (~6% opacity)
-    if (mapOverlay?.showGrid !== false) {
-      ctx.strokeStyle = 'rgba(120, 53, 15, 0.06)';
-      ctx.lineWidth = 2;
-      for (let gx = -200; gx <= 1280; gx += 120) {
-        ctx.beginPath();
-        ctx.moveTo(gx, -100);
-        ctx.lineTo(gx, 1400);
-        ctx.stroke();
-      }
-      for (let gy = 0; gy <= 1300; gy += 120) {
-        ctx.beginPath();
-        ctx.moveTo(-300, gy);
-        ctx.lineTo(1380, gy);
-        ctx.stroke();
-      }
-    }
+    if (staticBackdrop) ctx.drawImage(staticBackdrop, 0, 0);
 
-    // Bay of Bengal sea tint at lower-middle map + double coast ink line
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.88)';
-    ctx.strokeStyle = '#78350f';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(-400, 740);
-    ctx.quadraticCurveTo(180, 780, 320, 690);
-    ctx.quadraticCurveTo(460, 650, 610, 695);
-    ctx.quadraticCurveTo(790, 740, 1480, 680);
-    ctx.lineTo(1480, 1360);
-    ctx.lineTo(-400, 1360);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Soft outer coast ink hatch stroke
-    ctx.strokeStyle = 'rgba(120, 53, 15, 0.35)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(-400, 728);
-    ctx.quadraticCurveTo(180, 768, 320, 678);
-    ctx.quadraticCurveTo(460, 638, 610, 683);
-    ctx.quadraticCurveTo(790, 728, 1480, 668);
-    ctx.stroke();
-
-    // Soft Ganga / Padma / Hooghly river ink strokes + animated flow dashes
-    ctx.strokeStyle = 'rgba(120, 53, 15, 0.42)';
-    ctx.lineWidth = 10;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(160, 290);
-    ctx.quadraticCurveTo(420, 380, 560, 495);
-    ctx.quadraticCurveTo(640, 575, 690, 700);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(410, 385);
-    ctx.quadraticCurveTo(400, 520, 380, 685);
-    ctx.stroke();
-
+    // Animated Ganga / Padma / Hooghly flow dashes
     ctx.save();
     ctx.strokeStyle = '#d97706';
     ctx.lineWidth = 6;
@@ -1186,48 +1310,22 @@ function renderStageBackground(
     ctx.restore();
 
     // Animated trade routes + pulsing Bengal ports
-    drawVoxAnimatedMapLayers(ctx, mapOverlay, localT, tSec);
+    drawVoxAnimatedMapLayers(ctx, mapOverlay, localT, tSec, dimPinLabels);
     ctx.restore();
-
-    // Warm parchment radial vignette
-    const vig = ctx.createRadialGradient(540, 620, 240, 540, 620, 960);
-    vig.addColorStop(0, 'rgba(245, 236, 215, 0)');
-    vig.addColorStop(1, 'rgba(120, 53, 15, 0.22)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(-500, -300, 2080, 1900);
   } else {
     const isNight = setId === 'room_night';
-    const wallGrad = ctx.createLinearGradient(0, -200, 0, 1400);
-    if (isNight) {
-      wallGrad.addColorStop(0, '#172033');
-      wallGrad.addColorStop(1, '#263149');
-    } else if (setId === 'desk_office') {
-      wallGrad.addColorStop(0, '#f4ebd9');
-      wallGrad.addColorStop(1, '#e7d7bd');
-    } else {
-      wallGrad.addColorStop(0, '#fef6e4');
-      wallGrad.addColorStop(1, '#f3e3c9');
-    }
-    ctx.fillStyle = wallGrad;
+    ctx.fillStyle = isNight ? '#172033' : '#f4ebd9';
     ctx.fillRect(-500, -300, 2080, 1800);
+    if (staticBackdrop) ctx.drawImage(staticBackdrop, 0, 0);
 
-    // Window frame
     const wx = 170;
     const wy = 240;
     const ww = 310;
     const wh = 340;
-    ctx.fillStyle = isNight ? '#0f172a' : '#bae6fd';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = INK_W;
-    roundedRect(ctx, wx, wy, ww, wh, 16);
-    ctx.fill();
-    ctx.stroke();
-
     ctx.save();
     roundedRect(ctx, wx, wy, ww, wh, 16);
     ctx.clip();
     if (isNight) {
-      // Twinkling stars & crescent moon
       ctx.fillStyle = '#fef08a';
       ctx.beginPath();
       ctx.arc(wx + 225, wy + 82, 34, 0, Math.PI * 2);
@@ -1250,7 +1348,6 @@ function renderStageBackground(
       });
       ctx.globalAlpha = 1;
     } else {
-      // Soft animated clouds visible through window
       const cOff = (tSec * 14) % 360;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
@@ -1261,7 +1358,6 @@ function renderStageBackground(
     }
     ctx.restore();
 
-    // Window mullions
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -1271,38 +1367,9 @@ function renderStageBackground(
     ctx.lineTo(wx + ww, wy + wh * 0.5);
     ctx.stroke();
 
-    // Warm window light beam / night lamp cone
-    ctx.save();
-    ctx.fillStyle = isNight ? 'rgba(251, 191, 36, 0.14)' : 'rgba(255, 251, 235, 0.28)';
-    ctx.beginPath();
-    ctx.moveTo(wx + ww, wy + 20);
-    ctx.lineTo(wx + ww + 340, wy + 520);
-    ctx.lineTo(wx + 90, wy + 580);
-    ctx.lineTo(wx, wy + wh);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    // Ticking wall clock & spinning fan
     drawTickingClock(ctx, 845, 340, 62, tSec);
     if (setId === 'room_day' || setId === 'desk_office') {
       drawSpinningFan(ctx, 560, 145, tSec);
-    }
-
-    // Whiteboard / shelf accent in office
-    if (setId === 'desk_office') {
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = INK_W;
-      roundedRect(ctx, 560, 440, 290, 185, 12);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(592, 540, 42, 58);
-      ctx.fillStyle = '#0ea5e9';
-      ctx.fillRect(654, 505, 42, 93);
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(716, 472, 42, 126);
     }
   }
   ctx.restore();
@@ -2221,22 +2288,128 @@ function wrapSimpleLines(
   return lines.slice(0, maxLines);
 }
 
+interface PropBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+function computeActivePropBounds(
+  prop: StoryPropSpec,
+  localT: number,
+  durationSec: number,
+): PropBox {
+  const spring = Math.max(0.25, backOut(clamp01(localT / 0.35)));
+  const travel = easeInOutCubic(localT / Math.max(0.4, durationSec * 0.72));
+  const isChart = prop.kind === 'chart';
+  const px = isChart ? 540 : prop.toX !== undefined ? lerp(prop.fromX, prop.toX, travel) : prop.fromX;
+  let py = isChart
+    ? 980
+    : prop.toY !== undefined
+      ? lerp(prop.fromY, prop.toY, travel)
+      : prop.fromY;
+
+  if (prop.kind === 'falling_item') {
+    py += easeInOutCubic(localT / Math.max(0.5, durationSec * 0.8)) * 180;
+  }
+
+  const s = (isChart ? Math.min(760 / 310, (prop.scale ?? 1.0) * 1.68) : prop.scale ?? 1.0) * spring;
+  let halfW = 110 * s;
+  let halfH = 110 * s;
+  if (prop.kind === 'scroll') {
+    halfW = 152 * s;
+    halfH = 116 * s;
+  } else if (prop.kind === 'chart') {
+    halfW = 155 * s;
+    halfH = 135 * s;
+  } else if (prop.kind === 'note') {
+    halfW = 118 * s;
+    halfH = 124 * s;
+  } else if (prop.kind === 'envelope') {
+    halfW = 100 * s;
+    halfH = 66 * s;
+  } else if (prop.kind === 'warning_x') {
+    halfW = 66 * s;
+    halfH = 66 * s;
+  } else if (prop.kind === 'falling_item') {
+    halfW = 48 * s;
+    halfH = 48 * s;
+  }
+
+  const clampedPx = isChart
+    ? px
+    : Math.max(40 + halfW, Math.min(STORY_WIDTH - 40 - halfW, px));
+  const clampedPy = isChart
+    ? py
+    : Math.max(110 + halfH, Math.min(STORY_CAPTION_BOTTOM_MAX - 25 - halfH, py));
+
+  return {
+    left: clampedPx - halfW,
+    top: clampedPy - halfH,
+    right: clampedPx + halfW,
+    bottom: clampedPy + halfH,
+  };
+}
+
 function drawThoughtBubble(
   ctx: CanvasRenderingContext2D,
   char: StoryCharacterSpec,
   text: string,
   localT: number,
   tSec: number,
+  propBounds?: PropBox,
 ): void {
   const scale = backOut(clamp01(localT / 0.36));
   const sqP = clamp01(localT / 0.25);
   const sqDelta = localT < 0.26 ? Math.sin(sqP * Math.PI) * (backOut(sqP) * 0.9 - 0.35) * 0.06 : 0;
   const floatY = Math.sin(tSec * 2.8) * 5;
+  const w = 290;
+  const h = 132;
+  const halfW = w * 0.5;
+  const halfH = h * 0.5;
+  const minCenterX = 40 + halfW;
+  const maxCenterX = STORY_WIDTH - 40 - halfW;
+  const minCenterY = 110 + halfH;
+  const maxCenterY = STORY_CAPTION_BOTTOM_MAX - 40 - halfH;
+
   const charScale = char.scale ?? 1.0;
   const headTopY = char.baseY - 454 * charScale;
-  const bubbleCenterY = Math.max(240, headTopY - 125);
-  const bx = Math.max(210, Math.min(870, char.baseX + (char.facing ?? 1) * 45));
-  const by = bubbleCenterY + floatY;
+  let bx = Math.max(minCenterX, Math.min(maxCenterX, char.baseX + (char.facing ?? 1) * 45));
+  let by = Math.max(minCenterY, Math.min(maxCenterY, headTopY - 125)) + floatY;
+
+  // Automatically avoid overlap with active prop box (at least 24px clearance)
+  if (propBounds) {
+    const clearance = 24;
+    const overlapsH = bx + halfW > propBounds.left - clearance && bx - halfW < propBounds.right + clearance;
+    const overlapsV = by + halfH > propBounds.top - clearance && by - halfH < propBounds.bottom + clearance;
+    if (overlapsH && overlapsV) {
+      const shiftedUpY = propBounds.top - clearance - halfH;
+      if (shiftedUpY >= minCenterY) {
+        by = shiftedUpY;
+      } else {
+        const propCenterX = (propBounds.left + propBounds.right) * 0.5;
+        const pushLeft = char.baseX <= propCenterX;
+        const altX = pushLeft
+          ? propBounds.left - clearance - halfW
+          : propBounds.right + clearance + halfW;
+        if (altX >= minCenterX && altX <= maxCenterX) {
+          bx = altX;
+        } else {
+          bx = Math.max(minCenterX, Math.min(maxCenterX, altX));
+          by = Math.max(minCenterY, shiftedUpY);
+        }
+      }
+    }
+  }
+
+  bx = Math.max(minCenterX, Math.min(maxCenterX, bx));
+  by = Math.max(minCenterY, Math.min(maxCenterY, by));
+
+  const headTargetX = char.baseX + (char.facing ?? 1) * 18;
+  const headTargetY = headTopY - 12;
+  const dxDot = Math.max(-75, Math.min(75, headTargetX - bx));
+  const dyDot = Math.max(halfH + 14, Math.min(130, headTargetY - by));
 
   ctx.save();
   ctx.translate(bx, by);
@@ -2247,18 +2420,16 @@ function drawThoughtBubble(
   ctx.strokeStyle = INK;
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(-28, 108, 9, 0, Math.PI * 2);
+  ctx.arc(dxDot * 0.72, dyDot * 0.86, 9, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(-14, 78, 13, 0, Math.PI * 2);
+  ctx.arc(dxDot * 0.42, halfH + (dyDot - halfH) * 0.4, 13, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
   // Fluffy scalloped cloud bubble
-  const w = 290;
-  const h = 132;
   ctx.fillStyle = '#fffdf7';
   roundedRect(ctx, -w * 0.5, -h * 0.5, w, h, 46);
   ctx.fill();
@@ -2290,20 +2461,22 @@ function drawAnimatedProp(
   const sqDelta = localT < 0.26 ? Math.sin(sqP * Math.PI) * (backOut(sqP) * 0.9 - 0.35) * 0.06 : 0;
   const travel = easeInOutCubic(localT / Math.max(0.4, durationSec * 0.72));
   const isChart = prop.kind === 'chart';
-  if (isChart) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
-    ctx.fillRect(-1500, -1500, 4200, 4200);
-    ctx.restore();
-  }
 
-  const px = isChart ? 540 : prop.toX !== undefined ? lerp(prop.fromX, prop.toX, travel) : prop.fromX;
-  const py = isChart
+  const rawPx = isChart ? 540 : prop.toX !== undefined ? lerp(prop.fromX, prop.toX, travel) : prop.fromX;
+  const rawPy = isChart
     ? 980 + Math.sin(tSec * 3.1) * 4
     : (prop.toY !== undefined ? lerp(prop.fromY, prop.toY, travel) : prop.fromY) +
       Math.sin(tSec * 3.1) * 5;
   const chartScale = isChart ? Math.min(760 / 310, (prop.scale ?? 1.0) * 1.68) : prop.scale ?? 1.0;
   const baseScale = chartScale * spring;
+  const propHalfW = (prop.kind === 'scroll' ? 152 : prop.kind === 'note' ? 118 : 110) * chartScale;
+  const propHalfH = (prop.kind === 'scroll' ? 116 : prop.kind === 'note' ? 124 : 110) * chartScale;
+  const px = isChart
+    ? rawPx
+    : Math.max(40 + propHalfW, Math.min(STORY_WIDTH - 40 - propHalfW, rawPx));
+  const py = isChart
+    ? rawPy
+    : Math.max(110 + propHalfH, Math.min(STORY_CAPTION_BOTTOM_MAX - 25 - propHalfH, rawPy));
 
   ctx.save();
   ctx.translate(px, py);
@@ -2384,16 +2557,28 @@ function drawAnimatedProp(
     });
 
     if (unroll > 0.35) {
+      const scrollTitle = String(prop.label ?? 'ROYAL DECREE');
+      let titleSize = 26;
+      ctx.font = `800 ${titleSize}px "Barlow Condensed", "Plus Jakarta Sans", sans-serif`;
+      while (titleSize > 15 && ctx.measureText(scrollTitle).width > 224) {
+        titleSize -= 1;
+        ctx.font = `800 ${titleSize}px "Barlow Condensed", "Plus Jakarta Sans", sans-serif`;
+      }
       ctx.fillStyle = '#451a03';
-      ctx.font = '800 26px "Barlow Condensed", "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(prop.label ?? 'ROYAL DECREE', 0, -28);
+      ctx.fillText(scrollTitle, 0, -28);
 
       if (prop.sublabel) {
+        const scrollSub = String(prop.sublabel);
+        let subSize = 20;
+        ctx.font = `700 ${subSize}px "Plus Jakarta Sans", sans-serif`;
+        while (subSize > 12 && ctx.measureText(scrollSub).width > 224) {
+          subSize -= 1;
+          ctx.font = `700 ${subSize}px "Plus Jakarta Sans", sans-serif`;
+        }
         ctx.fillStyle = '#be123c';
-        ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText(prop.sublabel, 0, 8);
+        ctx.fillText(scrollSub, 0, 8);
       }
 
       // Crimson wax seal stamped in lower right
@@ -2456,24 +2641,34 @@ function drawAnimatedProp(
     ctx.fillText(headerText, -126, -110);
 
     const heritagePalette = ['#1e293b', '#d97706', '#be123c'];
-    const bars = Array.isArray(prop.bars) ? prop.bars : [];
-    bars.slice(0, 3).forEach((b, idx) => {
+    const bars = Array.isArray(prop.bars) ? prop.bars.slice(0, 3) : [];
+    const maxRawVal = Math.max(...bars.map((item) => Math.max(0, Number(item?.value) || 0)), 0);
+    bars.forEach((b, idx) => {
       const yRow = -58 + idx * 62;
       const grow = easeOutCubic((localT - idx * 0.14) / 0.55);
+      const barLabel = String(b?.label ?? '');
       let barLabelSize = 20;
       ctx.font = `600 ${barLabelSize}px "Plus Jakarta Sans", sans-serif`;
-      while (barLabelSize > 14 && ctx.measureText(b.label).width > 248) {
+      while (barLabelSize > 14 && ctx.measureText(barLabel).width > 248) {
         barLabelSize -= 1;
         ctx.font = `600 ${barLabelSize}px "Plus Jakarta Sans", sans-serif`;
       }
       ctx.fillStyle = bengalTheme ? '#451a03' : '#334155';
-      ctx.fillText(b.label, -126, yRow);
+      ctx.fillText(barLabel, -126, yRow);
+
+      const rawVal = Math.max(0, Number(b?.value) || 0);
+      const normPct =
+        maxRawVal > 0 && maxRawVal <= 1
+          ? rawVal * 100
+          : maxRawVal > 100
+            ? (rawVal / maxRawVal) * 100
+            : Math.min(100, rawVal);
 
       ctx.fillStyle = bengalTheme ? '#e4d1aa' : '#e2e8f0';
       roundedRect(ctx, -126, yRow + 26, 252, 22, 11);
       ctx.fill();
       ctx.fillStyle = bengalTheme ? (b.color || heritagePalette[idx % heritagePalette.length]) : b.color;
-      roundedRect(ctx, -126, yRow + 26, Math.max(22, 252 * (b.value / 100) * grow), 22, 11);
+      roundedRect(ctx, -126, yRow + 26, Math.max(22, 252 * (normPct / 100) * grow), 22, 11);
       ctx.fill();
       ctx.strokeStyle = bengalTheme ? '#451a03' : INK;
       ctx.lineWidth = 3;
@@ -2560,8 +2755,13 @@ function drawYearBadge(
     ctx.fill();
   }
 
+  let badgeSize = 34;
+  ctx.font = `800 ${badgeSize}px "JetBrains Mono", monospace`;
+  while (badgeSize > 18 && ctx.measureText(yearBadge).width > 164) {
+    badgeSize -= 1;
+    ctx.font = `800 ${badgeSize}px "JetBrains Mono", monospace`;
+  }
   ctx.fillStyle = '#f5ecd7';
-  ctx.font = '800 34px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(yearBadge, 0, 1);
@@ -2866,9 +3066,18 @@ export function renderStoryStageFrame(
   const cam = computeSmoothCamera(story, clampedT, index, localT);
   const activeStageSet = shot.stageSet ?? story.stageSet;
   const bengalTheme = isBengalStageSet(activeStageSet);
+  const isChartPropActive = shot.prop?.kind === 'chart';
 
   // Layer 3A + 3B: Parallax stage set background & midground
-  renderStageBackground(ctx, activeStageSet, cam, clampedT, localT, shot.mapOverlay);
+  renderStageBackground(ctx, activeStageSet, cam, clampedT, localT, shot.mapOverlay, isChartPropActive);
+
+  // Full-stage translucent dark scrim over backdrop/map when chart prop is active
+  if (isChartPropActive) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.fillRect(0, 0, STORY_WIDTH, STORY_HEIGHT);
+    ctx.restore();
+  }
 
   // Identify active speaker so idle listeners tilt subtly toward them
   const speakerChar = story.characters.find((c) => shot.characters[c.id]?.speaking);
@@ -2925,15 +3134,18 @@ export function renderStoryStageFrame(
   });
 
   // Layer 4A: Animated Props
+  const activePropBounds = shot.prop
+    ? computeActivePropBounds(shot.prop, localT, shot.durationSec)
+    : undefined;
   if (shot.prop) {
     drawAnimatedProp(ctx, shot.prop, localT, shot.durationSec, clampedT, bengalTheme);
   }
 
-  // Layer 4B: Thought Bubbles (spring backOut pop-in above character)
+  // Layer 4B: Thought Bubbles (spring backOut pop-in above character, avoiding active prop box)
   orderedChars.forEach((char) => {
     const currState = shot.characters[char.id];
     if (currState?.thought) {
-      drawThoughtBubble(ctx, char, currState.thought, localT, clampedT);
+      drawThoughtBubble(ctx, char, currState.thought, localT, clampedT, activePropBounds);
     }
   });
 
@@ -2942,8 +3154,10 @@ export function renderStoryStageFrame(
   // Layer 3C: Foreground framing parallax
   renderStageForeground(ctx, activeStageSet, cam, clampedT);
 
-  // Cached procedural parchment paper grain overlay (~4% opacity) for Bengal Heritage sets
-  if (bengalTheme) {
+  // Cached procedural parchment paper grain overlay (~4% opacity) for non-static passes if needed
+  if (bengalTheme && activeStageSet !== 'parchment_map_table') {
+    // Grain already baked into static backdrop cache for all Bengal sets
+  } else if (bengalTheme) {
     renderParchmentGrainOverlay(ctx);
   }
 

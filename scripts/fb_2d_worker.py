@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 import os
 import re
 import subprocess
@@ -11,7 +12,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 TOPIC = os.environ.get("REEL_TOPIC", "").strip()
-DURATION = int(os.environ.get("REEL_DURATION", "30") or "30")
+try:
+    DURATION = max(12, min(60, int(os.environ.get("REEL_DURATION", "30") or "30")))
+except ValueError:
+    DURATION = 30
 VOICE = os.environ.get("BN_VOICE", "bn-IN-BashkarNeural").strip()
 
 DAILY_TOPICS = [
@@ -104,18 +108,98 @@ def llm_call(system: str, user: str, temp: float = 0.5, max_tokens: int = 2048, 
 
 
 def extract_pure_bengali(raw: str) -> str:
-    """Keep only spoken Bengali lines, stripping any English reasoning scratchpad."""
-    lines = []
-    for line in raw.splitlines():
-        s = line.strip().strip('"').strip("'").strip()
+    """Keep ONLY the final spoken Bengali block, stripped of inline word-count/English scratchpads and capped for DURATION."""
+    # Split inline English reasoning/word-count markers onto separate lines so draft/notes never leak mid-line
+    normalized = re.sub(
+        r"(?i)\b(?:Count(?:\s+words)?(?:\s+roughly)?|Draft|Final|Script|Output|Option|Attempt|Version|Revised|Note|Let\s+me\b|Add(?:\s+a\s+bit)?|Wait)\b\s*[:\-]?",
+        lambda m: f"\n{m.group(0)}",
+        raw,
+    )
+    normalized = re.sub(r"([A-Za-z]{2,}(?:\s+[A-Za-z0-9~.+()/-]+){1,}[.:]?)", r"\n\1\n", normalized)
+
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    para_groups: list[list[str]] = []
+    current_para: list[str] = []
+
+    def flush_para() -> None:
+        nonlocal current_para
+        if current_para:
+            para_groups.append(current_para)
+            current_para = []
+
+    def flush_block() -> None:
+        nonlocal current
+        flush_para()
+        if current:
+            blocks.append(current)
+            current = []
+
+    marker_re = re.compile(
+        r"^(?:\*{1,2}|#{1,6}\s*)?(?:Draft|Final|Script|Output|Option|Attempt|Version|Revised|Note|খসড়া|চূড়ান্ত)\b[^:।\n]*:\s*",
+        flags=re.I,
+    )
+    word_count_dump_re = re.compile(r"[\u0980-\u09FF]+(?:\(\d+\)|\d+)")
+
+    for raw_line in normalized.splitlines():
+        s = raw_line.strip().strip('"').strip("'").strip()
         if not s:
+            flush_para()
             continue
+        if re.match(r"^[-*_]{3,}$", s) or s.startswith("#"):
+            flush_block()
+            continue
+
+        # Reject inline word-counting dumps like "আচীপুরের(1) পুকুরপাড়ে(2)..." or "আচীপুরের1 পুকুরপাড়ে2..."
+        if len(word_count_dump_re.findall(s)) >= 3:
+            flush_block()
+            continue
+
+        had_marker = bool(marker_re.match(s))
+        if had_marker:
+            flush_block()
+            s = marker_re.sub("", s).strip()
+        s = re.sub(r"^\*{1,2}(.+?)\*{1,2}$", r"\1", s).strip()
+        s = re.sub(r"^(?:[-*•]+|\d+[.)])\s*", "", s).strip()
+
         bn_chars = len(re.findall(r"[\u0980-\u09FF]", s))
         latin_chars = len(re.findall(r"[A-Za-z]", s))
-        if bn_chars >= 6 and bn_chars > latin_chars:
-            s = re.sub(r"^(?:Draft|Final|Script|Output)\s*:\s*", "", s, flags=re.I).strip()
-            lines.append(s)
-    return " ".join(lines).strip()
+        if bn_chars >= 6 and bn_chars > latin_chars * 2:
+            current.append(s)
+            current_para.append(s)
+        else:
+            flush_block()
+
+    flush_block()
+    if not blocks:
+        return ""
+
+    text = " ".join(blocks[-1]).strip()
+    max_words = max(12, int(DURATION * 2.6))
+
+    # If the model output multiple unlabeled Bengali drafts separated by blank lines, keep the final one
+    if len(blocks) == 1 and len(para_groups) > 1 and len(text.split()) > int(max_words * 1.2):
+        last_para_text = " ".join(para_groups[-1]).strip()
+        if len(last_para_text.split()) >= max(10, int(DURATION * 1.0)):
+            text = last_para_text
+
+    words = text.split()
+    if len(words) > max_words:
+        capped = words[:max_words]
+        cut_idx = -1
+        for idx in range(len(capped) - 1, -1, -1):
+            if re.search(r"[।?][\"'”’)]*$", capped[idx]):
+                cut_idx = idx
+                break
+        if cut_idx >= max(4, max_words // 3):
+            capped = capped[: cut_idx + 1]
+        elif cut_idx != -1 and len(" ".join(capped[: cut_idx + 1])) > 30:
+            capped = capped[: cut_idx + 1]
+        else:
+            capped[-1] = capped[-1].rstrip(",;:-—") + "।"
+        text = " ".join(capped)
+
+    return text.strip()
 
 
 def parse_json_safe(raw: str) -> dict:
@@ -138,7 +222,7 @@ def probe_mp3_duration(path: Path) -> float | None:
             timeout=15,
         ).decode("utf-8").strip()
         val = float(out)
-        return val if val > 1.0 else None
+        return val if math.isfinite(val) and 1.0 < val <= 180.0 else None
     except Exception:
         return None
 
@@ -150,33 +234,37 @@ def repair_story_timings(spec: dict, target_dur: float) -> dict:
 
     shots = spec.get("story", {}).get("shots", [])
     if shots:
-        raw_durs = [max(1.0, float(sh.get("durationSec", target_dur / len(shots)))) for sh in shots]
+        raw_durs = [max(0.8, float(sh.get("durationSec", target_dur / len(shots)))) for sh in shots]
         scale = target_dur / sum(raw_durs)
         cursor = 0.0
         for i, sh in enumerate(shots):
             sh["startSec"] = round(cursor, 2)
             if i == len(shots) - 1:
-                dur = round(max(1.0, target_dur - cursor), 2)
+                dur = round(max(0.4, target_dur - cursor), 2)
             else:
-                dur = round(raw_durs[i] * scale, 2)
+                dur = round(max(0.4, raw_durs[i] * scale), 2)
             sh["durationSec"] = dur
-            cursor += dur
+            cursor = round(cursor + dur, 2)
 
     end_card = spec.setdefault("story", {}).setdefault("endCard", {})
     end_card["startSec"] = round(max(target_dur - 2.5, target_dur * 0.8), 2)
+    if not str(end_card.get("question") or "").strip():
+        end_card["question"] = "Would you like Part 2?"
+    if not end_card.get("ctaPills"):
+        end_card["ctaPills"] = ["Like", "Share", "Follow"]
 
     caps = spec.get("captionLines", [])
     if caps:
-        raw_cdurs = [max(0.8, float(c.get("dur", target_dur / len(caps)))) for c in caps]
+        raw_cdurs = [max(0.5, float(c.get("dur", target_dur / len(caps)))) for c in caps]
         cscale = target_dur / sum(raw_cdurs)
         ccursor = 0.0
         for i, c in enumerate(caps):
             c["t"] = round(ccursor, 2)
             if i == len(caps) - 1:
-                c["dur"] = round(max(0.8, target_dur - ccursor), 2)
+                c["dur"] = round(max(0.3, target_dur - ccursor), 2)
             else:
-                c["dur"] = round(raw_cdurs[i] * cscale, 2)
-            ccursor += c["dur"]
+                c["dur"] = round(max(0.3, raw_cdurs[i] * cscale), 2)
+            ccursor = round(ccursor + c["dur"], 2)
     return spec
 
 
@@ -211,11 +299,11 @@ json_sys = (
     '"prop":{"kind":"scroll","label":"SHORT LABEL","sublabel":"KEY FACT","fromX":545,"fromY":850,"toX":560,"toY":850,"scale":0.95}}],'
     f'"endCard":{{"startSec":{max(DURATION - 2.5, 10.0):.1f},"question":"Curiosity question?","subtitle":"Follow for Part 2.","ctaPills":["Like","Share","Follow"]}}}},'
     '"captionLines":[{"t":0.0,"dur":6.0,"text":"Short English subtitle."}],"sfxCues":[{"t":0.1,"tag":"radar_ping"}],"actors":[]}. '
-    "Use 5 contiguous shots totaling durationSec; include 1 scroll and 1 chart (3 bars). "
+    "Use 5 contiguous shots totaling durationSec; include 1 scroll and 1 chart (3 bars, value 1-100). "
     "Allowed camera: wide|left_closeup|right_closeup|center_pop|prop_zoom. "
     "Allowed gesture: idle|point|offer|shock|crossed|facepalm. "
     "Allowed mood: neutral|happy|angry|sad|shocked|smug. "
-    "Allowed sfxCues.tag: radar_ping|sonar_ping|sub_drop|missile_launch|intercept|alarm."
+    "Allowed sfxCues.tag: page_turn|stamp_thud|coin_clink|soft_whoosh|tea_pour|radar_ping|sonar_ping|sub_drop|missile_launch|intercept|alarm."
 )
 
 result = None
@@ -227,7 +315,10 @@ for attempt in (1, 2):
             result = parsed
             break
     except Exception as exc:
-        print(f"FAIL json attempt {attempt}: {exc}")
+        print(f"FAIL json attempt {attempt}: {exc}", file=sys.stderr)
+        if len(PROVIDERS) > 1 and attempt == 1:
+            # Rotate failing provider to the back so attempt 2 fails over to the next provider
+            PROVIDERS.append(PROVIDERS.pop(0))
 
 if not result:
     print("ERROR: Failed to parse story JSON.", file=sys.stderr)
@@ -246,23 +337,26 @@ stem = f"{ts}_{slug}"
 json_path = out_dir / f"{stem}.json"
 mp3_path = out_dir / f"{stem}_bn.mp3"
 
-# 3) Natural Bengali neural voiceover (free edge-tts)
+# 3) Natural Bengali neural voiceover (free edge-tts, bounded by 45s timeout)
 vo_dur = None
 try:
     import edge_tts
 
     async def make_vo():
-        await edge_tts.Communicate(text=vo_bn, voice=VOICE, rate="+4%").save(str(mp3_path))
+        await asyncio.wait_for(
+            edge_tts.Communicate(text=vo_bn, voice=VOICE, rate="+4%").save(str(mp3_path)),
+            timeout=45,
+        )
 
     asyncio.run(make_vo())
-    vo_status = str(mp3_path)
-    vo_dur = probe_mp3_duration(mp3_path)
+    vo_status = str(mp3_path) if mp3_path.exists() and mp3_path.stat().st_size > 1024 else None
+    vo_dur = probe_mp3_duration(mp3_path) if vo_status else None
 except Exception as exc:
-    print(f"WARN edge-tts skipped: {exc}")
+    print(f"WARN edge-tts skipped: {exc}", file=sys.stderr)
     vo_status = None
 
-# 4) Auto-repair & snap shot timings to real MP3 duration when available
-final_dur = max(float(DURATION), vo_dur + 0.8) if vo_dur else float(DURATION)
+# 4) Auto-repair & align video duration cleanly with real MP3 duration (capped at 60s)
+final_dur = min(60.0, max(12.0, vo_dur + 1.2)) if vo_dur else float(DURATION)
 result = repair_story_timings(result, final_dur)
 
 result["_meta"] = {
