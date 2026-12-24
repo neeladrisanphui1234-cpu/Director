@@ -67,12 +67,13 @@ BENGALI_FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
     "/usr/share/fonts/opentype/noto/NotoSansBengali-Bold.ttf",
     "/usr/share/fonts/truetype/lohit-bengali/Lohit-Bengali.ttf",
-    "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSerifBengali-Bold.ttf",
+    "/usr/share/fonts/opentype/unifont/unifont.otf",
 ]
 
 LATIN_FONT_CANDIDATES = [
-    "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
 ]
 
@@ -276,16 +277,18 @@ def normalize_beat_script(data: dict[str, Any], topic: str) -> dict[str, Any]:
 def generate_beat_script(topic: str, providers: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
     sys_prompt = (
         "Return ONLY one flat compact JSON object (no markdown, no <think>, no nested story wrapper). "
-        "Write a crisp 5-6 beat documentary dialogue on Bengal/Old Kolkata history between Ananya and Arjun "
-        "in warm conversational West Bengal cholit bhasha (Half Pant History style — everyday words like জানেন তো, কিন্তু, জল). "
+        "Write a crisp 5-6 beat spoken documentary adda dialogue on Bengal/Old Kolkata history between two curious friends, Ananya and Arjun. "
+        "Write in crisp, natural spoken Kolkata chalit Bangla (modern urban Bengali adda — short punchy sentences using natural connectors like 'আরে', 'ভাবো তো', 'মানে', 'তারপর?'). "
         'Exact schema: {"title":"short English title","year":"e.g. 1778","beats":['
         '{"speaker":"ananya|arjun","vo_bn":"max 14 pure Bengali words","caption_bn":"same short Bengali line","highlight":"1 short keyword or year","image_query":"3-5 English words for Wikimedia Commons"}'
         "]}. "
-        "RULES:\n"
+        "STRICT RULES:\n"
         "- Exactly 5 or 6 beats; alternate speaker ananya / arjun.\n"
-        "- vo_bn & caption_bn must contain ONLY pure Bengali script (<= 14 words, no English, no word counts).\n"
-        "- Beat 1 must open with a sharp curiosity hook; final beat ends with a mystery question.\n"
-        "- image_query: 3-5 historical English search terms for Wikimedia Commons (buildings, maps, portraits, ships)."
+        "- Write like real spoken Kolkata speech, NEVER translated from English word-for-word.\n"
+        "- BANNED phrases/styles: NEVER use stiff openers like 'জানেন তো' or 'আপনারা কি জানেন', NO textbook sadhu-bhasha, NO poetic filler, NO spelling typos.\n"
+        "- vo_bn & caption_bn must contain ONLY pure Bengali script (<= 14 words, no English words, no numbers in brackets or word counts).\n"
+        "- Beat 1 opens with a sharp curiosity hook; final beat ends with an intriguing question.\n"
+        "- image_query: 3-5 clean English visual keywords for Wikimedia Commons photos, paintings, maps, monuments, or engravings (avoid words like 'book', 'scan', 'page', or 'pdf')."
     )
     user_prompt = f"Bengal history topic: {topic}"
 
@@ -313,6 +316,10 @@ def generate_beat_script(topic: str, providers: list[dict[str, Any]]) -> tuple[d
 
 def speaker_to_voice(speaker: str) -> str:
     return "bn-IN-TanishaaNeural" if speaker == "ananya" else "bn-IN-BashkarNeural"
+
+
+def speaker_to_rate(speaker: str) -> str:
+    return "+10%" if speaker == "ananya" else "+6%"
 
 
 def probe_duration_sec(media_path: Path) -> float:
@@ -355,11 +362,11 @@ def print_ffprobe_summary(media_path: Path) -> dict[str, Any]:
     return {"resolution": res, "fps": fps_str, "durationSec": round(dur, 2), "audio": audio_desc}
 
 
-async def _synth_beat_tts(text: str, voice: str, out_mp3: Path) -> None:
+async def _synth_beat_tts(text: str, voice: str, out_mp3: Path, rate: str = "+8%") -> None:
     import edge_tts
 
     await asyncio.wait_for(
-        edge_tts.Communicate(text=text, voice=voice, rate="+4%").save(str(out_mp3)),
+        edge_tts.Communicate(text=text, voice=voice, rate=rate).save(str(out_mp3)),
         timeout=45,
     )
 
@@ -371,7 +378,8 @@ def synthesize_beats_audio(beats: list[dict[str, str]], work_dir: Path) -> list[
         for idx, b in enumerate(beats):
             mp3 = work_dir / f"beat_{idx}.mp3"
             voice = speaker_to_voice(b["speaker"])
-            await _synth_beat_tts(b["vo_bn"], voice, mp3)
+            rate = speaker_to_rate(b["speaker"])
+            await _synth_beat_tts(b["vo_bn"], voice, mp3, rate=rate)
             dur = probe_duration_sec(mp3)
             results.append((mp3, dur))
 
@@ -379,7 +387,7 @@ def synthesize_beats_audio(beats: list[dict[str, str]], work_dir: Path) -> list[
     return results
 
 
-def find_font_path(candidates: list[str], fallback_glob: str) -> str | None:
+def find_font_path(candidates: list[str], fallback_glob: str, fc_lang: str = "") -> str | None:
     for p in candidates:
         if Path(p).exists():
             return p
@@ -387,6 +395,20 @@ def find_font_path(candidates: list[str], fallback_glob: str) -> str | None:
     if fonts_root.exists():
         for match in sorted(fonts_root.rglob(fallback_glob)):
             return str(match)
+    if fc_lang:
+        try:
+            out = subprocess.check_output(
+                ["fc-list", f":lang={fc_lang}", "file"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=5,
+            )
+            for line in out.splitlines():
+                fpath = line.split(":", 1)[0].strip()
+                if fpath and Path(fpath).exists():
+                    return fpath
+        except Exception:
+            pass
     return None
 
 
@@ -394,8 +416,12 @@ def resolve_fonts() -> tuple[str | None, str | None, bool]:
     from PIL import features
 
     has_raqm = bool(features.check("raqm"))
-    bn_font = find_font_path(BENGALI_FONT_CANDIDATES, "*Bengali*.ttf") or find_font_path(BENGALI_FONT_CANDIDATES, "*Bengali*.otf")
-    latin_font = find_font_path(LATIN_FONT_CANDIDATES, "*Sans-Bold*.ttf")
+    bn_font = (
+        find_font_path(BENGALI_FONT_CANDIDATES[:-1], "*Bengali*.ttf", fc_lang="bn")
+        or find_font_path(BENGALI_FONT_CANDIDATES[:-1], "*Bengali*.otf", fc_lang="bn")
+        or find_font_path(BENGALI_FONT_CANDIDATES, "*Bengali*.ttf", fc_lang="bn")
+    )
+    latin_font = find_font_path(LATIN_FONT_CANDIDATES, "*Sans-Bold*.ttf", fc_lang="en")
     print(f"FONT bengali={bn_font or 'DEFAULT'} latin={latin_font or 'DEFAULT'} raqm={has_raqm}")
     return bn_font, latin_font, has_raqm
 
@@ -412,12 +438,79 @@ def load_pil_font(path: str | None, size: int, has_raqm: bool):
     return ImageFont.load_default()
 
 
-def fetch_wikimedia_image(query: str, dest_path: Path, topic_fallback: str = "") -> str | None:
-    """Query Wikimedia Commons API for jpg/png archival image and download it cleanly."""
+WIKIMEDIA_EXCLUDED_TERMS = (
+    "book",
+    "page",
+    "scan",
+    "djvu",
+    "pdf",
+    "cover",
+    "manuscript",
+    "archive",
+    "digitization",
+    "google",
+    "minnesota",
+    "document",
+    "letter",
+    "gazetteer",
+)
+
+
+def is_wikimedia_candidate_acceptable(
+    title: str,
+    img_url: str,
+    orig_url: str,
+    mime: str,
+    width: int,
+    height: int,
+    used_urls: set[str],
+) -> tuple[bool, str]:
+    if not img_url:
+        return False, "empty url"
+    if img_url in used_urls or (orig_url and orig_url in used_urls) or (title and title in used_urls):
+        return False, "duplicate media"
+    if mime not in ("image/jpeg", "image/jpg", "image/png") and not re.search(r"\.(?:jpe?g|png)(?:\?|$)", img_url, re.I):
+        return False, f"unsupported mime/ext ({mime})"
+    haystack = f"{title} {img_url} {orig_url}".lower()
+    for term in WIKIMEDIA_EXCLUDED_TERMS:
+        if re.search(rf"(?<![a-z]){re.escape(term)}(?![a-z])", haystack):
+            return False, f"excluded keyword '{term}'"
+    if width and width < 500:
+        return False, f"width {width} < 500"
+    if width and height:
+        aspect = width / max(1, height)
+        if aspect < 0.35 or aspect > 2.8:
+            return False, f"extreme aspect {aspect:.2f}"
+    return True, "ok"
+
+
+def check_image_luminance_stats(im: Any) -> tuple[bool, float, float]:
+    from PIL import ImageStat
+
+    stat = ImageStat.Stat(im.convert("L"))
+    mean = float(stat.mean[0])
+    stddev = float(stat.stddev[0])
+    ok = (45.0 <= mean <= 235.0) and (stddev >= 22.0)
+    return ok, mean, stddev
+
+
+def fetch_wikimedia_image(
+    query: str,
+    dest_path: Path,
+    topic_fallback: str = "",
+    used_urls: set[str] | None = None,
+) -> str | None:
+    """Query Wikimedia Commons API for clean photographic/map/illustration jpg/png and validate visual stats."""
+    from io import BytesIO
+    from PIL import Image
+
+    if used_urls is None:
+        used_urls = set()
+
     queries = [query]
     if topic_fallback and topic_fallback.lower() != query.lower():
         queries.append(" ".join(topic_fallback.split()[:4]) + " Bengal")
-    queries.append("Kolkata historical engraving archive")
+    queries.extend(["Kolkata heritage monument painting", "Bengal Hooghly river historic map"])
 
     for q in queries:
         params = urllib.parse.urlencode({
@@ -425,9 +518,9 @@ def fetch_wikimedia_image(query: str, dest_path: Path, topic_fallback: str = "")
             "generator": "search",
             "gsrnamespace": "6",
             "gsrsearch": q,
-            "gsrlimit": "5",
+            "gsrlimit": "12",
             "prop": "imageinfo",
-            "iiprop": "url|mime",
+            "iiprop": "url|mime|size",
             "iiurlwidth": "1280",
             "format": "json",
         })
@@ -438,19 +531,48 @@ def fetch_wikimedia_image(query: str, dest_path: Path, topic_fallback: str = "")
                 data = json.loads(resp.read().decode("utf-8"))
             pages = list((data.get("query") or {}).get("pages", {}).values())
             for page in pages:
+                title = str(page.get("title") or "")
                 info = (page.get("imageinfo") or [{}])[0]
                 mime = str(info.get("mime") or "").lower()
                 img_url = str(info.get("thumburl") or info.get("url") or "")
-                if not img_url:
+                orig_url = str(info.get("url") or "")
+                w_meta = int(info.get("thumbwidth") or info.get("width") or 0)
+                h_meta = int(info.get("thumbheight") or info.get("height") or 0)
+
+                ok_meta, reason = is_wikimedia_candidate_acceptable(
+                    title, img_url, orig_url, mime, w_meta, h_meta, used_urls
+                )
+                if not ok_meta:
                     continue
-                if mime not in ("image/jpeg", "image/jpg", "image/png") and not re.search(r"\.(?:jpe?g|png)(?:\?|$)", img_url, re.I):
-                    continue
+
                 dl_req = urllib.request.Request(img_url, headers={"User-Agent": USER_AGENT})
                 with urllib.request.urlopen(dl_req, timeout=20) as dl:
                     blob = dl.read()
                 if len(blob) < 4096:
                     continue
+
+                with Image.open(BytesIO(blob)) as im:
+                    im.load()
+                    src_w, src_h = im.size
+                    if src_w < 500:
+                        continue
+                    aspect = src_w / max(1, src_h)
+                    if aspect < 0.35 or aspect > 2.8:
+                        continue
+                    stats_ok, mean_l, std_l = check_image_luminance_stats(im)
+                    if not stats_ok:
+                        print(
+                            f"SKIP Wikimedia low-quality scan '{title}' (mean={mean_l:.1f}, std={std_l:.1f})",
+                            file=sys.stderr,
+                        )
+                        continue
+
                 dest_path.write_bytes(blob)
+                used_urls.add(img_url)
+                if orig_url:
+                    used_urls.add(orig_url)
+                if title:
+                    used_urls.add(title)
                 return img_url
         except Exception as exc:
             print(f"WARN Wikimedia query '{q}' skipped: {exc}", file=sys.stderr)
@@ -463,8 +585,9 @@ def prepare_beat_background(
     highlight: str,
     latin_font_path: str | None,
     has_raqm: bool,
+    bn_font_path: str | None = None,
 ) -> None:
-    """Resize/center-crop archival image to 1080x1920, or render textured dark editorial fallback."""
+    """Resize/center-crop archival image to 1080x1920, or render bright warm-slate editorial fallback."""
     from PIL import Image, ImageDraw
     import random
 
@@ -491,35 +614,41 @@ def prepare_beat_background(
         except Exception as exc:
             print(f"WARN Pillow image prep failed ({exc}); using editorial card fallback.", file=sys.stderr)
 
-    # Safe fallback: dark textured parchment/slate editorial card (#141820 -> #0b0e14)
-    img = Image.new("RGB", (WIDTH, HEIGHT), (11, 14, 20))
+    # Safe fallback: bright, readable warm-slate editorial card (#364152 -> #27303f) with map grid
+    img = Image.new("RGB", (WIDTH, HEIGHT), (43, 52, 68))
     draw = ImageDraw.Draw(img)
     for y in range(HEIGHT):
         t = y / HEIGHT
-        r = int(20 * (1 - t) + 11 * t)
-        g = int(24 * (1 - t) + 14 * t)
-        b = int(32 * (1 - t) + 20 * t)
+        r = int(58 * (1 - t) + 39 * t)
+        g = int(66 * (1 - t) + 48 * t)
+        b = int(82 * (1 - t) + 63 * t)
         draw.line([(0, y), (WIDTH, y)], fill=(r, g, b))
 
     for gx in range(0, WIDTH, 72):
-        draw.line([(gx, 0), (gx, HEIGHT)], fill=(36, 44, 58), width=1)
+        draw.line([(gx, 0), (gx, HEIGHT)], fill=(78, 90, 110), width=1)
     for gy in range(0, HEIGHT, 72):
-        draw.line([(0, gy), (WIDTH, gy)], fill=(36, 44, 58), width=1)
+        draw.line([(0, gy), (WIDTH, gy)], fill=(78, 90, 110), width=1)
+
+    # Subtle cartographic lat/lon arcs & compass circle
+    draw.arc([(120, 420), (WIDTH - 120, 1280)], start=15, end=165, fill=(148, 132, 98), width=2)
+    draw.arc([(180, 480), (WIDTH - 180, 1220)], start=195, end=345, fill=(148, 132, 98), width=2)
 
     rng = random.Random(hash(highlight) & 0xFFFFFFFF)
-    for _ in range(900):
+    for _ in range(700):
         px = rng.randint(0, WIDTH - 1)
         py = rng.randint(0, HEIGHT - 1)
-        c = rng.randint(24, 46)
-        img.putpixel((px, py), (c, c + 2, c + 6))
+        c = rng.randint(68, 96)
+        img.putpixel((px, py), (c + 4, c + 2, c))
 
-    draw.rounded_rectangle([(56, 360), (WIDTH - 56, 1340)], radius=24, outline=(245, 158, 11), width=3)
-    kw_font = load_pil_font(latin_font_path, 76, has_raqm)
-    label = highlight.upper()
+    draw.rounded_rectangle([(64, 410), (WIDTH - 64, 1290)], radius=26, fill=(49, 58, 74), outline=(245, 158, 11), width=4)
+    has_bn = bool(re.search(r"[\u0980-\u09FF]", highlight))
+    kw_font_path = (bn_font_path or latin_font_path) if has_bn else latin_font_path
+    kw_font = load_pil_font(kw_font_path, 74, has_raqm)
+    label = highlight if has_bn else highlight.upper()
     bbox = draw.textbbox((0, 0), label, font=kw_font)
     tw = bbox[2] - bbox[0]
     th = bbox[3] - bbox[1]
-    draw.text(((WIDTH - tw) // 2, 850 - th // 2), label, fill=(245, 158, 11), font=kw_font)
+    draw.text(((WIDTH - tw) // 2, 850 - th // 2), label, fill=(253, 224, 71), font=kw_font)
     img.save(out_png, "PNG")
 
 
@@ -630,18 +759,36 @@ def render_endcard_png(
 ) -> None:
     from PIL import Image, ImageDraw
 
-    img = Image.new("RGB", (WIDTH, HEIGHT), (11, 14, 20))
+    img = Image.new("RGB", (WIDTH, HEIGHT), (16, 21, 32))
     draw = ImageDraw.Draw(img)
     for y in range(HEIGHT):
         t = y / HEIGHT
-        draw.line([(0, y), (WIDTH, y)], fill=(int(18 * (1 - t) + 9 * t), int(22 * (1 - t) + 12 * t), int(32 * (1 - t) + 18 * t)))
+        draw.line([(0, y), (WIDTH, y)], fill=(int(24 * (1 - t) + 14 * t), int(30 * (1 - t) + 18 * t), int(44 * (1 - t) + 27 * t)))
 
-    draw.rounded_rectangle([(72, 620), (WIDTH - 72, 1160)], radius=28, fill=(17, 22, 33), outline=(245, 158, 11), width=3)
+    draw.rounded_rectangle([(72, 620), (WIDTH - 72, 1160)], radius=28, fill=(23, 30, 44), outline=(245, 158, 11), width=3)
 
-    brand_text = "Thanda Cha  •  ঠান্ডা চা"
-    brand_font = load_pil_font(bn_font_path or latin_font_path, 60, has_raqm)
-    bb = draw.textbbox((0, 0), brand_text, font=brand_font)
-    draw.text(((WIDTH - (bb[2] - bb[0])) // 2, 710), brand_text, fill=(245, 158, 11), font=brand_font)
+    # Split Latin ("Thanda Cha  •  ") and Bengali ("ঠান্ডা চা") across dedicated fonts so zero tofu boxes appear
+    latin_seg = "Thanda Cha  •  "
+    bn_seg = "ঠান্ডা চা"
+    latin_brand_font = load_pil_font(latin_font_path, 58, has_raqm)
+    bn_brand_font = load_pil_font(bn_font_path or latin_font_path, 60, has_raqm)
+
+    lb_lat = draw.textbbox((0, 0), latin_seg, font=latin_brand_font)
+    lb_bn = draw.textbbox((0, 0), bn_seg, font=bn_brand_font)
+    w_lat = lb_lat[2] - lb_lat[0]
+    w_bn = lb_bn[2] - lb_bn[0]
+    start_x = (WIDTH - (w_lat + w_bn)) // 2
+    base_y = 710
+
+    try:
+        asc_lat, _ = latin_brand_font.getmetrics()
+        asc_bn, _ = bn_brand_font.getmetrics()
+        bn_y_offset = asc_lat - asc_bn
+    except Exception:
+        bn_y_offset = 0
+
+    draw.text((start_x, base_y), latin_seg, fill=(245, 158, 11), font=latin_brand_font)
+    draw.text((start_x + w_lat, base_y + bn_y_offset), bn_seg, fill=(245, 158, 11), font=bn_brand_font)
 
     draw.line([(260, 815), (WIDTH - 260, 815)], fill=(245, 158, 11), width=3)
 
@@ -677,8 +824,8 @@ def render_beat_clip(
     filt = (
         f"[0:v]scale=1620:2880:flags=lanczos,"
         f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},"
-        f"eq=contrast=1.08:brightness=-0.04:saturation=0.82,"
-        f"vignette=PI/4,noise=alls=4:allf=t,format=rgba[bg];"
+        f"eq=brightness=0.04:contrast=1.06:saturation=0.92,"
+        f"vignette=PI/6,noise=alls=4:allf=t,format=rgba[bg];"
         f"[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]"
     )
     run_cmd([
@@ -849,17 +996,30 @@ def main() -> int:
         beat_clips: list[Path] = []
         beat_video_durs: list[float] = []
         media_sources: list[str | None] = []
+        used_urls: set[str] = set()
 
         for idx, (beat, (_, audio_dur)) in enumerate(zip(beats, beat_audio)):
             raw_img = work_dir / f"raw_{idx}"
-            img_url = fetch_wikimedia_image(beat["image_query"], raw_img, topic_fallback=topic)
+            img_url = fetch_wikimedia_image(
+                beat["image_query"],
+                raw_img,
+                topic_fallback=topic,
+                used_urls=used_urls,
+            )
             media_sources.append(img_url)
 
             bg_png = work_dir / f"bg_{idx}.png"
             ov_png = work_dir / f"ov_{idx}.png"
             clip_mp4 = work_dir / f"beat_{idx}.mp4"
 
-            prepare_beat_background(raw_img if img_url else None, bg_png, beat["highlight"], latin_font, has_raqm)
+            prepare_beat_background(
+                raw_img if img_url else None,
+                bg_png,
+                beat["highlight"],
+                latin_font,
+                has_raqm,
+                bn_font_path=bn_font,
+            )
             render_overlay_png(ov_png, script["year"], beat["speaker"], beat["caption_bn"], bn_font, latin_font, has_raqm)
             actual_v_dur = render_beat_clip(bg_png, ov_png, clip_mp4, audio_dur + BEAT_GAP_SEC, zoom_in=(idx % 2 == 0))
 
