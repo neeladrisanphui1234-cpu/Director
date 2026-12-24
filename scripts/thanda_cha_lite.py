@@ -206,10 +206,10 @@ def sanitize_bengali_vo(raw: str, max_words: int = 14) -> str:
     """Strip English words, markdown, and inline word-count markers like (1) or 51., keeping pure Bengali <= max_words."""
     text = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.I | re.S)
     text = re.sub(r"[`*_#>~]", " ", text)
-    # Remove inline word-count markers: আচীপুরের(1), শব্দ51., (12), 51.
-    text = re.sub(r"\(\s*\d+\s*\)", " ", text)
-    text = re.sub(r"(?<=[\u0980-\u09FF])\d+\.?", " ", text)
-    text = re.sub(r"(?<!\S)\d+\.(?!\S)", " ", text)
+    # Remove inline word-count markers: আচীপুরের(1), শব্দ51., (12), 51. (preserve Bengali numerals)
+    text = re.sub(r"\(\s*[0-9]+\s*\)", " ", text)
+    text = re.sub(r"(?<=[\u0980-\u09DF])[0-9]+\.?", " ", text)
+    text = re.sub(r"(?<!\S)[0-9]+\.(?!\S)", " ", text)
     # Remove word-count notes & English words/labels
     text = re.sub(r"(?i)\b(?:count|words?|draft|final|note)\s*:?", " ", text)
     text = re.sub(r"[A-Za-z]+", " ", text)
@@ -266,12 +266,15 @@ def normalize_beat_script(data: dict[str, Any], topic: str) -> dict[str, Any]:
         img_query = re.sub(r"[^A-Za-z0-9\s-]", " ", str(b.get("image_query") or b.get("query") or "Kolkata Bengal historical archive"))
         img_query = " ".join(img_query.split()[:6]) or "Kolkata Bengal historical"
 
+        image_file = str(b.get("image_file") or "").strip()
+
         clean_beats.append({
             "speaker": speaker,
             "vo_bn": vo_bn,
             "caption_bn": cap_bn,
             "highlight": highlight,
             "image_query": img_query,
+            "image_file": image_file,
         })
 
     return {"title": title, "year": year, "beats": clean_beats}
@@ -1024,18 +1027,33 @@ def build_master_reel(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate a Johnny Harris Lite Bengal History Reel (FFmpeg-only).")
     parser.add_argument("--topic", type=str, default="", help="Optional Bengal/Old Kolkata history topic override.")
+    parser.add_argument("--script-json", type=str, default="", help="Optional path to curated beat script JSON (skips LLM).")
+    parser.add_argument("--assets-dir", type=str, default="", help="Optional directory containing local beat image_file PNGs.")
     args = parser.parse_args()
 
-    used_default_topic = not bool(args.topic.strip())
+    script_json_arg = args.script_json.strip()
+    assets_dir_arg = args.assets_dir.strip()
+    used_default_topic = (not bool(args.topic.strip())) and (not bool(script_json_arg))
     topic_idx = 0
-    if used_default_topic:
-        topic, topic_idx = pick_default_topic()
+
+    if script_json_arg:
+        script_path = Path(script_json_arg)
+        if not script_path.is_file():
+            print(f"ERROR: --script-json file not found: {script_path}", file=sys.stderr)
+            return 1
+        raw_script = json.loads(script_path.read_text(encoding="utf-8"))
+        topic = args.topic.strip() or str(raw_script.get("title") or "Curated Bengal History")
+        script = normalize_beat_script(raw_script, topic)
+        used_prov = {"name": "curated-json", "model": script_path.name}
     else:
-        topic = args.topic.strip()
-    providers = build_providers()
-    if not providers:
-        print("ERROR: Set INFERWAY_API_KEY and/or MALIBU_API_KEY in the environment.", file=sys.stderr)
-        return 1
+        if used_default_topic:
+            topic, topic_idx = pick_default_topic()
+        else:
+            topic = args.topic.strip()
+        providers = build_providers()
+        if not providers:
+            print("ERROR: Set INFERWAY_API_KEY and/or MALIBU_API_KEY in the environment.", file=sys.stderr)
+            return 1
 
     try:
         import PIL  # noqa: F401
@@ -1044,8 +1062,12 @@ def main() -> int:
         print(f"ERROR: Missing required Python package ({exc}). Install pillow and edge-tts.", file=sys.stderr)
         return 1
 
-    print(f"Topic: {topic}")
-    script, used_prov = generate_beat_script(topic, providers)
+    if not script_json_arg:
+        print(f"Topic: {topic}")
+        script, used_prov = generate_beat_script(topic, providers)
+    else:
+        print(f"Curated script: {script_json_arg} (topic='{topic}')")
+
     beats = script["beats"]
     print(f"Script ready ({len(beats)} beats, provider={used_prov['name']}, title='{script['title']}')")
 
@@ -1077,12 +1099,22 @@ def main() -> int:
 
         for idx, (beat, (_, audio_dur)) in enumerate(zip(beats, beat_audio)):
             raw_img = work_dir / f"raw_{idx}"
-            img_url = fetch_wikimedia_image(
-                beat["image_query"],
-                raw_img,
-                topic_fallback=topic,
-                used_urls=used_urls,
+            local_asset = (
+                Path(assets_dir_arg) / beat["image_file"]
+                if assets_dir_arg and beat.get("image_file")
+                else None
             )
+            if local_asset and local_asset.is_file():
+                img_url = f"local://{local_asset}"
+                bg_source_path: Path | None = local_asset
+            else:
+                img_url = fetch_wikimedia_image(
+                    beat["image_query"],
+                    raw_img,
+                    topic_fallback=topic,
+                    used_urls=used_urls,
+                )
+                bg_source_path = raw_img if img_url else None
             media_sources.append(img_url)
 
             bg_png = work_dir / f"bg_{idx}.png"
@@ -1090,7 +1122,7 @@ def main() -> int:
             clip_mp4 = work_dir / f"beat_{idx}.mp4"
 
             prepare_beat_background(
-                raw_img if img_url else None,
+                bg_source_path,
                 bg_png,
                 beat["highlight"],
                 latin_font,
